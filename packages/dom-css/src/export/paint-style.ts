@@ -3,7 +3,7 @@ import { CSS_BLEND_MODE } from '@open-pencil/scene-graph/css'
 import { shaderOfPaint } from '@open-pencil/scene-graph/shaders'
 
 import type { DesignStyleDeclaration } from '../types'
-import { fillToCSS, gradientToCSS, projectedStroke, strokeColorToCSS } from './css'
+import { fillToCSS, gradientToCSS, projectedStroke, strokeColorToCSS, strokeIsDashed } from './css'
 
 /** A field's CSS: its token reference where one is faithful, otherwise the literal value. */
 export type FieldCSS = (field: string, literal: string) => string
@@ -22,7 +22,7 @@ export function addStroke(
   if (!literalColor || !projected) return
   const { stroke, index } = projected
   const color = css(`strokes/${index}/color`, literalColor)
-  const borderStyle = node.dashPattern.length > 0 ? 'dashed' : 'solid'
+  const borderStyle = strokeIsDashed(stroke) ? 'dashed' : 'solid'
   if (!node.independentStrokeWeights) {
     style.border = `${css('strokeWeight', px(stroke.weight))} solid ${color}`
     if (borderStyle !== 'solid') style['border-style'] = borderStyle

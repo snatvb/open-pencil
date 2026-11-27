@@ -64,6 +64,11 @@ export function borderWidths(node: SceneNode): Record<BorderSide, number> {
   }
 }
 
+/** Whether a stroke draws dashed; one without its own dash draws solid. */
+export function strokeIsDashed(stroke: Stroke): boolean {
+  return (stroke.dashPattern ?? []).length > 0
+}
+
 export function strokeColorToCSS(
   stroke: Stroke | undefined,
   profile: ColorProfile
