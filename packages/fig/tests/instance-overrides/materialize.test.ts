@@ -185,7 +185,7 @@ test('a layer keeps as its saved layout only the bounds its instance saved for i
   expect(layouts).toEqual([{ width: 30, height: 20 }, { x: 50, y: 10 }, null])
 })
 
-test('a layer placed again by its constraint for a saved size keeps that place as its saved layout', () => {
+test('a layer put back where the symbol placed it for a saved size keeps that place as its saved layout', () => {
   const changes: NodeChange[] = [
     { guid: guid(1), type: 'SYMBOL', size: { x: 100, y: 100 } },
     {
@@ -210,5 +210,5 @@ test('a layer placed again by its constraint for a saved size keeps that place a
   const occurrence = interpretInstance(changes, '1:5', { derivedBounds: true })
   const { root } = materializeInstance(graph, page.id, occurrence, new Map([['1:1', component.id]]))
   const [layer] = graph.getChildren(root.id)
-  expect(layer.derivedLayout).toEqual({ x: 150, y: 10, width: 30, height: 20 })
+  expect(layer.derivedLayout).toEqual({ x: 60, y: 10, width: 30, height: 20 })
 })
