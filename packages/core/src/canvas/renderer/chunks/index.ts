@@ -18,7 +18,7 @@ import {
 } from './build'
 import { type ChunkSearch, RememberedChunkSearches } from './searches'
 
-export { nodeRequiresAtomicChunk } from './build'
+export { changeStaysWithinLayer, nodeRequiresAtomicChunk, subtreeBounds } from './build'
 export type {
   RenderChunk,
   RenderChunkBuildStats,

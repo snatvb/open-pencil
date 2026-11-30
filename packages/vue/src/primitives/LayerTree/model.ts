@@ -83,8 +83,8 @@ export function listsChildrenInFlow(node: Pick<SceneNode, 'layoutMode'>): boolea
 }
 
 export function listsChildren(graph: SceneGraph, node: SceneNode): boolean {
-  // A generated frame, such as a sticky note, is one layer; its template owns what is inside.
-  if (isGeneratedFrame(node)) {
+  const templateOwnsContents = isGeneratedFrame(node)
+  if (templateOwnsContents) {
     return false
   }
   return node.childIds.some((childId) => {
@@ -188,7 +188,7 @@ export function patchLayerNode(target: LayerNode, source: SceneNode): boolean {
   return true
 }
 
-function hasBuiltChildren(node: LayerNode): boolean {
+export function hasBuiltChildren(node: LayerNode): boolean {
   return (node.children?.length ?? 0) > 0
 }
 

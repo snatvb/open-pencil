@@ -1,11 +1,15 @@
 import type { SceneGraph } from '@open-pencil/scene-graph'
 
 import type { SkiaRenderer } from '#core/canvas'
-import { drawCachedPage } from '#core/canvas/renderer/tiles/snapshot'
+import {
+  drawCachedPage,
+  holdsShownPage,
+  shownPageTiles
+} from '#core/canvas/renderer/tiles/snapshot'
 import { makeOffscreenSurface } from '#core/canvas/renderer/tiles/surface-pool'
 import { getPageColor } from '#core/figma-api/page-backgrounds'
 
-import { thumbnailFrame, type ThumbnailFit } from './render'
+import { thumbnailFrame, type ThumbnailFit } from './thumbnail'
 
 /**
  * `renderThumbnail` composed from the tiles the editor already rendered for the page as of
@@ -21,10 +25,10 @@ export function renderCachedThumbnail(
   size: { width: number; height: number; fit?: ThumbnailFit },
   contentGeneration: number
 ): Uint8Array<ArrayBuffer> | null {
-  const tiles = renderer.tiledScene
+  const shown = renderer.tiledScene.shownTiles()
   if (
     renderer.presentationColorSpace !== 'srgb' ||
-    !tiles.holdsPage(renderer, graph, pageId, contentGeneration)
+    !holdsShownPage(shown, renderer, graph, pageId, contentGeneration)
   ) {
     return null
   }
@@ -32,14 +36,11 @@ export function renderCachedThumbnail(
   if (!frame) {
     return null
   }
-  const page = tiles.cachedPage(
-    renderer,
-    graph,
-    pageId,
-    frame.bounds,
+  const page = shownPageTiles(shown, renderer, graph, pageId, {
+    bounds: frame.bounds,
     contentGeneration,
-    frame.scale
-  )
+    scale: frame.scale
+  })
   if (!page) {
     return null
   }

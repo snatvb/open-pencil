@@ -1,6 +1,5 @@
 import type { Canvas } from '@open-pencil/canvaskit'
 import type { SceneGraph } from '@open-pencil/scene-graph'
-import { intersectVisualBounds } from '@open-pencil/scene-graph/geometry'
 
 import { type RenderChunkIndex, RenderChunkPictureCache } from '#core/canvas/renderer/chunks'
 import { rendererNow } from '#core/canvas/renderer/clock'
@@ -33,12 +32,7 @@ import {
   type TileJob,
   type TileSchedulerMetrics
 } from './scheduler'
-import {
-  anyCompleteCachedLevel,
-  awaitsRedraw,
-  type CachedPage,
-  completeCachedLevel
-} from './snapshot'
+import type { ShownTiles } from './snapshot'
 import {
   addBackgroundStages,
   dropBackgroundStages,
@@ -100,6 +94,9 @@ export class TiledSceneController {
    */
   visibleTilesRendered = 0
   visibleTileProgress = 0
+  private readonly nodesRecordedThisPass = new Set<string>()
+  private readonly decodedPreviewKeys = new Set<string>()
+  private passFontGeneration: number | null = null
   private readonly now: () => number
   /** The dot grid the cached tiles were painted with, which a document kind change replaces. */
   private dotGrid: number | null = null
@@ -158,7 +155,7 @@ export class TiledSceneController {
    */
   invalidateStructure(nodeId?: string, parentId?: string | null): void {
     if (nodeId === undefined) {
-      this.invalidate()
+      this.redrawFromScratch()
       return
     }
     this.content.invalidateStructure(nodeId, parentId)
@@ -212,7 +209,7 @@ export class TiledSceneController {
     const { r, g, b, a } = renderer.pageColor
     const pageColor = `${r},${g},${b},${a}`
     if (renderer.pageDotGrid !== this.dotGrid || pageColor !== this.pageColor) {
-      this.invalidate()
+      this.redrawFromScratch()
       this.dotGrid = renderer.pageDotGrid
       this.pageColor = pageColor
     }
@@ -354,62 +351,9 @@ export class TiledSceneController {
     return resolveVisible(this.tileCache, presented, pageId, level, content)
   }
 
-  /**
-   * Whether the tiles of `pageId` may be final: the page is shown and indexed, no tile work or
-   * edit is pending, and the renderer owes them no redraw.
-   */
-  private snapshotReady(renderer: SkiaRenderer, graph: SceneGraph, pageId: string): boolean {
-    return (
-      this.content.index !== null &&
-      renderer.pageId === pageId &&
-      !this.hasPendingWork() &&
-      !awaitsRedraw(renderer, graph)
-    )
-  }
-
-  /**
-   * Whether some cached level holds all the shown page draws as of `contentGeneration`. Reads
-   * the chunk index's bounds, so callers ask it before the costlier walk that frames the page.
-   */
-  holdsPage(
-    renderer: SkiaRenderer,
-    graph: SceneGraph,
-    pageId: string,
-    contentGeneration: number
-  ): boolean {
-    const index = this.content.index
-    if (!index || !this.snapshotReady(renderer, graph, pageId)) {
-      return false
-    }
-    const content = index.bounds()
-    return !content || anyCompleteCachedLevel(this.tileCache, pageId, content, contentGeneration)
-  }
-
-  /**
-   * The tiles already rendered for `contentGeneration` that show `bounds` of the shown page, at
-   * the level nearest `scale` that holds all of the page's content there, so a picture of the
-   * page costs a few image draws instead of rendering the scene again. Null when the tiles are
-   * not `snapshotReady` or no cached level holds the page yet.
-   */
-  cachedPage(
-    renderer: SkiaRenderer,
-    graph: SceneGraph,
-    pageId: string,
-    bounds: TileWorldBounds,
-    contentGeneration: number,
-    scale: number
-  ): CachedPage | null {
-    const index = this.content.index
-    if (!index || !this.snapshotReady(renderer, graph, pageId)) {
-      return null
-    }
-    const content = index.bounds()
-    const area = content ? intersectVisualBounds(bounds, content) : null
-    if (!area) {
-      return { area: bounds, tiles: [] }
-    }
-    const tiles = completeCachedLevel(this.tileCache, pageId, area, contentGeneration, scale)
-    return tiles ? { area, tiles } : null
+  shownTiles(): ShownTiles {
+    const { tileCache, content } = this
+    return { index: content.index, tileCache, pendingWork: this.hasPendingWork() }
   }
 
   invalidate(): void {
@@ -424,8 +368,15 @@ export class TiledSceneController {
     this.tileCache.clear()
   }
 
+  private redrawFromScratch(): void {
+    this.invalidate()
+    this.decodedPreviewKeys.clear()
+    this.startRecordingPass()
+  }
+
   destroy(): void {
     this.invalidate()
+    this.decodedPreviewKeys.clear()
     this.cancelledJobs = 0
     this.navigationGeneration = -1
     this.navigationActive = false
@@ -448,7 +399,10 @@ export class TiledSceneController {
     navigationGeneration: number
   ): void {
     this.cancelledJobs += this.scheduler.setGeneration(navigationGeneration, contentGeneration)
-    this.content.sync(graph, renderer.pageId, contentGeneration, () => this.invalidate())
+    this.content.sync(graph, renderer.pageId, contentGeneration, {
+      pageSwitched: () => this.redrawFromScratch(),
+      tooManyStructureChanges: () => this.invalidate()
+    })
   }
 
   /**
@@ -531,14 +485,8 @@ export class TiledSceneController {
     const startedAt = this.now()
     if (
       job.kind !== 'downsample' &&
-      !recordTilePictures(renderer, graph, index, this.pictureCache, job.key, {
-        now: this.now,
-        remainingMs
-      })
+      !this.recordPictures(renderer, graph, index, job, remainingMs)
     ) {
-      if (isVisibleJob(job)) {
-        this.visibleTileProgress++
-      }
       return { renderMs: this.now() - startedAt, overBudget: false, deferred: true }
     }
     const tile =
@@ -561,11 +509,63 @@ export class TiledSceneController {
     if (isVisibleJob(job)) {
       this.visibleTilesRendered++
       this.visibleTileProgress++
+      this.startRecordingPass()
     }
-    if (job.priority === 'overscan' && this.tileCache.takeWatchedEvictions() > 0) {
+    if (!isVisibleJob(job) && this.tileCache.takeWatchedEvictions() > 0) {
       this.backgroundSaturated = true
     }
     return tileJobResult(tile, TILE_FRAME_BUDGET_MS)
+  }
+
+  private recordPictures(
+    renderer: SkiaRenderer,
+    graph: SceneGraph,
+    index: RenderChunkIndex,
+    job: TileJob,
+    remainingMs: number
+  ): boolean {
+    this.startRecordingPassForNewFonts(renderer)
+    const nodesBefore = this.nodesRecordedThisPass.size
+    const complete = recordTilePictures(
+      renderer,
+      graph,
+      index,
+      this.pictureCache,
+      job.key,
+      { now: this.now, remainingMs },
+      (chunk) => {
+        if (isVisibleJob(job)) {
+          this.nodesRecordedThisPass.add(chunk.nodeId)
+        }
+      }
+    )
+    if (!complete && this.nodesRecordedThisPass.size > nodesBefore) {
+      this.visibleTileProgress++
+    }
+    return complete
+  }
+
+  private startRecordingPass(): void {
+    this.nodesRecordedThisPass.clear()
+  }
+
+  startRecordingPassForPreviews(previewKeys: ReadonlySet<string>): void {
+    const firstDecodes = [...previewKeys].filter((key) => !this.decodedPreviewKeys.has(key))
+    if (firstDecodes.length === 0) {
+      return
+    }
+    for (const key of firstDecodes) {
+      this.decodedPreviewKeys.add(key)
+    }
+    this.startRecordingPass()
+  }
+
+  private startRecordingPassForNewFonts(renderer: SkiaRenderer): void {
+    if (renderer.fontGeneration === this.passFontGeneration) {
+      return
+    }
+    this.passFontGeneration = renderer.fontGeneration
+    this.startRecordingPass()
   }
 
   /** Null when a child has gone since the job was planned; the next plan decides again. */

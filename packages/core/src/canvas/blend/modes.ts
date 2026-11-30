@@ -1,11 +1,5 @@
-import type {
-  Blender,
-  BlendMode as SkBlendMode,
-  Canvas,
-  CanvasKit,
-  Paint
-} from '@open-pencil/canvaskit'
-import type { BlendMode, SceneGraph, SceneNode } from '@open-pencil/scene-graph'
+import type { BlendMode as SkBlendMode, Canvas, CanvasKit, Paint } from '@open-pencil/canvaskit'
+import type { BlendMode } from '@open-pencil/scene-graph'
 import type { Vector } from '@open-pencil/scene-graph/primitives'
 
 import { compiledBlender, keptBlender } from '#core/canvas/renderer/shaders'
@@ -13,10 +7,9 @@ import type { SkiaRenderer } from '#core/canvas/renderer/skia'
 import { defineBlender, type NoUniforms, type SkslProgram } from '#core/canvas/sksl'
 import { ZOOM_MIN } from '#core/constants'
 
-import fadeSource from './fade.sksl?raw'
+import fadeOverBackdropSource from './fade-over-backdrop.sksl?raw'
 import plusDarkerSource from './plus-darker.sksl?raw'
 import plusLighterSource from './plus-lighter.sksl?raw'
-import softLightSource from './soft-light.sksl?raw'
 
 type LinearBlendMode = 'LINEAR_BURN' | 'LINEAR_DODGE'
 
@@ -26,14 +19,13 @@ const LINEAR_BLENDERS: Record<LinearBlendMode, SkslProgram<NoUniforms>> = {
   LINEAR_DODGE: defineBlender('plus lighter blender', plusLighterSource)
 }
 
-const SOFT_LIGHT_BLENDER = defineBlender('soft light blender', softLightSource)
+const FADE_OVER_BACKDROP = defineBlender<{ opacity: number }>(
+  'fade over backdrop blender',
+  fadeOverBackdropSource
+)
 
 function isLinearBlendMode(mode?: BlendMode): mode is LinearBlendMode {
   return mode === 'LINEAR_BURN' || mode === 'LINEAR_DODGE'
-}
-
-function drawsFigmaSoftLight(r: SkiaRenderer, mode?: BlendMode): boolean {
-  return mode === 'SOFT_LIGHT' && !r.builtInBlendModesOnly
 }
 
 export function figmaBlendModeToSkia(
@@ -81,15 +73,7 @@ export function setPaintBlendMode(r: SkiaRenderer, paint: Paint, mode?: BlendMod
     paint.setBlender(compiledBlender(r.ck, r.shaders, LINEAR_BLENDERS[mode]))
     return
   }
-  if (drawsFigmaSoftLight(r, mode)) {
-    paint.setBlender(compiledBlender(r.ck, r.shaders, SOFT_LIGHT_BLENDER))
-    return
-  }
   paint.setBlendMode(figmaBlendModeToSkia(r.ck, mode))
-}
-
-function usesRuntimeBlender(r: SkiaRenderer, mode?: BlendMode): boolean {
-  return isLinearBlendMode(mode) || drawsFigmaSoftLight(r, mode)
 }
 
 const SMALLEST_REPLAY_SCALE = ZOOM_MIN
@@ -122,21 +106,6 @@ function layerClipMargin(r: SkiaRenderer, canvas: Canvas, bounds: Float32Array):
   return { x: replayMargin(pixel.x), y: replayMargin(pixel.y) }
 }
 
-/** Opens a layer clipped to its bounds; `restoreBlendedLayer` closes it. */
-export function saveClippedLayer(
-  r: SkiaRenderer,
-  canvas: Canvas,
-  paint: Paint,
-  bounds: Float32Array | null,
-  flags = 0
-): void {
-  canvas.save()
-  if (bounds) {
-    clipToLayerBounds(r, canvas, bounds)
-  }
-  canvas.saveLayer(paint, bounds, null, flags)
-}
-
 export function saveBlendedLayer(
   r: SkiaRenderer,
   canvas: Canvas,
@@ -147,10 +116,38 @@ export function saveBlendedLayer(
 ): void {
   setPaintBlendMode(r, paint, mode)
   canvas.save()
-  if (bounds && usesRuntimeBlender(r, mode)) {
+  if (bounds && isLinearBlendMode(mode)) {
     clipToLayerBounds(r, canvas, bounds)
   }
   canvas.saveLayer(paint, bounds, null, flags)
+}
+
+export function saveLayerOverBackdrop(
+  r: SkiaRenderer,
+  canvas: Canvas,
+  paint: Paint,
+  opacity: number,
+  bounds: Float32Array | null,
+  backdropReach = 0,
+  flags = 0
+): void {
+  paint.setAlphaf(opacity)
+  // Mixed back by opacity rather than source-over, which would count a translucent backdrop twice.
+  paint.setBlender(keptBlender(r.ck, r.shaders, FADE_OVER_BACKDROP, { opacity }))
+  canvas.save()
+  const layerBounds = bounds && grownBounds(r, bounds, backdropReach)
+  if (layerBounds) {
+    clipToLayerBounds(r, canvas, layerBounds)
+  }
+  canvas.saveLayer(paint, layerBounds, null, r.ck.SaveLayerInitWithPrevious | flags)
+}
+
+function grownBounds(r: SkiaRenderer, bounds: Float32Array, by: number): Float32Array {
+  if (by <= 0) {
+    return bounds
+  }
+  const [left, top, right, bottom] = bounds
+  return r.ck.LTRBRect(left - by, top - by, right + by, bottom + by)
 }
 
 export function restoreBlendedLayer(canvas: Canvas): void {
@@ -160,41 +157,4 @@ export function restoreBlendedLayer(canvas: Canvas): void {
 
 export function needsIsolatedBlendLayer(mode?: BlendMode): boolean {
   return mode !== undefined && mode !== 'NORMAL' && mode !== 'PASS_THROUGH'
-}
-
-const FADE_BLENDER = defineBlender<{ opacity: number }>('fade blender', fadeSource)
-
-/**
- * Mixes a layer into what is under it by `opacity`. A layer that starts as a copy of its backdrop
- * needs it: source-over at that alpha would count the backdrop twice where it is translucent.
- */
-export function fadeBlender(r: SkiaRenderer, opacity: number): Blender {
-  return keptBlender(r.ck, r.shaders, FADE_BLENDER, { opacity })
-}
-
-export function paintsBlendWithBackdrop(node: SceneNode): boolean {
-  return [node.fills, node.strokes, node.effects].some((paints) =>
-    paints.some((paint) => paint.visible && needsIsolatedBlendLayer(paint.blendMode))
-  )
-}
-
-/**
- * Whether a pass-through layer's children blend with what is under it, through every child that
- * opens no isolated layer of its own. Figma blends them with the backdrop under the group and
- * fades the result by the group's opacity, so such a layer starts as a copy of that backdrop.
- */
-export function childrenBlendWithBackdrop(graph: SceneGraph, node: SceneNode): boolean {
-  return node.childIds.some((childId) => {
-    const child = graph.getNode(childId)
-    if (!child?.visible) {
-      return false
-    }
-    if (needsIsolatedBlendLayer(child.blendMode)) {
-      return true
-    }
-    if (child.opacity < 1 && child.blendMode !== 'PASS_THROUGH') {
-      return false
-    }
-    return paintsBlendWithBackdrop(child) || childrenBlendWithBackdrop(graph, child)
-  })
 }

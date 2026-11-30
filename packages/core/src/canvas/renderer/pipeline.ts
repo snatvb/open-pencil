@@ -1,5 +1,6 @@
 import type { Canvas, SkPicture } from '@open-pencil/canvaskit'
 import type { SceneGraph } from '@open-pencil/scene-graph'
+import { getAxisAlignedWorldBounds } from '@open-pencil/scene-graph/coordinate'
 
 import { needsImagePreviews } from '#core/canvas/images/previews'
 import { recordSamplingDetail } from '#core/canvas/images/sampling'
@@ -9,7 +10,10 @@ import { warmUpEffectPrograms } from '#core/canvas/warm-up'
 import { playIslandRoots } from '#core/editor/play/islands'
 import type { EditorState } from '#core/editor/types'
 import { resolveEditorProfile } from '#core/editor/views/profile'
+import { stagedSlide } from '#core/editor/views/stage'
 import type { EditorProfile } from '#core/editor/views/types'
+import { worldRectToScreen } from '#core/geometry'
+import { drawPresentation } from '#core/present/draw'
 import { emitNavigationTrace } from '#core/profiler'
 
 import { documentSurfaceFor, presentDocumentSurface } from './document-surface'
@@ -17,6 +21,27 @@ import { drawChromePass, drawLabelPass, drawOverlayPass } from './overlay-pass'
 import { recordPicture } from './picture'
 import { hasTransientPreviews, renderPageWithPreviews } from './transient-previews'
 import { computeContentBounds } from './visual-bounds'
+
+/**
+ * Runs `fn` as an export or thumbnail sees the document: saved glyphs included, whatever is being
+ * edited. Its bounds and its drawing both take the text as it is saved, so neither crops the other;
+ * the edited text's picture is of its live layout, so it is dropped on the way in and out.
+ */
+export function withoutTextEdit<T>(
+  r: Pick<SkiaRenderer, 'editingTextId' | 'invalidateNodePicture'>,
+  fn: () => T
+): T {
+  const editing = r.editingTextId
+  if (!editing) return fn()
+  r.editingTextId = null
+  r.invalidateNodePicture(editing)
+  try {
+    return fn()
+  } finally {
+    r.editingTextId = editing
+    r.invalidateNodePicture(editing)
+  }
+}
 
 export function renderSceneToCanvas(
   r: Pick<
@@ -38,29 +63,24 @@ export function renderSceneToCanvas(
   r.nodePaths.releaseUncached()
   const prevViewport = r.worldViewport
   const previewMode = r.viewportImageRendering
-  const editing = r.editingTextId
   const halfFloatLayers = r.halfFloatLayers
   const colorSpace = r.documentColorSpace
   r.useDocumentColorSpace(graph.documentColorSpace)
   r.viewportImageRendering = false
   // Skia's CPU raster rounds each faded 8-bit layer, and nested faded groups add that up to a level.
   r.halfFloatLayers = true
-  // An export or thumbnail shows the document, saved glyphs included, whatever is being edited;
-  // the edited text's picture is of its live layout, so it is dropped on the way in and out.
-  r.editingTextId = null
-  if (editing) r.invalidateNodePicture(editing)
   r.worldViewport = { x: -1e9, y: -1e9, w: 2e9, h: 2e9 }
   try {
-    const pageNode = graph.getNode(pageId)
-    if (pageNode) {
-      for (const childId of pageNode.childIds) r.renderNode(canvas, graph, childId, {})
-    }
+    withoutTextEdit(r, () => {
+      const pageNode = graph.getNode(pageId)
+      if (pageNode) {
+        for (const childId of pageNode.childIds) r.renderNode(canvas, graph, childId, {})
+      }
+    })
   } finally {
     r.worldViewport = prevViewport
     r.viewportImageRendering = previewMode
     r.halfFloatLayers = halfFloatLayers
-    r.editingTextId = editing
-    if (editing) r.invalidateNodePicture(editing)
     r.useDocumentColorSpace(colorSpace)
   }
 }
@@ -72,20 +92,11 @@ function showsPixelGrid(profile: EditorProfile, state: EditorState): boolean {
   return profile.editChrome && profile.pixelGrid && state.showPixelGrid !== false
 }
 
-export function renderFromEditorState(
-  r: SkiaRenderer,
-  state: EditorState,
-  graph: SceneGraph,
-  textEditor: unknown,
-  viewportWidth: number,
-  viewportHeight: number,
-  showRulers = true,
-  dpr = 1,
-  layer: RenderLayer = 'full',
-  interactive = false
-): void {
-  r.useDocumentColorSpace(graph.documentColorSpace)
-  r.recordPicturesIn(graph.documentColorSpace)
+/**
+ * Lets go of decoded images and recorded pictures when the canvas starts drawing another document,
+ * or another page of one shown with image previews.
+ */
+function syncImageMemory(r: SkiaRenderer, state: EditorState, graph: SceneGraph): void {
   const previewMode = r.images.previews.enabled && needsImagePreviews(graph)
   if (
     r.images.memoryGraph !== graph ||
@@ -104,6 +115,29 @@ export function renderFromEditorState(
     r.images.memoryPage = state.currentPageId
   }
   r.viewportImageRendering = previewMode
+}
+
+export function renderFromEditorState(
+  r: SkiaRenderer,
+  state: EditorState,
+  graph: SceneGraph,
+  textEditor: unknown,
+  viewportWidth: number,
+  viewportHeight: number,
+  showRulers = true,
+  dpr = 1,
+  layer: RenderLayer = 'full',
+  interactive = false
+): void {
+  const presentation = resolveEditorProfile(state).presentation
+  if (presentation) {
+    Object.assign(r, { dpr, viewportWidth, viewportHeight })
+    drawPresentation(r, graph, presentation())
+    return
+  }
+  r.useDocumentColorSpace(graph.documentColorSpace)
+  r.recordPicturesIn(graph.documentColorSpace)
+  syncImageMemory(r, state, graph)
   r.dpr = dpr
   r.panX = state.panX
   r.panY = state.panY
@@ -115,6 +149,7 @@ export function renderFromEditorState(
   r.setRulerTheme(state.rulerTheme ?? null)
   r.setSelectionTheme(state.selectionTheme)
   r.pageId = state.currentPageId
+  stageSlide(r, state, graph)
   r.navigationPhase = state.navigation.phase
   r.navigationGeneration = state.navigation.generation
   const profile = resolveEditorProfile(state)
@@ -129,6 +164,8 @@ export function renderFromEditorState(
     {
       playing: !editChrome,
       playIslands: live ? new Set(playIslandRoots(graph, state.currentPageId)) : undefined,
+      // The Animate tab's Play moves the slide's layers through its build.
+      layerMotion: state.buildPreview?.layers,
       hoveredNodeId: editChrome ? state.hoveredNodeId : null,
       showPixelGrid: showsPixelGrid(profile, state),
       showSizeLabels: state.showSizeLabels,
@@ -172,7 +209,11 @@ export function renderFromEditorState(
 
 function sceneContentDependsOnOverlay(overlays: RenderOverlays): boolean {
   return (
-    overlays.rotationPreview != null || overlays.nodeEditState != null || overlays.playing === true
+    overlays.rotationPreview != null ||
+    overlays.nodeEditState != null ||
+    overlays.playing === true ||
+    // A build playing on the canvas moves its layers every frame.
+    overlays.layerMotion != null
   )
 }
 
@@ -278,6 +319,7 @@ function drawAboveScene(
 ): void {
   canvas.save()
   canvas.scale(r.dpr, r.dpr)
+  clipToStage(r, canvas, graph)
   r.labelCache.update(graph, r.pageId, sceneVersion, graph.positionPreviewVersion)
   r.statusLabels = []
   if (!overlays.playing) drawLabelPass(r, canvas, graph, selectedIds, overlays)
@@ -355,40 +397,43 @@ export function render(
       r.tiledScenePending = false
       r.tiledSceneCovered = true
     }
-    sceneCanvas.save()
-    sceneCanvas.scale(r.dpr, r.dpr)
+    const sceneSaves = sceneCanvas.save()
+    try {
+      sceneCanvas.scale(r.dpr, r.dpr)
+      clipToStage(r, sceneCanvas, graph)
 
-    p.beginPhase('render:scene')
-    if (layer === 'scene' && !requiresUncachedSceneRender) {
-      // The scene layer is tiles, idle or moving; the whole-scene picture serves one canvas.
-      const tiled = r.tiledScene.renderFrame(
-        r,
-        sceneCanvas,
-        graph,
-        sceneVersion,
-        r.navigationGeneration
-      )
-      r.tiledScenePending = tiled.pending
-      r.tiledSceneBackgroundPending = tiled.backgroundPending
-      r.tiledSceneCovered = tiled.covered
-      p.setScenePictureMode('hit', tiled.covered ? 'tiled' : 'tiled-fallback')
-    } else {
-      sceneCanvas.translate(r.panX, r.panY)
-      sceneCanvas.scale(r.zoom, r.zoom)
-      renderSceneContent(
-        r,
-        sceneCanvas,
-        graph,
-        overlays,
-        sceneVersion,
-        canUsePicture,
-        cacheMissReason,
-        requiresUncachedSceneRender
-      )
+      p.beginPhase('render:scene')
+      if (layer === 'scene' && !requiresUncachedSceneRender) {
+        // The scene layer is tiles, idle or moving; the whole-scene picture serves one canvas.
+        const tiled = r.tiledScene.renderFrame(
+          r,
+          sceneCanvas,
+          graph,
+          sceneVersion,
+          r.navigationGeneration
+        )
+        r.tiledScenePending = tiled.pending
+        r.tiledSceneBackgroundPending = tiled.backgroundPending
+        r.tiledSceneCovered = tiled.covered
+        p.setScenePictureMode('hit', tiled.covered ? 'tiled' : 'tiled-fallback')
+      } else {
+        sceneCanvas.translate(r.panX, r.panY)
+        sceneCanvas.scale(r.zoom, r.zoom)
+        renderSceneContent(
+          r,
+          sceneCanvas,
+          graph,
+          overlays,
+          sceneVersion,
+          canUsePicture,
+          cacheMissReason,
+          requiresUncachedSceneRender
+        )
+      }
+      p.endPhase('render:scene')
+    } finally {
+      sceneCanvas.restoreToCount(sceneSaves)
     }
-    p.endPhase('render:scene')
-
-    sceneCanvas.restore()
     if (documentSurface) presentDocumentSurface(canvas, documentSurface)
   }
 
@@ -411,6 +456,19 @@ export function render(
     nodes: r.drawCounts.nodes,
     culledNodes: r.drawCounts.culled
   })
+}
+
+/** Takes the slide on the stage for the frame about to be drawn. */
+function stageSlide(r: SkiaRenderer, state: EditorState, graph: SceneGraph): void {
+  r.stagedSlideId = stagedSlide(graph, state)?.id ?? null
+}
+
+/** Leaves only the slide on the stage, if there is one, to what is drawn next. */
+function clipToStage(r: SkiaRenderer, canvas: Canvas, graph: SceneGraph): void {
+  const slide = r.stagedSlideId ? graph.getNode(r.stagedSlideId) : undefined
+  if (!slide) return
+  const { x, y, width, height } = worldRectToScreen(r, getAxisAlignedWorldBounds(slide, graph))
+  canvas.clipRect(r.ck.XYWHRect(x, y, width, height), r.ck.ClipOp.Intersect, true)
 }
 
 function renderSceneContent(

@@ -39,7 +39,7 @@ test('a text whose only fill is a Figma shader exports no visible glyphs', () =>
   expect(svg).toMatch(/<text [^>]*fill="none"/)
 })
 
-test('a text range writes its first drawn fill, past a shader', () => {
+test('a text range writes its first drawn fill, past a shader, and no fill when it has only shaders', () => {
   const ranged = (fills: Fill[]) =>
     svgOf(
       (graph, pageId) => [
@@ -55,6 +55,7 @@ test('a text range writes its first drawn fill, past a shader', () => {
     )
   const blue = solid(0, 0, 1, 1, 1)
   expect(ranged([SHADER, blue])).toBe(ranged([blue]))
+  expect(ranged([SHADER])).toMatch(/<tspan [^>]*fill="none"[^>]*>there<\/tspan>/)
 })
 
 test('a text whose first drawn fill SVG cannot write keeps its glyphs in the default fill', () => {

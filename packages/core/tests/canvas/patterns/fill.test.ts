@@ -6,6 +6,7 @@ import {
   TARGET,
   TILE,
   WHITE,
+  addOutline,
   addOutlineSource,
   addTarget,
   channel,
@@ -90,6 +91,14 @@ function regionAt(pixels: Uint8Array, left: number): number[] {
   return region
 }
 
+function canvasRedAt(pixels: Uint8Array, box: Pick<SceneNode, 'x' | 'y' | 'width' | 'height'>) {
+  return Array.from({ length: box.width * box.height }, (_, index) => {
+    const x = box.x + (index % box.width)
+    const y = box.y + Math.floor(index / box.width)
+    return pixelAt(pixels, x, y)[0]
+  })
+}
+
 function mutualSources(targetsFirst: 'A' | 'B') {
   const graph = new SceneGraph()
   const page = graph.getPages()[0].id
@@ -163,6 +172,23 @@ describe('pattern fills', () => {
     expect(green.every((value) => value < 5)).toBe(true)
   })
 
+  test('tile the own fills of a source the canvas does not draw as a layer', () => {
+    for (const flag of [{ internalOnly: true }, { isMask: true }]) {
+      const graph = new SceneGraph()
+      const page = graph.getPages()[0].id
+      const source = graph.createNode('FRAME', page, {
+        x: 300,
+        width: TILE,
+        height: TILE,
+        fills: [solid(BLACK)],
+        ...flag
+      })
+      const target = addTarget(graph, page, source)
+      const red = channel(ck, exported(graph, page, target), 0)
+      expect(red.every((value) => value < 5)).toBe(true)
+    }
+  })
+
   test('redraw a layer with its own cached picture when its source changes', () => {
     const graph = new SceneGraph()
     const page = graph.getPages()[0].id
@@ -183,5 +209,21 @@ describe('pattern fills', () => {
     graph.updateNode(outline, { strokes: [{ ...solid(RED), weight: 1, align: 'INSIDE' }] })
     renderer.invalidateNodePicture(outline)
     expect(pixelAt(drawPage(graph, page), 2, 5).slice(0, 3)).toEqual([255, 0, 0])
+  })
+
+  test('export a layer inside the source it tiles as the canvas draws it', () => {
+    const graph = new SceneGraph()
+    const page = graph.getPages()[0].id
+    const box = { x: 20, y: 20, width: 2 * TILE, height: 2 * TILE }
+    const source = addOutlineSource(graph, page, { ...box, fills: [solid(WHITE)] })
+    const layer = graph.createNode('RECTANGLE', source.id, {
+      width: box.width,
+      height: box.height,
+      fills: [solid(WHITE), patternOf(source.id, WHITE)]
+    })
+    addOutline(graph, source.id, { x: 12, y: 12, width: 6, height: 6 })
+    const canvas = darkPixels(canvasRedAt(drawPage(graph, page), box))
+    expect(canvas.some(Boolean)).toBe(true)
+    expect(darkPixels(channel(ck, exported(graph, page, layer), 0))).toEqual(canvas)
   })
 })

@@ -1,6 +1,9 @@
 import { SceneGraph, type SceneNode } from '@open-pencil/scene-graph'
 import { copyImages } from '@open-pencil/scene-graph/images'
-import { createPatternSourceLookup, patternSourceIds } from '@open-pencil/scene-graph/paints'
+import {
+  createPatternSourceLookup,
+  resolvedPatternSourceIds
+} from '@open-pencil/scene-graph/paints'
 import {
   copyVariableTables,
   layerDependencies,
@@ -206,9 +209,7 @@ function nodeDependencies(
   componentSets: boolean,
   findPatternSource: (sourceId: string) => SceneNode | null
 ): string[] {
-  const patterns = patternSourceIds(node).flatMap(
-    (sourceId) => findPatternSource(sourceId)?.id ?? []
-  )
+  const patterns = resolvedPatternSourceIds(node, findPatternSource)
   if (node.type !== 'INSTANCE' || !node.componentId) {
     return patterns
   }

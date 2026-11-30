@@ -6,6 +6,7 @@ import { isTextStyleLength } from '../scaling/node'
 import { pixelLength } from '../text/lengths'
 import type { SceneNode, StyleRun, TextLength } from '../types'
 import { NUMERIC_FIELDS } from './fields'
+import { refreshedRunFills } from './paints'
 import {
   createStyleBindingLookup,
   effectiveBoundVariables,
@@ -89,15 +90,27 @@ export function resolvesToNumber(field: string): boolean {
 type RunHolder = Pick<SceneNode, 'id' | 'styleRuns' | 'componentScale'>
 
 /**
- * The runs a text's character bindings resolve to in its mode, when a bound number differs from
- * what its characters hold. Bound font families and styles are left as stored, as the text's own.
+ * The runs a text's character bindings resolve to in its mode, when a bound number or a bound
+ * colour of a range's own fills differs from what its characters hold. Bound font families and
+ * styles are left as stored, as the text's own.
  */
 export function resolvedRunBindings(
   graph: SceneGraph,
   node: RunHolder,
   styles: TextStyleLookup = createStyleBindingLookup(graph)
 ): Pick<Partial<SceneNode>, 'styleRuns'> {
-  return resolvedRuns(graph, node, (run) => effectiveRunBoundVariables(run, styles))
+  const resolved = resolvedRuns(graph, node, (run) => effectiveRunBoundVariables(run, styles))
+  const runs = resolved.styleRuns ?? node.styleRuns
+  let painted: StyleRun[] | undefined
+  for (const [index, run] of runs.entries()) {
+    const fills = refreshedRunFills(graph, node.id, run.style)
+    if (!fills) {
+      continue
+    }
+    painted ??= [...runs]
+    painted[index] = { ...run, style: { ...run.style, fills } }
+  }
+  return painted ? { styleRuns: painted } : resolved
 }
 
 export function resolvedRuns(

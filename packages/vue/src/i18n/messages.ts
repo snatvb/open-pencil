@@ -32,10 +32,12 @@ import { panelMessageDefaults } from '#vue/i18n/messages/panels'
 import { behaviourPanelMessageDefaults } from '#vue/i18n/messages/panels/behaviours'
 import { libraryPanelMessageDefaults } from '#vue/i18n/messages/panels/libraries'
 import { pickerPanelMessageDefaults } from '#vue/i18n/messages/panels/pickers'
+import { typographyPanelMessageDefaults } from '#vue/i18n/messages/panels/typography'
 import { recoveryMessageDefaults } from '#vue/i18n/messages/recovery'
 import { renameMessageDefaults } from '#vue/i18n/messages/rename'
 import { settingsMessageDefaults } from '#vue/i18n/messages/settings'
 import { shapeMessageDefaults } from '#vue/i18n/messages/shapes'
+import { slideMessageDefaults } from '#vue/i18n/messages/slides'
 import { statusMessageDefaults } from '#vue/i18n/messages/statuses'
 import { storageMessageDefaults } from '#vue/i18n/messages/storage'
 import { toolMessageDefaults } from '#vue/i18n/messages/tools'
@@ -79,10 +81,12 @@ export const messageDefaults = {
   'panels/behaviours': behaviourPanelMessageDefaults,
   'panels/libraries': libraryPanelMessageDefaults,
   'panels/pickers': pickerPanelMessageDefaults,
+  'panels/typography': typographyPanelMessageDefaults,
   recovery: recoveryMessageDefaults,
   rename: renameMessageDefaults,
   settings: settingsMessageDefaults,
   shapes: shapeMessageDefaults,
+  slides: slideMessageDefaults,
   statuses: statusMessageDefaults,
   storage: storageMessageDefaults,
   tools: toolMessageDefaults,

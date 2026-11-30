@@ -6,6 +6,7 @@ import {
   localTransformFromWorld
 } from '@open-pencil/scene-graph/coordinate'
 import { CSS_BLEND_MODE } from '@open-pencil/scene-graph/css'
+import { drawsStroke } from '@open-pencil/scene-graph/geometry'
 import Matrix from '@open-pencil/scene-graph/matrix'
 
 import { isPathTextWithStrokeGeometry } from '#core/canvas/strokes/dispatch'
@@ -18,6 +19,7 @@ import {
   paintFillOpacity,
   svgStrokeAttrs,
   withDrawnStrokes,
+  type GradientBox,
   type SVGExportContext
 } from './defs'
 import { layerEffects, withLayerEffects, type ExportEffectWarning } from './effects'
@@ -35,13 +37,9 @@ import { booleanOutlines, type SVGBooleanOutlines } from './boolean/outline'
 import { renderMaskedChildren } from './masks'
 import { svg, svgElement, renderSVGNode } from './node'
 import type { SVGNode } from './node'
-import { boxOutlineElement, nodeShapeElements, vectorShapeElements } from './shapes'
-import {
-  alignedStroke,
-  alignedStrokeElement,
-  shapeWithTextDetailElements,
-  textStrokeElements
-} from './strokes'
+import { boxOutlineElement, nodeShapeElements, vectorShapeElements } from './shape/elements'
+import { shapeWithTextDetailElements } from './shape/with-text'
+import { alignedStroke, alignedStrokeElement, textStrokeElements } from './strokes'
 import { renderTextNode } from './text/export'
 import type { SVGTextLayout } from './text/lines'
 
@@ -170,9 +168,10 @@ const CURRENT_COLOR = 'currentColor'
 function exportedFill(
   fill: Fill | undefined,
   node: SceneNode,
-  ctx: SVGExportContext
+  ctx: SVGExportContext,
+  box?: GradientBox
 ): { color: string | null; opacity: number | undefined } {
-  const color = fill ? resolveFill(fill, node, ctx) : null
+  const color = fill ? resolveFill(fill, node, ctx, box) : null
   if (!fill || color === null) {
     return { color: null, opacity: undefined }
   }
@@ -209,8 +208,9 @@ function layerId(name: string, ids: NonNullable<SVGExportContext['layerIds']>): 
 }
 
 function textElements(node: SceneNode, visibleStrokes: Stroke[], ctx: SVGExportContext): SVGNode[] {
+  // A text's gradient spans its layer, as the canvas draws it, not just its characters' box.
   const drawnFill = node.fills.find(isDrawnPaint)
-  const fill = exportedFill(drawnFill, node, ctx)
+  const fill = exportedFill(drawnFill, node, ctx, 'layer')
   const text = renderTextNode(node, drawnFill ? fill.color : 'none', ctx, fill.opacity)
   const strokes = textStrokeElements(node, visibleStrokes, ctx)
   return isPathTextWithStrokeGeometry(node) ? [...strokes, text] : [text, ...strokes]
@@ -221,7 +221,9 @@ function drawNode(layer: SceneNode, ctx: SVGExportContext): SVGNode | null {
   const effects = layerEffects(node, ctx)
   const { attrs: groupAttrs, clipId } = buildGroupAttrs(node, ctx)
 
-  const visibleStrokes = node.strokes.filter(isDrawnPaint)
+  const visibleStrokes = node.strokes.filter(
+    (stroke) => isDrawnPaint(stroke) && drawsStroke(node, stroke)
+  )
 
   if (node.type === 'TEXT') {
     const drawn = textElements(node, visibleStrokes, ctx)
@@ -379,16 +381,13 @@ export function renderNodeSVGElement(
   graph: SceneGraph,
   node: SceneNode,
   {
-    idPrefix,
     colorSpace = graph.documentColorSpace,
-    tint
+    ...services
   }: Pick<SVGExportOptions, 'colorSpace'> &
-    Partial<Pick<SVGExportContext, 'tint'>> & {
-      idPrefix: string
-    }
+    Pick<SVGExportContext, 'idPrefix' | 'tint' | 'booleanOutlines'>
 ): SVGNode | null {
   const colors = { from: graph.documentColorSpace, to: colorSpace }
-  const ctx: SVGExportContext = { defs: [], defIdCounter: 0, graph, colors, idPrefix, tint }
+  const ctx: SVGExportContext = { defs: [], defIdCounter: 0, graph, colors, ...services }
   const drawn = renderNode({ ...node, x: 0, y: 0, rotation: 0, opacity: 1 }, ctx)
   if (!drawn) return null
   // A straight line has no height or width, but its stroke still needs a viewport to draw in.

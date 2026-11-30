@@ -70,20 +70,6 @@ describe('text style bindings', () => {
     expect(text.boundVariables.fontSize).toBe(own.id)
   })
 
-  test('a text takes the weight its style binds in the mode it is in', () => {
-    const { graph, collection, roomy, style, frame, text } = styledText()
-    const weight = graph.createVariable('Body weight', 'FLOAT', collection.id, 400)
-    weight.valuesByMode[roomy] = 700
-    graph.updateNode(style.id, {
-      fontWeight: 400,
-      boundVariables: { ...style.boundVariables, fontWeight: weight.id }
-    })
-
-    reconcileVariableBindings(graph, { subtrees: [frame.id] })
-
-    expect(text.fontWeight).toBe(700)
-  })
-
   test("a text's own binding waits under a style that sets the field without a variable", () => {
     const { graph, collection, roomy, frame } = styledText()
     graph.createNodeWithId('style:plain', 'TEXT', graph.getPages()[0].id, {
@@ -104,6 +90,20 @@ describe('text style bindings', () => {
     reconcileVariableBindings(graph, { subtrees: [text.id] })
 
     expect(text.fontSize).toBe(16)
+  })
+
+  test('a text takes the weight its style binds in the mode it is in', () => {
+    const { graph, collection, roomy, style, frame, text } = styledText()
+    const weight = graph.createVariable('Body weight', 'FLOAT', collection.id, 400)
+    weight.valuesByMode[roomy] = 700
+    graph.updateNode(style.id, {
+      fontWeight: 400,
+      boundVariables: { ...style.boundVariables, fontWeight: weight.id }
+    })
+
+    reconcileVariableBindings(graph, { subtrees: [frame.id] })
+
+    expect(text.fontWeight).toBe(700)
   })
 
   test('a text that starts using a style lets go of its own bindings of the style fields', () => {

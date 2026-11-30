@@ -16,6 +16,7 @@ import { LabelParagraphCache } from '#core/canvas/labels/paragraphs'
 import { labelHitOptions } from '#core/canvas/labels/style'
 import { createDashEffectCache } from '#core/canvas/overlays/outline'
 import { NodePathCaches } from '#core/canvas/paths/cache'
+import { forgetPatternTarget, invalidatePatternTargets } from '#core/canvas/patterns/tiles'
 import * as RenderText from '#core/canvas/text'
 import { createTextCaches } from '#core/canvas/text/caches'
 import { savedTextInk } from '#core/canvas/text/ink-bounds'
@@ -148,6 +149,8 @@ export class SkiaRenderer {
   viewportHeight = 0
   worldViewport = { x: 0, y: 0, w: 0, h: 0 }
   pageId: string | null = null
+  /** The slide on the stage, outside which nothing of the page is drawn; null shows the page. */
+  stagedSlideId: string | null = null
   pageColor = CANVAS_BG_COLOR
   /** The board grid the page's dots follow, in canvas units, or null for a page without dots. */
   pageDotGrid: number | null = null
@@ -207,8 +210,6 @@ export class SkiaRenderer {
   readonly images = createRendererImages()
   viewportImageRendering = false
   halfFloatLayers = false
-  /** Skia's PDF backend writes only built-in blend modes, never a runtime blender. */
-  builtInBlendModesOnly = false
   nodePaths = new NodePathCaches()
   /** Each node's picture of itself with its effects, good for the font generation it was recorded at. */
   readonly nodePictures = new Map<string, SamplingSlots<NodePictureEntry>>()
@@ -223,6 +224,7 @@ export class SkiaRenderer {
   /** WebGL has built the programs of progressive blurs and glass (`warmUpEffectPrograms`). */
   effectProgramsWarm = false
   recordingPictures = 0
+  readonly backdropFreeLayers: boolean[] = []
   /**
    * The page and document version last found without effects worth warming up, so a page is
    * scanned again only once the document changes.
@@ -478,7 +480,9 @@ export class SkiaRenderer {
     for (const hash of this.images.decodedPreviewHashes) {
       for (const nodeId of this.images.fillUsers.get(hash) ?? []) this.redrawNode(nodeId, graph)
     }
+    this.tiledScene.startRecordingPassForPreviews(this.images.decodedPreviewKeys)
     this.images.decodedPreviewHashes.clear()
+    this.images.decodedPreviewKeys.clear()
   }
 
   /** Redraws the text that just gained its fonts; tiles keep everything else. */
@@ -567,11 +571,16 @@ export class SkiaRenderer {
     this.textFonts.pending.delete(nodeId)
     this.textFonts.pictureGenerations.delete(nodeId)
     this.invalidateNodePicture(nodeId)
+    forgetPatternTarget(this, nodeId)
   }
 
   /** Drops `nodeId`'s cached drawing; `changedKeys`, when known, lets text keep its glyph coverage. */
   invalidateNodePicture(nodeId: string, changedKeys?: readonly (keyof SceneNode)[]): void {
     RendererState.invalidateNodePicture(this, nodeId, changedKeys)
+  }
+
+  redrawPatternTargetsAround(nodeId: string): void {
+    invalidatePatternTargets(this, nodeId)
   }
 
   /** Draws `nodeId` afresh next frame: its picture and the tiles that hold it are dropped. */
@@ -669,6 +678,11 @@ export class SkiaRenderer {
     RenderPipeline.renderSceneToCanvas(this, canvas, graph, pageId)
   }
 
+  /** Runs `fn`, an export's bounds and drawing, with the text being edited taken as it is saved. */
+  withoutTextEdit<T>(fn: () => T): T {
+    return RenderPipeline.withoutTextEdit(this, fn)
+  }
+
   renderFromEditorState(
     state: EditorState,
     graph: SceneGraph,
@@ -718,10 +732,13 @@ export class SkiaRenderer {
       return savedTextInk(this, node)
     }
     const laidOut = RenderText.measureTextInkAsDrawn(this, node)
-    if (laidOut === undefined || !TextRender.drawsSomeSavedGlyphsUnedited(this, node)) {
-      return laidOut
-    }
+    if (laidOut === undefined || !TextRender.drawsSomeSavedGlyphs(this, node)) return laidOut
     return unionVisualBounds(laidOut, savedTextInk(this, node))
+  }
+
+  /** How far down `node`'s box its first baseline is drawn, as `measureTextBaseline` finds it. */
+  measureTextBaseline(node: SceneNode): number | undefined {
+    return RenderText.measureTextBaseline(this, node)
   }
 
   measureTextAsDrawn(node: SceneNode, maxWidth?: number): { width: number; height: number } | null {
@@ -837,6 +854,10 @@ export class SkiaRenderer {
 
   renderText(canvas: Canvas, node: SceneNode, fill?: Fill): void {
     TextRender.renderText(this, canvas, node, fill)
+  }
+
+  drawTextOwnPaints(canvas: Canvas, node: SceneNode, graph: SceneGraph): void {
+    TextRender.drawTextOwnPaints(this, canvas, node, graph)
   }
 
   applyFill(fill: Fill, node: SceneNode, graph: SceneGraph): boolean {

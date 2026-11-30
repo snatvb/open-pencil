@@ -1,5 +1,6 @@
 import { computed, onScopeDispose, reactive, ref, watch } from 'vue'
 
+import { canvasRootId } from '@open-pencil/core'
 import type { Editor } from '@open-pencil/core'
 import type { SceneNode } from '@open-pencil/scene-graph'
 
@@ -7,6 +8,7 @@ import { LAYER_OUTLINE_FIELDS } from '#vue/primitives/LayerTree/context'
 import type { LayerNode } from '#vue/primitives/LayerTree/context'
 import {
   createLayerTreeModel,
+  hasBuiltChildren,
   listsChildren,
   patchLayerNode,
   visibleLayerRows
@@ -27,7 +29,8 @@ const PATCHABLE_NODE_KEYS = new Set<keyof SceneNode>([
 ])
 
 export function useLayerTreeRows(editor: Editor) {
-  let model: LazyLayerTreeModel = createLayerTreeModel(editor.graph, editor.state.currentPageId)
+  const canvasRoot = () => canvasRootId(editor.graph, editor.state)
+  let model: LazyLayerTreeModel = createLayerTreeModel(editor.graph, canvasRoot())
   const items = ref<LayerNode[]>(model.items)
   const expanded = ref<string[]>([])
   const treeVersion = ref(0)
@@ -44,24 +47,17 @@ export function useLayerTreeRows(editor: Editor) {
     model.buildExpanded((id) => expandedIds.has(id))
   }
 
-  function isOnCurrentPage(id: string) {
-    const pageId = editor.state.currentPageId
-    let node = editor.graph.getNode(id)
-    while (node?.parentId) {
-      if (node.parentId === pageId) {
-        return true
-      }
-      node = editor.graph.getNode(node.parentId)
-    }
-    return false
+  function isUnderCanvasRoot(id: string) {
+    const root = canvasRoot()
+    return !!editor.graph.closest(id, (node) => node.parentId === root)
   }
 
   function rebuildTree() {
     rebuildPending = false
     rebuildToken++
-    model = createLayerTreeModel(editor.graph, editor.state.currentPageId)
+    model = createLayerTreeModel(editor.graph, canvasRoot())
     items.value = model.items
-    expanded.value = expanded.value.filter(isOnCurrentPage)
+    expanded.value = expanded.value.filter(isUnderCanvasRoot)
     treeVersion.value++
   }
 
@@ -80,7 +76,7 @@ export function useLayerTreeRows(editor: Editor) {
   }
 
   function holdsRows(id: string | null | undefined) {
-    return !!id && (id === editor.state.currentPageId || model.byId.has(id))
+    return !!id && (id === canvasRoot() || model.byId.has(id))
   }
 
   function togglesChildren(row: LayerNode) {
@@ -88,8 +84,11 @@ export function useLayerTreeRows(editor: Editor) {
     return !!node && listsChildren(editor.graph, node) !== model.hasChildren(row)
   }
 
-  function changesListedChildren(id: string) {
-    if (id === editor.state.currentPageId) {
+  function changesListedChildren(id: string | null | undefined) {
+    if (!id) {
+      return false
+    }
+    if (id === canvasRoot()) {
       return true
     }
     const row = model.byId.get(id)
@@ -104,14 +103,14 @@ export function useLayerTreeRows(editor: Editor) {
     }
   }
 
-  function onNodeDeleted(_id: string, parentId: string | null | undefined) {
-    if (holdsRows(parentId)) {
+  function onNodeDeleted(id: string, parentId: string | null | undefined) {
+    if (model.byId.has(id) || changesListedChildren(parentId)) {
       scheduleTreeRebuild()
     }
   }
 
   function onNodeReparented(_id: string, oldParentId: string | null, newParentId: string) {
-    if (holdsRows(oldParentId) || holdsRows(newParentId)) {
+    if (changesListedChildren(oldParentId) || changesListedChildren(newParentId)) {
       scheduleTreeRebuild()
     }
   }
@@ -122,32 +121,31 @@ export function useLayerTreeRows(editor: Editor) {
     _index: number,
     previousParentId?: string | null
   ) {
-    if (holdsRows(parentId) || holdsRows(previousParentId)) {
+    if (changesListedChildren(parentId) || changesListedChildren(previousParentId)) {
       scheduleTreeRebuild()
     }
   }
 
+  function patchRowInPlace(id: string) {
+    const plainRow = model.byId.get(id)
+    const source = editor.graph.getNode(id)
+    if (plainRow && source) {
+      patchLayerNode(reactive(plainRow), source)
+    }
+  }
+
   function patchTreeNode(id: string, changes: Partial<SceneNode>) {
-    // A layout mode turns a layer's rows between front-most first and flow order.
-    const reordersRows = 'layoutMode' in changes && !!model.byId.get(id)?.children?.length
+    const row = model.byId.get(id)
+    const flipsRowOrder = 'layoutMode' in changes && !!row && hasBuiltChildren(row)
     const restructures = 'childIds' in changes && changesListedChildren(id)
     const movesListedRow =
       'parentId' in changes && (model.byId.has(id) || holdsRows(changes.parentId))
-    if (movesListedRow || restructures || reordersRows) {
+    if (movesListedRow || restructures || flipsRowOrder) {
       scheduleTreeRebuild()
       return
     }
-    if (
-      !(Object.keys(changes) as (keyof SceneNode)[]).some((key) => PATCHABLE_NODE_KEYS.has(key))
-    ) {
-      return
-    }
-    const target = model.byId.get(id)
-    const source = editor.graph.getNode(id)
-    // The index holds the plain rows; writing through their reactive proxy updates every view of
-    // them, including values a row derives and caches, such as its variable mode tags.
-    if (target && source) {
-      patchLayerNode(reactive(target), source)
+    if ((Object.keys(changes) as (keyof SceneNode)[]).some((key) => PATCHABLE_NODE_KEYS.has(key))) {
+      patchRowInPlace(id)
     }
   }
 
@@ -163,9 +161,10 @@ export function useLayerTreeRows(editor: Editor) {
 
   function expandSelectionAncestors(ids: readonly string[]) {
     const next = new Set(expanded.value)
+    const root = canvasRoot()
     for (const id of ids) {
       let node = editor.graph.getNode(id)
-      while (node?.parentId && node.parentId !== editor.state.currentPageId) {
+      while (node?.parentId && node.id !== root && node.parentId !== root) {
         next.add(node.parentId)
         node = editor.graph.getNode(node.parentId)
       }
@@ -183,6 +182,7 @@ export function useLayerTreeRows(editor: Editor) {
   }
 
   watch(expanded, buildExpandedRows, { flush: 'sync' })
+  watch(() => editor.state.focusedSlideId, scheduleTreeRebuild)
 
   const unsubscribe = [
     editor.onEditorEvent('graph:replaced', rebuildTree),

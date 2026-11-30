@@ -4,6 +4,7 @@ import { isLayerContainer } from '@open-pencil/scene-graph/node-defaults'
 
 import { hasImageAdjustments } from '#core/canvas/images/adjustments'
 import { noteSamplingDetail, recordSamplingDetail } from '#core/canvas/images/sampling'
+import { isRecordingPatternTile } from '#core/canvas/patterns/tiles'
 import { recordPicture } from '#core/canvas/renderer/picture'
 import { samplingSlotsFor } from '#core/canvas/renderer/sampling-slots'
 import type { SkiaRenderer } from '#core/canvas/renderer/skia'
@@ -53,9 +54,9 @@ export function drawShapeThroughNodePicture(
   draw: (target: Canvas) => void
 ): void {
   if (
-    r.builtInBlendModesOnly ||
     samplesImagesForExport(r, node) ||
-    drawsBakedImagesForExport(r, node)
+    drawsBakedImagesForExport(r, node) ||
+    isRecordingPatternTile(r)
   ) {
     draw(canvas)
     return

@@ -1,11 +1,11 @@
+import { unpremultipliedPixels } from '#core-tests/helpers/figma-rows'
+
 import type { CanvasKit } from '@open-pencil/canvaskit'
 import type { SkiaRenderer } from '@open-pencil/core/canvas'
 import { renderNodesToImage } from '@open-pencil/core/io/formats/raster'
 import type { Effect, Fill, SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import type { Color } from '@open-pencil/scene-graph/primitives'
 import { expectDefined } from '@open-pencil/test-support/assert'
-
-import { unpremultipliedPixels } from './figma-rows'
 
 export const TILE = 10
 export const TARGET = 40
@@ -45,16 +45,21 @@ export function addOutlineSource(
     fills: [],
     ...props
   })
-  graph.createNode('RECTANGLE', source.id, {
-    x: 2,
-    y: 3,
-    width: 6,
-    height: 4,
+  addOutline(graph, source.id, { x: 2, y: 3, width: 6, height: 4 })
+  return source
+}
+
+export function addOutline(
+  graph: SceneGraph,
+  parentId: string,
+  box: Pick<SceneNode, 'x' | 'y' | 'width' | 'height'>
+): SceneNode {
+  return graph.createNode('RECTANGLE', parentId, {
+    ...box,
     fills: [],
     strokeWeight: 1,
     strokes: [{ ...solid(BLACK), weight: 1, align: 'INSIDE' }]
   })
-  return source
 }
 
 export function addTarget(

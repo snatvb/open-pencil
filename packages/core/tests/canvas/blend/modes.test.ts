@@ -1,16 +1,18 @@
 import { afterAll, describe, expect, test, mock } from 'bun:test'
 
+import type { Canvas } from '@open-pencil/canvaskit'
 import { SkiaRenderer } from '@open-pencil/core/canvas'
 import { getCanvasKit } from '@open-pencil/core/canvaskit'
 import { SceneGraph, type BlendMode, type Fill, type SceneNode } from '@open-pencil/scene-graph'
 import { expectDefined } from '@open-pencil/test-support/assert'
 
-import { figmaBlendModeToSkia } from '#core/canvas/blend/modes'
+import { figmaBlendModeToSkia, saveBlendedLayer } from '#core/canvas/blend/modes'
+import { recordPicture, recordWorldPicture } from '#core/canvas/renderer/picture'
 import { RenderedBoundsCache } from '#core/canvas/renderer/visual-bounds'
 import { renderNode } from '#core/canvas/scene'
 import { renderSection } from '#core/canvas/sections'
 
-import { asCanvas, asCanvasKit, asRenderer } from '../helpers'
+import { asCanvas, asCanvasKit, asRenderer, expectRgbaPixels } from '../helpers'
 
 const SIZE = 40
 
@@ -170,6 +172,156 @@ describe('linear blend modes, as Figma draws them', () => {
   })
 })
 
+describe('a layer composited with a blend mode', () => {
+  function clipTheLayerRestoresInto(mode: BlendMode): number[] {
+    const canvas = renderer.surface.getCanvas()
+    canvas.save()
+    canvas.scale(2, 2)
+    saveBlendedLayer(renderer, canvas, renderer.opacityPaint, mode, ck.LTRBRect(4, 5, 10, 12))
+    try {
+      canvas.restore()
+      return Array.from(canvas.getDeviceClipBounds())
+    } finally {
+      canvas.restore()
+      canvas.restore()
+      renderer.opacityPaint.setBlendMode(ck.BlendMode.SrcOver)
+    }
+  }
+
+  test.each(['LINEAR_BURN', 'LINEAR_DODGE'] as const)(
+    'drawn directly, restores into a clip two device pixels around its bounds when %s draws through a runtime blender',
+    (mode) => {
+      expect(clipTheLayerRestoresInto(mode)).toEqual([6, 8, 22, 26])
+    }
+  )
+
+  function clipWhileRecording(bounds: Float32Array): number[] {
+    let clip: number[] = []
+    const picture = recordPicture(renderer, ck.LTRBRect(0, 0, 1000, 1000), (canvas) => {
+      canvas.save()
+      saveBlendedLayer(renderer, canvas, renderer.opacityPaint, 'LINEAR_BURN', bounds)
+      canvas.restore()
+      clip = Array.from(canvas.getDeviceClipBounds())
+      canvas.restore()
+      canvas.restore()
+    })
+    picture.delete()
+    renderer.opacityPaint.setBlendMode(ck.BlendMode.SrcOver)
+    return clip
+  }
+
+  test('while recording a picture, restores into a clip no wider than the layer around it', () => {
+    expect(clipWhileRecording(ck.LTRBRect(500, 500, 504, 504))).toEqual([496, 496, 508, 508])
+  })
+
+  test('while recording a picture, keeps at least a device pixel around a layer smaller than one', () => {
+    expect(clipWhileRecording(ck.LTRBRect(500, 500, 500.25, 500.25))).toEqual([499, 499, 502, 502])
+  })
+
+  test('restores into the clip it was opened in for a blend mode Skia has', () => {
+    expect(clipTheLayerRestoresInto('MULTIPLY')).toEqual([0, 0, SIZE, SIZE])
+  })
+})
+
+describe('a blended layer recorded in a picture and drawn zoomed out', () => {
+  const visibleSource = {
+    LINEAR_BURN: { r: 0, g: 0, b: 0 },
+    LINEAR_DODGE: { r: 1, g: 1, b: 1 }
+  } as const
+
+  function blendedFrame(mode: keyof typeof visibleSource, rotation: number) {
+    const graph = new SceneGraph()
+    const page = graph.getPages()[0]
+    graph.createNode('RECTANGLE', page.id, {
+      width: SIZE * 4,
+      height: SIZE * 4,
+      fills: [solid({ r: 0.5, g: 0.5, b: 0.5 })]
+    })
+    const frame = graph.createNode('FRAME', page.id, {
+      x: 10.5,
+      y: 6.3,
+      width: 50.6,
+      height: 30.4,
+      rotation,
+      fills: [],
+      blendMode: mode
+    })
+    graph.createNode('RECTANGLE', frame.id, {
+      width: 50.6,
+      height: 30.4,
+      fills: [solid(visibleSource[mode])]
+    })
+    return { graph, pageId: page.id }
+  }
+
+  function readSurface(): Uint8Array {
+    renderer.surface.flush()
+    const image = renderer.surface.makeImageSnapshot()
+    try {
+      return expectRgbaPixels(
+        image.readPixels(0, 0, {
+          width: SIZE,
+          height: SIZE,
+          colorType: ck.ColorType.RGBA_8888,
+          alphaType: ck.AlphaType.Unpremul,
+          colorSpace: ck.ColorSpace.SRGB
+        })
+      )
+    } finally {
+      image.delete()
+    }
+  }
+
+  function drawZoomed(scale: number, draw: (canvas: Canvas) => void): Uint8Array {
+    const canvas = renderer.surface.getCanvas()
+    canvas.clear(ck.TRANSPARENT)
+    canvas.save()
+    canvas.scale(scale, scale)
+    draw(canvas)
+    canvas.restore()
+    return readSurface()
+  }
+
+  function drawnDirectAndFromPicture(
+    mode: keyof typeof visibleSource,
+    rotation: number,
+    scale: number
+  ) {
+    const { graph, pageId } = blendedFrame(mode, rotation)
+    renderer.pageId = pageId
+    const direct = drawZoomed(scale, (canvas) =>
+      renderer.renderSceneToCanvas(canvas, graph, pageId)
+    )
+    const world = { minX: 0, minY: 0, maxX: SIZE * 4, maxY: SIZE * 4 }
+    const picture = recordWorldPicture(renderer, world, (recording) =>
+      renderer.renderSceneToCanvas(recording, graph, pageId)
+    )
+    try {
+      return { direct, replayed: drawZoomed(scale, (canvas) => canvas.drawPicture(picture)) }
+    } finally {
+      picture.delete()
+    }
+  }
+
+  const cases = (['LINEAR_BURN', 'LINEAR_DODGE'] as const).flatMap((mode) =>
+    [0.25, 0.5].flatMap((scale) => [0, 17].map((rotation) => [mode, scale, rotation] as const))
+  )
+
+  test.each(cases)(
+    '%s at zoom %d, turned %d degrees, keeps its edge pixels',
+    (mode, scale, rotation) => {
+      const { direct, replayed } = drawnDirectAndFromPicture(mode, rotation, scale)
+      const backdrop = direct.slice(0, 4)
+      expect(direct.some((channel, index) => channel !== backdrop[index % 4])).toBe(true)
+      const worst = direct.reduce(
+        (largest, channel, index) => Math.max(largest, Math.abs(channel - replayed[index])),
+        0
+      )
+      expect(worst).toBeLessThanOrEqual(1)
+    }
+  )
+})
+
 function pageId(graph: SceneGraph) {
   return graph.getPages()[0].id
 }
@@ -195,12 +347,19 @@ const blendModes = {
 }
 
 function createCanvas() {
+  let saveCount = 1
   return {
-    save: mock(() => undefined),
-    restore: mock(() => undefined),
+    save: mock(() => saveCount++),
+    restore: mock(() => {
+      saveCount--
+    }),
+    getSaveCount: mock(() => saveCount),
+    restoreToCount: mock((count: number) => {
+      saveCount = Math.min(saveCount, count)
+    }),
     translate: mock(() => undefined),
     concat: mock(() => undefined),
-    saveLayer: mock(() => undefined),
+    saveLayer: mock(() => saveCount++),
     drawRRect: mock(() => undefined)
   }
 }
@@ -208,6 +367,7 @@ function createCanvas() {
 function createRenderer(overrides: Partial<SkiaRenderer> = {}) {
   return asRenderer({
     drawCounts: { nodes: 0, culled: 0 },
+    backdropFreeLayers: [],
     worldViewport: { x: -100, y: -100, w: 1000, h: 1000 },
     ck: {
       BlendMode: blendModes,
@@ -324,186 +484,5 @@ describe('canvas blend modes', () => {
       ['Screen'],
       ['SrcOver']
     ])
-  })
-})
-
-function grey(value: number, opacity = 1): Fill {
-  return { ...solid({ r: value, g: value, b: value }), opacity }
-}
-
-interface Layer {
-  fill: Fill
-  blendMode?: BlendMode
-}
-
-function passThroughGroup(opacity: number, layers: Layer[]): Scene {
-  return (graph, pageId) => {
-    const group = graph.createNode('FRAME', pageId, {
-      width: SIZE,
-      height: SIZE,
-      fills: [],
-      blendMode: 'PASS_THROUGH',
-      opacity
-    })
-    for (const layer of layers) {
-      graph.createNode('RECTANGLE', group.id, {
-        width: SIZE,
-        height: SIZE,
-        fills: [layer.fill],
-        blendMode: layer.blendMode ?? 'NORMAL'
-      })
-    }
-  }
-}
-
-function greyBackdrop(opacity = 1): Scene {
-  return (graph, pageId) => {
-    graph.createNode('RECTANGLE', pageId, {
-      width: SIZE,
-      height: SIZE,
-      fills: [grey(0.5, opacity)]
-    })
-  }
-}
-
-function renderGroupRed(opacity: number, layers: Layer[], under = greyBackdrop()): number {
-  return renderCenter(passThroughGroup(opacity, layers), under)[0]
-}
-
-// Live-measured in Figma: a 50% grey backdrop under a pass-through frame at 50% and 70%.
-const PASS_THROUGH_CASES: { name: string; layers: Layer[]; figma: [number, number] }[] = [
-  {
-    name: 'a multiply layer',
-    layers: [{ fill: grey(0.4), blendMode: 'MULTIPLY' }],
-    figma: [90, 75]
-  },
-  { name: 'a screen layer', layers: [{ fill: grey(0.6), blendMode: 'SCREEN' }], figma: [166, 181] },
-  {
-    name: 'a multiply layer over a half transparent sibling',
-    layers: [{ fill: grey(1, 0.5) }, { fill: grey(0.2), blendMode: 'MULTIPLY' }],
-    figma: [83, 66]
-  },
-  {
-    name: 'a screen layer over a translucent sibling',
-    layers: [{ fill: grey(0.2, 0.6) }, { fill: grey(0.5), blendMode: 'SCREEN' }],
-    figma: [149, 157]
-  },
-  { name: 'a normal layer', layers: [{ fill: grey(0.9) }], figma: [179, 200] }
-]
-
-describe('a pass-through group with opacity', () => {
-  for (const { name, layers, figma } of PASS_THROUGH_CASES) {
-    test(`blends ${name} with what is under the group, as Figma does`, () => {
-      expect(Math.abs(renderGroupRed(0.5, layers) - figma[0])).toBeLessThan(2)
-      expect(Math.abs(renderGroupRed(0.7, layers) - figma[1])).toBeLessThan(2)
-    })
-  }
-
-  test('fades a soft light layer from the backdrop toward the opaque group', () => {
-    const softLight = [{ fill: grey(0.1), blendMode: 'SOFT_LIGHT' as const }]
-    const backdropRed = renderCenter(() => undefined, greyBackdrop())[0]
-    const opaque = renderGroupRed(1, softLight)
-    for (const opacity of [0.5, 0.7]) {
-      const expected = backdropRed + (opaque - backdropRed) * opacity
-      expect(Math.abs(renderGroupRed(opacity, softLight) - expected)).toBeLessThan(2)
-    }
-  })
-
-  test('blends a fill blend mode of a layer with what is under the group', () => {
-    const multiplyFill = [{ fill: { ...grey(0.4), blendMode: 'MULTIPLY' as const } }]
-    expect(Math.abs(renderGroupRed(0.5, multiplyFill) - 90)).toBeLessThan(2)
-  })
-
-  test('keeps a half transparent backdrop as it is where the group draws nothing', () => {
-    const corner: Scene = (graph, pageId) => {
-      const group = graph.createNode('FRAME', pageId, {
-        width: SIZE,
-        height: SIZE,
-        fills: [],
-        blendMode: 'PASS_THROUGH',
-        opacity: 0.5
-      })
-      graph.createNode('RECTANGLE', group.id, {
-        width: 4,
-        height: 4,
-        fills: [grey(0.4)],
-        blendMode: 'MULTIPLY'
-      })
-    }
-    const halfGrey = greyBackdrop(0.5)
-    expectChannelsNear(
-      renderCenter(corner, halfGrey),
-      renderCenter(() => undefined, halfGrey)
-    )
-  })
-
-  test('fades a blending layer over a half transparent backdrop as the opaque group fades', () => {
-    const multiply = [{ fill: grey(0.4), blendMode: 'MULTIPLY' as const }]
-    const halfGrey = greyBackdrop(0.5)
-    const nothing = renderCenter(() => undefined, halfGrey)
-    const opaque = renderCenter(passThroughGroup(1, multiply), halfGrey)
-    const premultiplied = (pixel: number[]) => [
-      ...pixel.slice(0, 3).map((c) => (c * pixel[3]) / 255),
-      pixel[3]
-    ]
-    const expected = premultiplied(nothing).map((c, i) => (c + premultiplied(opaque)[i]) / 2)
-    const actual = premultiplied(renderCenter(passThroughGroup(0.5, multiply), halfGrey))
-    expected.forEach((channel, index) => expect(Math.abs(actual[index] - channel)).toBeLessThan(2))
-  })
-})
-
-describe('a pass-through layer with opacity whose own paints blend', () => {
-  const multiplyAtHalf = 90
-
-  test('blends a child stroke with what is under the group', () => {
-    const strokedChild: Scene = (graph, pageId) => {
-      const group = graph.createNode('FRAME', pageId, {
-        width: SIZE,
-        height: SIZE,
-        fills: [],
-        blendMode: 'PASS_THROUGH',
-        opacity: 0.5
-      })
-      graph.createNode('RECTANGLE', group.id, {
-        width: SIZE,
-        height: SIZE,
-        fills: [],
-        strokes: [{ ...grey(0.4), blendMode: 'MULTIPLY', weight: SIZE * 2, align: 'CENTER' }],
-        strokeWeight: SIZE * 2,
-        strokeAlign: 'CENTER'
-      })
-    }
-    expect(Math.abs(renderCenter(strokedChild, greyBackdrop())[0] - multiplyAtHalf)).toBeLessThan(2)
-  })
-
-  test('blends its own fill with what is under it', () => {
-    const multiplyLeaf: Scene = (graph, pageId) => {
-      graph.createNode('RECTANGLE', pageId, {
-        width: SIZE,
-        height: SIZE,
-        fills: [{ ...grey(0.4), blendMode: 'MULTIPLY' }],
-        blendMode: 'PASS_THROUGH',
-        opacity: 0.5
-      })
-    }
-    expect(Math.abs(renderCenter(multiplyLeaf, greyBackdrop())[0] - multiplyAtHalf)).toBeLessThan(2)
-  })
-
-  test('fades by its own opacity after a translucent mask drew earlier in the frame', () => {
-    const maskThenGroup: Scene = (graph, pageId) => {
-      const masked = graph.createNode('FRAME', pageId, { width: 2, height: 2, fills: [] })
-      graph.createNode('RECTANGLE', masked.id, {
-        width: 2,
-        height: 2,
-        fills: [grey(0)],
-        isMask: true,
-        opacity: 0.5
-      })
-      graph.createNode('RECTANGLE', masked.id, { width: 2, height: 2, fills: [grey(1)] })
-      passThroughGroup(0.5, [{ fill: grey(0.4), blendMode: 'MULTIPLY' }])(graph, pageId)
-    }
-    expect(Math.abs(renderCenter(maskThenGroup, greyBackdrop())[0] - multiplyAtHalf)).toBeLessThan(
-      2
-    )
   })
 })

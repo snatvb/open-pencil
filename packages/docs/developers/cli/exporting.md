@@ -45,18 +45,6 @@ openpencil convert design.pen --font-policy strict
 - `strict` — stop with a nonzero exit status if font preparation cannot faithfully resolve the requested faces.
 - `allow` — export without the additional font-fidelity check.
 
-Installed fonts count as available. Add `--font-dir <folder>` (repeatable) for fonts kept outside the system font folders, such as a project's `fonts/` folder:
-
-```sh
-openpencil export design.fig -f png --font-dir ./fonts
-```
-
-For output that does not depend on the machine, as in CI, `--no-system-fonts` (or `OPENPENCIL_NO_SYSTEM_FONTS=1`) skips the system font folders; `--font-dir` folders still apply:
-
-```sh
-openpencil export design.fig -f png --no-system-fonts --font-dir ./fonts
-```
-
 Run [`openpencil fonts`](./inspecting#font-diagnostics) first to inspect affected faces. Export preparation may use configured font providers, so its result can differ from the offline file diagnostic.
 
 `convert` loads fonts for `.pen`, draw.io, and Mermaid files, which store layout intent rather than sizes: it lays them out again with their text measured in their own fonts before writing, so `strict` stops it before anything is written. A Mermaid flowchart (`.mmd` or `.mermaid`) is laid out as it is read, its text measured in the fonts it is drawn in.
@@ -231,8 +219,8 @@ Stories carry `parameters.design` entries for [`@storybook/addon-designs`](https
 Omit the file to export from the running app:
 
 ```sh
-openpencil export -f png                       # export the selection in the active document
-openpencil export --page "Components" -f png   # export every layer of a page
+openpencil export -f png                       # export every layer of the active document's first page
+openpencil export --page "Components" -f png   # export every layer of another page
 openpencil export --node 1:23 -f png           # export one layer, on any page
 ```
 

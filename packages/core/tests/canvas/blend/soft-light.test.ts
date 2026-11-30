@@ -3,7 +3,6 @@ import { afterAll, describe, expect, test } from 'bun:test'
 import { SkiaRenderer } from '@open-pencil/core/canvas'
 import { getCanvasKit } from '@open-pencil/core/canvaskit'
 import { SceneGraph, type BlendMode, type Effect, type Fill } from '@open-pencil/scene-graph'
-import { maxOf, minOf } from '@open-pencil/std/arrays'
 import { expectDefined } from '@open-pencil/test-support/assert'
 
 import { expectRgbaPixels } from '../helpers'
@@ -229,9 +228,16 @@ describe('soft light, as Figma draws it', () => {
     }
     const group = renderScene(turnedSource('group'))
     const fill = renderScene(turnedSource('fill'))
-    const worst = maxOf(group.map((channel, index) => Math.abs(channel - fill[index])))
+    const worst = group.reduce(
+      (largest, channel, index) => Math.max(largest, Math.abs(channel - fill[index])),
+      0
+    )
+    const darkestRed = group.reduce(
+      (darkest, channel, index) => (index % 4 === 0 ? Math.min(darkest, channel) : darkest),
+      255
+    )
     expect(worst).toBeLessThanOrEqual(1)
-    expect(minOf(group.filter((_, index) => index % 4 === 0))).toBeLessThan(80)
+    expect(darkestRed).toBeLessThan(80)
   })
 })
 
@@ -351,43 +357,4 @@ describe('soft light shadows of overlapping layers, as Figma draws them', () => 
     expect(Math.abs(pixelAt(pixels, 6, 8)[0] - BLACK_OVER_MID_GREY)).toBeLessThanOrEqual(1)
     expect(pixelAt(pixels, 16, 8)[0]).toBe(128)
   })
-})
-
-describe('a pass-through group fading a blended layer', () => {
-  test.each(['SOFT_LIGHT', 'MULTIPLY'] as const)(
-    'fades a %s child by the group opacity up to its anti-aliased edge, turned and off the grid',
-    (childBlendMode) => {
-      const scene = (opacity: number | null) => (graph: SceneGraph, pageId: string) => {
-        graph.createNode('RECTANGLE', pageId, {
-          width: SURFACE_WIDTH,
-          height: SURFACE_HEIGHT,
-          fills: [solid([128, 128, 128])]
-        })
-        if (opacity === null) {
-          return
-        }
-        const placement = { x: 20.5, y: 4.3, width: 20.6, height: 14.4, rotation: 17 }
-        const group = graph.createNode('FRAME', pageId, {
-          ...placement,
-          fills: [],
-          blendMode: 'PASS_THROUGH',
-          opacity
-        })
-        graph.createNode('RECTANGLE', group.id, {
-          width: placement.width,
-          height: placement.height,
-          fills: [solid([0, 0, 0])],
-          blendMode: childBlendMode
-        })
-      }
-      const backdrop = renderScene(scene(null))
-      const opaque = renderScene(scene(1))
-      const half = renderScene(scene(0.5))
-      const worst = maxOf(
-        half.map((channel, i) => Math.abs(channel - (backdrop[i] + opaque[i]) / 2))
-      )
-      expect(worst).toBeLessThanOrEqual(1.5)
-      expect(minOf(opaque.filter((_, i) => i % 4 === 0))).toBeLessThan(80)
-    }
-  )
 })

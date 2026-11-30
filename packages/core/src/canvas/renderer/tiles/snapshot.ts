@@ -1,6 +1,8 @@
 import type { Canvas, Paint } from '@open-pencil/canvaskit'
 import type { SceneGraph } from '@open-pencil/scene-graph'
+import { intersectVisualBounds } from '@open-pencil/scene-graph/geometry'
 
+import type { RenderChunkIndex } from '#core/canvas/renderer/chunks'
 import type { SkiaRenderer } from '#core/canvas/renderer/skia'
 import { fontManager } from '#core/text/font/manager'
 import { fontResolver } from '#core/text/resolver'
@@ -13,6 +15,12 @@ import {
   tileWorldBounds,
   type TileWorldBounds
 } from './geometry'
+
+export interface ShownTiles {
+  index: RenderChunkIndex | null
+  tileCache: TileImageCache
+  pendingWork: boolean
+}
 
 /** Tiles that show all of `area`, the part of some bounds the page draws anything in. */
 export interface CachedPage {
@@ -156,4 +164,69 @@ export function drawCachedPage(
     canvas.restore()
     paint.delete()
   }
+}
+
+/**
+ * Whether the tiles of `pageId` may be final: the page is shown and indexed, no tile work or
+ * edit is pending, and the renderer owes them no redraw.
+ */
+function shownIndex(
+  shown: ShownTiles,
+  renderer: SkiaRenderer,
+  graph: SceneGraph,
+  pageId: string
+): RenderChunkIndex | null {
+  const ready = renderer.pageId === pageId && !shown.pendingWork && !awaitsRedraw(renderer, graph)
+  return ready ? shown.index : null
+}
+
+/**
+ * Whether some cached level holds all the shown page draws as of `contentGeneration`. Reads
+ * the chunk index's bounds, so callers ask it before the costlier walk that frames the page.
+ */
+export function holdsShownPage(
+  shown: ShownTiles,
+  renderer: SkiaRenderer,
+  graph: SceneGraph,
+  pageId: string,
+  contentGeneration: number
+): boolean {
+  const index = shownIndex(shown, renderer, graph, pageId)
+  if (!index) {
+    return false
+  }
+  const content = index.bounds()
+  return !content || anyCompleteCachedLevel(shown.tileCache, pageId, content, contentGeneration)
+}
+
+/**
+ * The tiles already rendered for `contentGeneration` that show `bounds` of the shown page, at
+ * the level nearest `scale` that holds all of the page's content there, so a picture of the
+ * page costs a few image draws instead of rendering the scene again. Null when the tiles may not
+ * be final or no cached level holds the page yet.
+ */
+export function shownPageTiles(
+  shown: ShownTiles,
+  renderer: SkiaRenderer,
+  graph: SceneGraph,
+  pageId: string,
+  frame: { bounds: TileWorldBounds; contentGeneration: number; scale: number }
+): CachedPage | null {
+  const index = shownIndex(shown, renderer, graph, pageId)
+  if (!index) {
+    return null
+  }
+  const content = index.bounds()
+  const area = content ? intersectVisualBounds(frame.bounds, content) : null
+  if (!area) {
+    return { area: frame.bounds, tiles: [] }
+  }
+  const tiles = completeCachedLevel(
+    shown.tileCache,
+    pageId,
+    area,
+    frame.contentGeneration,
+    frame.scale
+  )
+  return tiles ? { area, tiles } : null
 }

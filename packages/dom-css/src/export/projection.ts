@@ -1,34 +1,44 @@
+import { compact } from 'es-toolkit/array'
 import { isEqual } from 'es-toolkit/predicate'
 
 import type { ColorProfile, SceneGraph, SceneNode } from '@open-pencil/scene-graph'
-import { BLACK } from '@open-pencil/scene-graph/constants'
 import { readIcon } from '@open-pencil/scene-graph/icons'
 import { imageDataURL } from '@open-pencil/scene-graph/images'
-import { isDrawnPaint } from '@open-pencil/scene-graph/paints'
 import { shaderOfPaint } from '@open-pencil/scene-graph/shaders'
-import { resolveNodeTextDirection } from '@open-pencil/scene-graph/text/direction'
 
 import { DesignTokens, type CSSModes } from '../tokens/references'
 import type { DesignDocument, DesignElement, DesignNode, DesignStyleDeclaration } from '../types'
 import {
-  cssColor,
   effectsToCSS,
   hasBlendedDropShadow,
-  unblendedShadowsToCSS,
-  fillToCSS,
-  showsOnlyShaders,
   letterSpacingRoomCSS,
   letterSpacingToCSS,
   lineHeightToCSS,
-  textEffectsToCSS
+  sumLengths,
+  textEffectsToCSS,
+  unblendedShadowsToCSS
 } from './css'
 import { addGridContainer } from './grid'
-import { addBackground, addImageStyle, addStroke, type FieldCSS } from './paint-style'
-import { addPositioning, becomeContainingBlock } from './position'
+import {
+  addBackground,
+  addImageStyle,
+  addStroke,
+  strokeShadows,
+  type FieldCSS
+} from './paint-style'
+import { becomeContainingBlock } from './position'
 import { blendedShadowCarriers, paintAboveShadowCarriers } from './shadows'
-import { addBoxSizing, addLayoutChild, addSize, addSizeConstraints } from './sizing'
-import { addFlexGap, addPadding } from './spacing'
-import { textCaseToCSS, textElementContent, uniformLetterSpacing } from './text'
+import { addBoxSizing, addLayoutChild, layerBox } from './sizing'
+import { addFlexGap, addPadding, addWrappedLines, flowDirection, paddingExtra } from './spacing'
+import {
+  addTextBox,
+  addTextCase,
+  addTextLines,
+  insideRightToLeftFrame,
+  textColor,
+  textElementContent,
+  uniformLetterSpacing
+} from './text'
 
 const DOM_CSS_PLUGIN_ID = 'open-pencil-dom-css'
 const IMAGE_SOURCE_URL_KEY = 'image-source-url'
@@ -50,6 +60,8 @@ export interface SceneGraphToDesignOptions {
   canvasMetrics?: CanvasMetrics
   /** Hidden layers to project as shown, such as the tab panels a component reveals itself. */
   shown?: ReadonlySet<string>
+  /** Whether roots keep their place in their parents; false for roots a host places, as islands. */
+  placeRoots?: boolean
   /**
    * Where a drop shadow with a blend mode goes: on an element of its own that blends with the
    * page, or on the layer's `box-shadow` without its blend, as one layer's own CSS has it.
@@ -140,32 +152,39 @@ function addShaderLayerStyle(style: DesignStyleDeclaration): void {
 }
 
 function styleFromSceneNode(
+  graph: SceneGraph,
   node: SceneNode,
   parent: SceneNode | undefined,
   css: FieldCSS,
   profile: ColorProfile,
   metrics: CanvasMetrics | undefined
 ): DesignStyleDeclaration {
-  const style: DesignStyleDeclaration = {}
-  addSize(style, node, parent, css)
-  addPositioning(style, node, parent)
-  addSizeConstraints(style, node, css)
+  const style = layerBox(graph, node, parent, css, metrics !== undefined)
   addBackground(style, node, css, profile)
   addImageStyle(style, node)
-  addStroke(style, node, css, profile)
+  // An image covers an inset shadow, so its stroke stays a border.
+  const shadows =
+    metrics && tagNameForNode(node) !== 'img' ? strokeShadows(node, css, profile) : undefined
+  if (!shadows) addStroke(style, node, css, profile)
   Object.assign(style, effectsToCSS(node.effects, css, profile))
+  // The stroke paints over the layer's inner shadows, as on the canvas.
+  if (shadows?.length) style['box-shadow'] = compact([...shadows, style['box-shadow']]).join(', ')
   if (node.opacity < 1) style.opacity = css('opacity', String(node.opacity))
   addCornerRadii(style, node, css)
   if (node.clipsContent) style.overflow = 'hidden'
   const alignSelf = alignToCSS(node.layoutAlignSelf)
   if (alignSelf) style['align-self'] = alignSelf
 
-  addLayoutChild(style, node, parent)
+  addLayoutChild(style, graph, node, parent)
+  // CSS inherits direction, so a left-to-right frame in a right-to-left one says so.
   if (node.layoutDirection === 'RTL') style.direction = 'rtl'
+  else if (node.layoutDirection === 'LTR' && parent && flowDirection(graph, parent) === 'RTL')
+    style.direction = 'ltr'
 
+  const extra = paddingExtra(graph, node, metrics !== undefined, shadows !== undefined)
   if (node.layoutMode === 'GRID') {
     addGridContainer(style, node, css)
-    addPadding(style, node, css, metrics !== undefined)
+    addPadding(style, node, css, extra)
   } else if (node.layoutMode !== 'NONE') {
     style.display = 'flex'
     // Row is the flexbox default.
@@ -175,35 +194,27 @@ function styleFromSceneNode(
     if (justifyContent) style['justify-content'] = justifyContent
     if (alignItems) style['align-items'] = alignItems
     if (node.layoutWrap === 'WRAP') style['flex-wrap'] = 'wrap'
+    addWrappedLines(style, node)
     addFlexGap(style, node, css)
-    addPadding(style, node, css, metrics !== undefined)
+    addPadding(style, node, css, extra)
   }
 
   addBoxSizing(style)
   return style
 }
 
-function textColor(node: SceneNode, css: FieldCSS, profile: ColorProfile): string {
-  const colorIndex = node.fills.findIndex(isDrawnPaint)
-  if (colorIndex === -1) {
-    return showsOnlyShaders(node.fills) ? 'transparent' : cssColor(BLACK, profile)
-  }
-  const color = fillToCSS(node.fills[colorIndex], profile)
-  return color ? css(`fills/${colorIndex}/color`, color) : cssColor(BLACK, profile)
-}
-
 function styleFromTextNode(
+  graph: SceneGraph,
   node: SceneNode,
   parent: SceneNode | undefined,
   css: FieldCSS,
   profile: ColorProfile,
-  metrics: CanvasMetrics | undefined
+  metrics: CanvasMetrics | undefined,
+  inheritsRightToLeft: boolean
 ): DesignStyleDeclaration {
-  const style: DesignStyleDeclaration = {}
-  addSize(style, node, parent, css)
-  addPositioning(style, node, parent)
-  addLayoutChild(style, node, parent)
-  if (resolveNodeTextDirection(node) === 'RTL') style.direction = 'rtl'
+  const style = layerBox(graph, node, parent, css, metrics !== undefined)
+  addLayoutChild(style, graph, node, parent)
+  addTextBox(style, node, parent, inheritsRightToLeft)
   style.color = textColor(node, css, profile)
   style['font-family'] = node.fontFamily
   style['font-size'] = css('fontSize', px(node.fontSize))
@@ -221,19 +232,19 @@ function styleFromTextNode(
   const ending = uniformLetterSpacing(node)
   if (ending && ending.value !== 0) {
     const written = isEqual(ending, node.letterSpacing) ? spacing : letterSpacingToCSS(ending)
-    Object.assign(style, letterSpacingRoomCSS(ending, written, style.width))
+    // The room's margin joins a negative gap's overlap on the same side.
+    const overlap = Object.hasOwn(style, 'margin-right') ? style['margin-right'] : undefined
+    Object.assign(style, letterSpacingRoomCSS(ending, written, style))
+    if (overlap !== undefined) style['margin-right'] = sumLengths(overlap, style['margin-right'])
   }
-  if (node.textAlignHorizontal !== 'LEFT')
-    style['text-align'] = node.textAlignHorizontal.toLowerCase()
   if (node.opacity < 1) style.opacity = css('opacity', String(node.opacity))
   Object.assign(style, textEffectsToCSS(node.effects, css, profile))
   if (node.textDecoration !== 'NONE') {
     style['text-decoration-line'] =
       node.textDecoration === 'UNDERLINE' ? 'underline' : 'line-through'
   }
-  const textTransform = textCaseToCSS(node.textCase)
-  if (textTransform) style['text-transform'] = textTransform
-  style['white-space'] = node.maxLines === 1 ? 'nowrap' : 'pre-wrap'
+  addTextCase(style, node)
+  addTextLines(style, node)
   return style
 }
 
@@ -275,6 +286,7 @@ interface ProjectionContext {
   vectorElement: VectorElementRenderer | undefined
   canvasMetrics: CanvasMetrics | undefined
   shown: ReadonlySet<string> | undefined
+  placeRoots: boolean
   blendedShadows: 'carriers' | 'inline'
   carrierHolders: WeakSet<DesignNode>
   holdsCarrier: (node: DesignNode) => boolean
@@ -348,6 +360,25 @@ function blendsShadowsWithPage(
   )
 }
 
+function blendedShadowsOnPage(
+  context: ProjectionContext,
+  node: SceneNode,
+  layer: {
+    tagName: string
+    shader: DesignElement['shader']
+    style: DesignStyleDeclaration
+    css: FieldCSS
+  }
+): DesignElement[] | null {
+  if (
+    !hasBlendedDropShadow(node.effects) ||
+    !blendsShadowsWithPage(context, node, layer.tagName, layer.shader)
+  ) {
+    return null
+  }
+  return carryBlendedShadows(node, layer.style, layer.css, context.graph.documentColorSpace)
+}
+
 function sceneNodeToDesignNode(
   context: ProjectionContext,
   node: SceneNode,
@@ -356,7 +387,9 @@ function sceneNodeToDesignNode(
 ): DesignNode | null {
   if ((!node.visible && !context.shown?.has(node.id)) || node.internalOnly) return null
   const { graph, includeSourceIds, tokens, canvasMetrics: metrics } = context
-  const parent = node.parentId ? graph.getNode(node.parentId) : undefined
+  // A root its host places is projected alone, as a page's top-level layer is.
+  const placed = (!root || context.placeRoots) && node.parentId
+  const parent = placed ? graph.getNode(placed) : undefined
   const entered = tokens?.enter(node, inherited, root)
   const modes = entered?.modes ?? inherited
   const attrs = { ...attrsForNode(graph, node, includeSourceIds), ...entered?.attrs }
@@ -366,7 +399,15 @@ function sceneNodeToDesignNode(
   if (node.type === 'TEXT') {
     const content = textElementContent(
       node,
-      styleFromTextNode(node, parent, css, profile, metrics),
+      styleFromTextNode(
+        graph,
+        node,
+        parent,
+        css,
+        profile,
+        metrics,
+        insideRightToLeftFrame(graph, node)
+      ),
       profile
     )
     return {
@@ -386,7 +427,7 @@ function sceneNodeToDesignNode(
       context,
       node,
       attrs,
-      styleFromSceneNode(node, parent, css, profile, metrics)
+      styleFromSceneNode(graph, node, parent, css, profile, metrics)
     )
     if (vector) return vector
   }
@@ -409,11 +450,9 @@ function sceneNodeToDesignNode(
 
   const shader = layerShader(graph, node)
   const tagName = tagNameForNode(node)
-  const carriesBlendedShadows =
-    hasBlendedDropShadow(node.effects) && blendsShadowsWithPage(context, node, tagName, shader)
-  const style = styleFromSceneNode(node, parent, css, profile, metrics)
+  const style = styleFromSceneNode(graph, node, parent, css, profile, metrics)
   if (shader) addShaderLayerStyle(style)
-  const shadowCarriers = carriesBlendedShadows ? carryBlendedShadows(node, style, css, profile) : []
+  const shadowCarriers = blendedShadowsOnPage(context, node, { tagName, shader, style, css })
   const element: DesignElement = {
     type: 'element',
     tagName,
@@ -421,10 +460,10 @@ function sceneNodeToDesignNode(
     inlineStyle: style,
     sourceSceneNodeId: node.id,
     sourceSceneNode: node,
-    children: carriesBlendedShadows ? [...shadowCarriers, ...children] : children,
+    children: shadowCarriers ? [...shadowCarriers, ...children] : children,
     shader
   }
-  return paintAboveCarriers(context, element, children, carriesBlendedShadows)
+  return paintAboveCarriers(context, element, children, shadowCarriers !== null)
 }
 
 function projectionContext(
@@ -432,20 +471,22 @@ function projectionContext(
   {
     includeSourceIds = true,
     tokens = true,
-    vectorElement,
-    canvasMetrics,
-    shown,
-    blendedShadows = 'carriers'
+    placeRoots = true,
+    blendedShadows = 'carriers',
+    ...rest
   }: SceneGraphToDesignOptions
 ): ProjectionContext {
+  const { vectorElement, canvasMetrics, shown } = rest
+  const designTokens = tokens ? new DesignTokens(graph) : undefined
   const carrierHolders = new WeakSet<DesignNode>()
   return {
     graph,
     includeSourceIds,
-    tokens: tokens ? new DesignTokens(graph) : undefined,
+    tokens: designTokens,
     vectorElement,
     canvasMetrics,
     shown,
+    placeRoots,
     blendedShadows,
     carrierHolders,
     holdsCarrier: (node) => carrierHolders.has(node)

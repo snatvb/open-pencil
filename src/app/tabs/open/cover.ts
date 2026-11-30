@@ -2,11 +2,12 @@ import { promiseTimeout } from '@vueuse/core'
 import { normalize } from 'pathe'
 
 import type { Editor, EditorState } from '@open-pencil/core'
-import { figThumbnailPageId } from '@open-pencil/core/io/formats/fig'
+import { documentThumbnailSubject } from '@open-pencil/core/io/formats/fig'
 
 import type { EditorStore } from '@/app/editor/session'
 import {
   cacheRecentFileCover,
+  drawHomeCardCover,
   loadCachedRecentFileThumbnail,
   shownHomeCardCover
 } from '@/app/recent-files'
@@ -87,8 +88,8 @@ async function cacheOpenedFigCover(path: string, document: CoverDocument): Promi
   }
   // A document without a page has no cover, so it never waits for a renderer, and a cover page
   // not shown is not loaded: showing it caches the cover then.
-  const thumbnailPageId = figThumbnailPageId(document.graph.getPages())
-  if (!thumbnailPageId || thumbnailPageId !== document.state.currentPageId) {
+  const subject = documentThumbnailSubject(document.graph)
+  if (!subject || subject.pageId !== document.state.currentPageId) {
     return
   }
   const renderer = await waitForRenderer(document)
@@ -98,7 +99,9 @@ async function cacheOpenedFigCover(path: string, document: CoverDocument): Promi
     }
     return
   }
-  const cover = await coverFromShownTiles(document, renderer, thumbnailPageId)
+  const cover = subject.nodeIds
+    ? drawHomeCardCover(document, renderer)
+    : await coverFromShownTiles(document, renderer, subject.pageId)
   if (cover) {
     await cacheRecentFileCover(path, cover)
   }
@@ -129,15 +132,14 @@ export function refreshOpenedFigCover(path: string, document: CoverDocument): vo
   coverJobsByPath.set(key, entry)
 }
 
-/** Caches a `.fig` file's cover again each time its tab shows the cover page. */
+/** Caches a `.fig` file's cover again each time its tab shows the page its thumbnail is on. */
 export function watchOpenedFigCover(path: string, store: EditorStore): void {
   coverThumbnailListeners.get(store)?.()
-  const thumbnailPageId = figThumbnailPageId(store.graph.getPages())
-  if (!thumbnailPageId) return
   coverThumbnailListeners.set(
     store,
+    // Read as each page shows, since Set as thumbnail can move the thumbnail to another page.
     store.onEditorEvent('page:changed', (pageId) => {
-      if (pageId !== thumbnailPageId) return
+      if (pageId !== documentThumbnailSubject(store.graph)?.pageId) return
       refreshOpenedFigCover(path, store)
     })
   )

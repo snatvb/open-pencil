@@ -104,8 +104,11 @@ function select(id: string, selection: boolean | LayerSelectionMode) {
 
 function toggleExpand(id: string) {
   emit('toggleExpand', id)
-  if (expanded.value.includes(id)) collapseNode(id)
-  else expandNode(id)
+  if (expanded.value.includes(id)) {
+    collapseNode(id)
+  } else {
+    expandNode(id)
+  }
 }
 
 function getKey(node: LayerNode) {

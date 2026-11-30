@@ -14,7 +14,7 @@ import { imageSampling, makeImageShader } from '#core/canvas/images/sampling'
 import { applyPatternFill } from '#core/canvas/patterns/fill'
 import { drawnColor } from '#core/canvas/renderer/colors'
 import type { SkiaRenderer } from '#core/canvas/renderer/skia'
-import { drawOutline, withNodeOutline } from '#core/canvas/shapes'
+import { drawOutline, makeShapeWithTextFillCut, withNodeOutline } from '#core/canvas/shapes'
 
 import { makeDiamondGradient } from './gradients/diamond'
 import { markShaded } from './shaded'
@@ -27,8 +27,7 @@ export function paintFills(
   draw: (fill: Fill) => void
 ): void {
   for (const fill of fills) {
-    if (!fill.visible) continue
-    if (!r.applyFill(fill, node, graph)) {
+    if (!fill.visible || !r.applyFill(fill, node, graph)) {
       continue
     }
     r.fillPaint.setAlphaf(fill.opacity)
@@ -77,13 +76,26 @@ export function clearStrokeShader(r: SkiaRenderer): void {
 export function drawNodeFill(r: SkiaRenderer, canvas: Canvas, node: SceneNode, fill?: Fill): void {
   if (node.type === 'TEXT') r.renderText(canvas, node, fill)
   else if (node.type !== 'LINE') {
+    const cut = makeShapeWithTextFillCut(r, node)
+    if (cut) {
+      canvas.save()
+      canvas.clipPath(cut, r.ck.ClipOp.Difference, true)
+    }
     withNodeOutline(r, node, (outline) => drawOutline(canvas, outline, r.fillPaint))
+    if (cut) {
+      canvas.restore()
+      cut.delete()
+    }
   }
 }
 
 function drawSourceFills(r: SkiaRenderer, canvas: Canvas, source: SceneNode, graph: SceneGraph) {
-  if (!drawVectorMultiStyleFills(r, canvas, source, graph)) {
-    paintFills(r, source.fills, source, graph, (fill) => drawNodeFill(r, canvas, source, fill))
+  if (drawVectorMultiStyleFills(r, canvas, source, graph)) {
+    return
+  }
+  paintFills(r, source.fills, source, graph, (fill) => drawNodeFill(r, canvas, source, fill))
+  if (source.type === 'TEXT') {
+    r.drawTextOwnPaints(canvas, source, graph)
   }
 }
 
@@ -103,31 +115,57 @@ export function applyFill(
   graph: SceneGraph
 ): boolean {
   clearFillShader(r)
-
-  if (fill.type === 'SOLID') {
-    const c = drawnColor(fill.color, graph)
-    r.fillPaint.setColorComponents(c.r, c.g, c.b, c.a)
-    return true
-  }
-
-  if (fill.type.startsWith('GRADIENT') && fill.gradientStops && fill.gradientTransform) {
-    return applyGradientFill(r, fill, node, graph)
-  }
-
-  if (drawnImageHash(fill)) {
-    return applyImageFill(r, fill, node, graph)
-  }
-
   if (fill.type === 'PATTERN' && applyPatternFill(r, fill, node, graph, drawSourceFills)) {
     return true
   }
+  return setFillPaint(r, fill, node, graph, r.fillPaint)
+}
 
-  if (fill.type === 'PATTERN' || fill.type === 'NOISE') {
+/**
+ * A paint of its own for `fill` on `node`, set as `paintFills` sets the shared fill paint, or null
+ * when the fill has nothing to draw yet. A pattern takes its colour, as `applyFill` draws one
+ * whose source is missing. The caller deletes it.
+ */
+export function makeFillPaint(
+  r: SkiaRenderer,
+  fill: Fill,
+  node: SceneNode,
+  graph: SceneGraph
+): Paint | null {
+  const paint = new r.ck.Paint()
+  paint.setStyle(r.ck.PaintStyle.Fill)
+  paint.setAntiAlias(true)
+  if (!setFillPaint(r, fill, node, graph, paint)) {
+    paint.delete()
+    return null
+  }
+  paint.setAlphaf(fill.opacity)
+  if (fill.blendMode !== undefined && fill.blendMode !== 'NORMAL') {
+    setPaintBlendMode(r, paint, fill.blendMode)
+  }
+  return paint
+}
+
+/**
+ * Sets `paint` to `fill` on `node`, a pattern's tiles aside, and returns whether there is
+ * anything to draw.
+ */
+function setFillPaint(
+  r: SkiaRenderer,
+  fill: Fill,
+  node: SceneNode,
+  graph: SceneGraph,
+  paint: Paint
+): boolean {
+  if (fill.type.startsWith('GRADIENT') && fill.gradientStops && fill.gradientTransform) {
+    return applyGradientFill(r, fill, node, graph, paint)
+  }
+  if (drawnImageHash(fill)) return applyImageFill(r, fill, node, graph, paint)
+  if (fill.type === 'SOLID' || fill.type === 'PATTERN' || fill.type === 'NOISE') {
     const c = drawnColor(fill.color, graph)
-    r.fillPaint.setColorComponents(c.r, c.g, c.b, c.a)
+    paint.setColorComponents(c.r, c.g, c.b, c.a)
     return true
   }
-
   return false
 }
 

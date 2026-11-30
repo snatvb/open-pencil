@@ -1,6 +1,7 @@
 import type { GridTrack, SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import {
   enforcedAspectRatio,
+  heldHugAxes,
   includedStrokeWeights,
   layoutSizing,
   layoutSizingInParent
@@ -12,7 +13,6 @@ import {
   LayoutNode
 } from '@open-pencil/taffy'
 
-import { heldHugAxes } from './axis-sizing'
 import { ownAxisAlong, turnOf } from './turn'
 
 /**

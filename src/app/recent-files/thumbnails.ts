@@ -6,7 +6,7 @@ import { normalize } from 'pathe'
 import * as v from 'valibot'
 
 import type { Editor, EditorState } from '@open-pencil/core'
-import { figThumbnailPageId } from '@open-pencil/core/io/formats/fig'
+import { documentThumbnailSubject } from '@open-pencil/core/io/formats/fig'
 import { renderCachedThumbnail, renderThumbnail } from '@open-pencil/core/io/formats/raster'
 import { extractFigThumbnailFromReader } from '@open-pencil/fig'
 
@@ -86,20 +86,21 @@ interface ShownDocument extends Pick<Editor, 'graph' | 'canvasRenderers'> {
 
 /**
  * The cover page as a Home card shows it, composed from the tiles a canvas of the document already
- * rendered for its current content; null until one holds the whole page, as when it is not shown.
+ * rendered for its current content; null until one holds the whole page, as when it is not shown,
+ * and for a layer chosen with Set as thumbnail, which the page's tiles do not frame.
  */
 export function shownHomeCardCover({
   graph,
   canvasRenderers,
   state
 }: ShownDocument): Uint8Array | null {
-  const pageId = figThumbnailPageId(graph.getPages())
-  if (!pageId) return null
+  const subject = documentThumbnailSubject(graph)
+  if (!subject || subject.nodeIds) return null
   for (const renderer of canvasRenderers) {
     const cover = renderCachedThumbnail(
       renderer,
       graph,
-      pageId,
+      subject.pageId,
       { ...RECENT_FILE_COVER, fit: 'letterbox' },
       state.sceneVersion
     )
@@ -109,19 +110,29 @@ export function shownHomeCardCover({
 }
 
 /**
- * Draws the cover page as a Home card shows it, from a canvas's tiles when they hold it and with
- * `renderer` from the scene otherwise; null when there is no page to draw.
+ * Draws the document's thumbnail as a Home card shows it: the layer chosen with Set as thumbnail,
+ * or else its cover page, from a canvas's tiles when they hold it and with `renderer` from the
+ * scene otherwise. Null when there is nothing to draw.
  */
 export function drawHomeCardCover(
   document: ShownDocument,
   renderer: NonNullable<Editor['renderer']>
 ): Uint8Array | null {
-  const pageId = figThumbnailPageId(document.graph.getPages())
-  if (!pageId) return null
+  const subject = documentThumbnailSubject(document.graph)
+  if (!subject) return null
   const { width, height } = RECENT_FILE_COVER
   return (
     shownHomeCardCover(document) ??
-    renderThumbnail(renderer.ck, renderer, document.graph, pageId, width, height, 'letterbox')
+    renderThumbnail(
+      renderer.ck,
+      renderer,
+      document.graph,
+      subject.pageId,
+      width,
+      height,
+      'letterbox',
+      subject.nodeIds
+    )
   )
 }
 

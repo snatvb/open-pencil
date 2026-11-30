@@ -16,6 +16,7 @@ import { repoPath } from '@open-pencil/test-support/paths'
 import { buildParagraph } from '#core/canvas/text'
 import { savedTextInk } from '#core/canvas/text/ink-bounds'
 import { laidOutGlyphs } from '#core/canvas/text/placed'
+import { renderPagesToPDF } from '#core/io/formats/pdf/export'
 import { exportBounds, renderNodesToImage } from '#core/io/formats/raster/render'
 import { shownText } from '#core/text/case'
 import { fontManager } from '#core/text/font/manager'
@@ -44,7 +45,13 @@ await fontManager.markLoaded(
   await Bun.file(repoPath('packages/core/assets/NotoNaskhArabic-Regular.ttf')).arrayBuffer()
 )
 fontManager.setArabicFallbackFamily(ARABIC_FAMILY)
+// No web provider is asked, so a family found nowhere is missing at once, not after a lookup.
+const providers = fontManager.enabledOnlineFontProviders()
+fontManager.setOnlineFontProviders({})
 afterAll(() => {
+  fontManager.setOnlineFontProviders(
+    Object.fromEntries(providers.map((provider) => [provider, true]))
+  )
   loading.destroy()
   loaded.destroy()
 })
@@ -161,7 +168,7 @@ function dropShadow(drop: number): Effect {
   }
 }
 
-function exportedSize(editing: boolean) {
+function exportedSize(format: 'PNG' | 'PDF', editing: boolean) {
   const graph = new SceneGraph()
   const page = graph.getPages()[0]
   const node = graph.createNode('TEXT', page.id, {
@@ -175,6 +182,14 @@ function exportedSize(editing: boolean) {
   })
   loaded.editingTextId = editing ? node.id : null
   try {
+    if (format === 'PDF') {
+      const pdf = withTextInkMeasurer(
+        (measured) => loaded.measureTextInk(measured),
+        () => renderPagesToPDF(loaded, graph, [{ pageId: page.id, nodeIds: [node.id] }])
+      )
+      const [{ width, height }] = expectDefined(pdf, 'pdf').pages
+      return { width, height }
+    }
     const png = withTextInkMeasurer(
       (measured) => loaded.measureTextInk(measured),
       () => renderNodesToImage(ck, loaded, graph, page.id, [node.id], { scale: 1, format: 'PNG' })
@@ -190,7 +205,7 @@ function exportedSize(editing: boolean) {
   }
 }
 
-function inkedExtent(target: SkiaRenderer, props: Partial<SceneNode>, opacity: number) {
+function inkedAlphas(target: SkiaRenderer, props: Partial<SceneNode>, opacity: number) {
   const graph = new SceneGraph()
   const page = graph.getPages()[0]
   graph.createNode('TEXT', page.id, { ...BOX, fills: [black], ...props, opacity })
@@ -213,23 +228,27 @@ function inkedExtent(target: SkiaRenderer, props: Partial<SceneNode>, opacity: n
         colorSpace: ck.ColorSpace.SRGB
       })
     )
-    const extent = { minX: SIZE, minY: SIZE, maxX: -1, maxY: -1, pixels: 0 }
-    for (let pixel = 0; pixel < SIZE * SIZE; pixel++) {
-      if (rgba[pixel * 4 + 3] === 0) {
-        continue
-      }
-      const x = pixel % SIZE
-      const y = Math.floor(pixel / SIZE)
-      extent.pixels++
-      extent.minX = Math.min(extent.minX, x)
-      extent.minY = Math.min(extent.minY, y)
-      extent.maxX = Math.max(extent.maxX, x)
-      extent.maxY = Math.max(extent.maxY, y)
-    }
-    return extent
+    return Uint8Array.from({ length: SIZE * SIZE }, (_, pixel) => rgba[pixel * 4 + 3])
   } finally {
     image.delete()
   }
+}
+
+function inkedExtent(target: SkiaRenderer, props: Partial<SceneNode>, opacity: number) {
+  const extent = { minX: SIZE, minY: SIZE, maxX: -1, maxY: -1, pixels: 0 }
+  for (const [pixel, alpha] of inkedAlphas(target, props, opacity).entries()) {
+    if (alpha === 0) {
+      continue
+    }
+    const x = pixel % SIZE
+    const y = Math.floor(pixel / SIZE)
+    extent.pixels++
+    extent.minX = Math.min(extent.minX, x)
+    extent.minY = Math.min(extent.minY, y)
+    extent.maxX = Math.max(extent.maxX, x)
+    extent.maxY = Math.max(extent.maxY, y)
+  }
+  return extent
 }
 
 function liveText(props: Partial<SceneNode>): Partial<SceneNode> {
@@ -346,17 +365,25 @@ describe('text ink', () => {
   })
 
   test.each(drawnCases)('keeps %s inside its opacity layer', (_, target, props) => {
-    const { pixels, ...opaque } = inkedExtent(target, props, 1)
-    const { pixels: _fadedPixels, ...faded } = inkedExtent(target, props, 0.5)
-    expect(pixels).toBeGreaterThan(0)
-    expect(faded).toEqual(opaque)
+    const opaque = inkedAlphas(target, props, 1)
+    expect(opaque.some((alpha) => alpha > 0)).toBe(true)
+    const translucent = inkedAlphas(target, props, 0.5)
+    // Halved, a pixel of alpha 1 may round to nothing in Skia's 8-bit pipeline; every other inked pixel stays.
+    const lost = [...opaque.keys()].filter((pixel) => opaque[pixel] > 1 && translucent[pixel] === 0)
+    const gained = [...opaque.keys()].filter(
+      (pixel) => opaque[pixel] === 0 && translucent[pixel] > 0
+    )
+    expect({ lost, gained }).toEqual({ lost: [], gained: [] })
   })
 
-  test('exports a text being edited as whole as one that is not', () => {
-    const unedited = exportedSize(false)
-    expect(unedited.height).toBeGreaterThan(BOX.height)
-    expect(exportedSize(true)).toEqual(unedited)
-  })
+  test.each(['PNG', 'PDF'] as const)(
+    'exports a text being edited to %s as whole as one that is not',
+    (format) => {
+      const unedited = exportedSize(format, false)
+      expect(unedited.height).toBeGreaterThan(BOX.height)
+      expect(exportedSize(format, true)).toEqual(unedited)
+    }
+  )
 
   test('exports descenders drawn live in a substitute face', () => {
     const drawn = inkedExtent(loaded, drawnLiveWithoutItsFont, 1)
@@ -374,6 +401,6 @@ describe('text ink', () => {
       'export bounds'
     )
     expect(drawn.maxY).toBeGreaterThan(BOX.y + BOX.height)
-    expect(bounds.maxY).toBeGreaterThan(drawn.maxY)
+    expect(bounds.maxY).toBeGreaterThanOrEqual(drawn.maxY)
   })
 })

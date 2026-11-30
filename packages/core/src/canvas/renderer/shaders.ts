@@ -14,24 +14,20 @@ interface KeptShader {
   shader: Shader
 }
 
-/** A blender kept while the uniforms it was made with, joined as `key`, still hold. */
-interface KeptBlender {
-  key: string
-  blender: Blender
-}
-
 /** Skia programs a renderer compiles on first use and keeps for the surface's lifetime. */
 export interface CompiledShaders {
   programs: Map<SkslProgram, CompiledProgram>
   blenders: Map<SkslProgram, Blender>
   kept: Map<SkslProgram, KeptShader>
-  keptBlenders: Map<SkslProgram, KeptBlender>
+  keptBlenders: Map<SkslProgram, ResourceCache<string, Blender>>
   /** Images programs read, such as a noise's cell levels, by what they were built from. */
   tiles: ResourceCache<string, Image>
 }
 
 /** Tiles kept at once; a document rarely uses more noise densities and seeds on one screen. */
 const KEPT_TILES = 8
+
+const KEPT_BLENDERS = 16
 
 export function createCompiledShaders(): CompiledShaders {
   return {
@@ -47,12 +43,12 @@ export function releaseCompiledShaders(shaders: CompiledShaders): void {
   for (const { effect } of shaders.programs.values()) effect.delete()
   for (const blender of shaders.blenders.values()) blender.delete()
   for (const { shader } of shaders.kept.values()) shader.delete()
-  for (const { blender } of shaders.keptBlenders.values()) blender.delete()
   shaders.tiles.clear()
+  for (const blenders of shaders.keptBlenders.values()) blenders.clear()
+  shaders.keptBlenders.clear()
   shaders.programs.clear()
   shaders.blenders.clear()
   shaders.kept.clear()
-  shaders.keptBlenders.clear()
 }
 
 /** `program`, compiled the first time this renderer draws with it. */
@@ -102,7 +98,6 @@ export function keptShader<U extends object>(
   return shader
 }
 
-/** `program`'s blender, made again only when its uniform `values` change, so repaints share one. */
 export function keptBlender<U extends object>(
   ck: CanvasKit,
   shaders: CompiledShaders,
@@ -111,15 +106,31 @@ export function keptBlender<U extends object>(
 ): Blender {
   const compiled = compiledProgram(ck, shaders, program)
   const uniforms = compiled.uniforms(values)
+  const blenders = programBlenders(shaders, program)
   const key = uniforms.join(',')
-  const kept = shaders.keptBlenders.get(program)
-  if (kept?.key === key) {
-    return kept.blender
+  const kept = blenders.get(key)
+  if (kept) {
+    return kept
   }
-  kept?.blender.delete()
   const blender = compiled.effect.makeBlender(uniforms)
-  shaders.keptBlenders.set(program, { key, blender })
+  blenders.set(key, blender)
   return blender
+}
+
+function programBlenders(
+  shaders: CompiledShaders,
+  program: SkslProgram
+): ResourceCache<string, Blender> {
+  const existing = shaders.keptBlenders.get(program)
+  if (existing) {
+    return existing
+  }
+  const created = new ResourceCache<string, Blender>({
+    maxEntries: KEPT_BLENDERS,
+    dispose: (blender) => blender.delete()
+  })
+  shaders.keptBlenders.set(program, created)
+  return created
 }
 
 /**

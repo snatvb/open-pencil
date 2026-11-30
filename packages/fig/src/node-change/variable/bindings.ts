@@ -1,4 +1,6 @@
 import { effectiveFigmaRawNodeFields } from '#fig/source-metadata'
+import { isPlainObject } from 'es-toolkit'
+import { uniqBy } from 'es-toolkit/array'
 import { invert } from 'es-toolkit/object'
 
 import type { GUID } from '@open-pencil/kiwi/fig'
@@ -58,6 +60,53 @@ export const VARIABLE_BINDING_FIELDS: Record<string, string> = {
   letterSpacing: 'LETTER_SPACING',
   lineHeight: 'LINE_HEIGHT',
   fontFamily: 'FONT_FAMILY'
+}
+
+/**
+ * Kiwi's field for each binding a text style's record holds beyond a layer's. Figma writes a face
+ * bound by weight as FONT_STYLE too, to a number variable, which tells the two apart.
+ */
+const FACE_FIELDS: ReadonlySet<string> = new Set(['fontStyle', 'fontWeight'])
+
+const TEXT_STYLE_BINDING_FIELDS: Readonly<Record<string, string>> = {
+  fontStyle: 'FONT_STYLE',
+  fontWeight: 'FONT_STYLE',
+  paragraphSpacing: 'PARAGRAPH_SPACING',
+  paragraphIndent: 'PARAGRAPH_INDENT'
+}
+
+/** The text style field a record's entry binds where a layer's table has none. */
+function textStyleBindingField(entry: VariableConsumptionEntry): string | undefined {
+  if (entry.variableField === 'FONT_STYLE')
+    return entry.variableData?.resolvedDataType === 'FLOAT' ? 'fontWeight' : 'fontStyle'
+  if (entry.variableField === 'PARAGRAPH_SPACING') return 'paragraphSpacing'
+  if (entry.variableField === 'PARAGRAPH_INDENT') return 'paragraphIndent'
+  return undefined
+}
+
+/**
+ * The scene fields a record's entry speaks for: a layer's field, and for a text style the face
+ * and paragraph fields too. FONT_STYLE stands for the face whether bound by style or by weight.
+ */
+export function consumptionEntryFields(
+  entry: VariableConsumptionEntry,
+  textStyle: boolean
+): string[] {
+  const field = entry.variableField && VARIABLE_BINDING_FIELDS_INVERSE[entry.variableField]
+  if (field) return [field]
+  if (!textStyle) return []
+  if (entry.variableField === 'FONT_STYLE') return ['fontStyle', 'fontWeight']
+  const styleField = textStyleBindingField(entry)
+  return styleField ? [styleField] : []
+}
+
+/** A text style record's binding that a layer's table does not read, by variable ID. */
+export function resolveTextStyleConsumptionEntry(
+  entry: VariableConsumptionEntry
+): { field: string; variableId: string } | undefined {
+  const field = textStyleBindingField(entry)
+  const guid = field ? linearVariableExpression(entry.variableData)?.reference?.guid : undefined
+  return field && guid ? { field, variableId: guidToString(guid) } : undefined
 }
 
 export const VARIABLE_BINDING_FIELDS_INVERSE: Record<string, string> = Object.fromEntries(
@@ -143,15 +192,20 @@ export function entryNamesVariable(entry: VariableConsumptionEntry, variableId: 
   return named
 }
 
-function archivedVariableType(node: SceneNode, variableId: string): VariableType | undefined {
+function archivedVariableType(
+  sources: readonly VariableConsumptionSource[],
+  variableId: string
+): VariableType | undefined {
   const types: Array<string | undefined> = []
   const collect = (reference: { guid?: GUID }, data: { resolvedDataType?: string }) => {
     if (reference.guid !== undefined && guidToString(reference.guid) === variableId) {
       types.push(data.resolvedDataType)
     }
   }
-  for (const entry of variableConsumptionEntries(effectiveFigmaRawNodeFields(node))) {
-    visitVariableReferences(entry.variableData, collect)
+  for (const source of sources) {
+    for (const entry of variableConsumptionEntries(source)) {
+      visitVariableReferences(entry.variableData, collect)
+    }
   }
   return types.find(isVariableType)
 }
@@ -176,7 +230,9 @@ function boundVariable(
   if (held) {
     return held
   }
-  const type = archivedVariableType(node, variableId) ?? singleTypeOfField(field)
+  const type =
+    archivedVariableType([effectiveFigmaRawNodeFields(node)], variableId) ??
+    singleTypeOfField(field)
   return type && { id: variableId, type }
 }
 
@@ -215,18 +271,48 @@ const TEXT_RUN_BINDING_FIELDS_INVERSE: Partial<Record<string, TextBindableField>
   invert(TEXT_RUN_BINDING_FIELDS)
 
 /** The entries a range of characters' bindings are written with, in its style override. */
+/** The type each text run field's variable holds; a face bound by weight shows in the record. */
+const TEXT_RUN_FIELD_TYPES: Readonly<Record<keyof typeof TEXT_RUN_BINDING_FIELDS, VariableType>> = {
+  fontFamily: 'STRING',
+  fontStyle: 'STRING',
+  fontSize: 'FLOAT',
+  letterSpacing: 'FLOAT',
+  lineHeight: 'FLOAT',
+  paragraphSpacing: 'FLOAT',
+  paragraphIndent: 'FLOAT'
+}
+
+function isTextRunBindingField(field: string): field is keyof typeof TEXT_RUN_BINDING_FIELDS {
+  return Object.hasOwn(TEXT_RUN_BINDING_FIELDS, field)
+}
+
+/**
+ * The style overrides of the text a layer was read with. They stay in its record after the text
+ * is rewritten, and name the type of each variable its ranges bound.
+ */
+function savedTextRuns(node: SceneNode): VariableConsumptionSource[] {
+  const textData = node.source.fig.rawNodeFields.textData
+  const table = isPlainObject(textData) ? textData.styleOverrideTable : undefined
+  return Array.isArray(table) ? table.filter(isPlainObject) : []
+}
+
+/**
+ * A range's bindings as Figma writes them. A variable the file does not hold, such as one of a
+ * library, keeps its binding with the type the record saved or the field holds.
+ */
 export function textRunVariableEntries(
+  node: SceneNode,
   bound: TextBoundVariables,
   graph: SceneGraph,
   ids?: Map<string, GUID>
 ): VariableConsumptionEntry[] {
   return Object.entries(bound).flatMap(([field, variableId]) => {
-    const variableField = (TEXT_RUN_BINDING_FIELDS as Partial<Record<string, string>>)[field]
-    const variable = variableId ? graph.variables.get(variableId) : undefined
-    if (!variableField || !variable) {
-      return []
+    if (!variableId || !isTextRunBindingField(field)) return []
+    const variable = graph.variables.get(variableId) ?? {
+      id: variableId,
+      type: archivedVariableType(savedTextRuns(node), variableId) ?? TEXT_RUN_FIELD_TYPES[field]
     }
-    return [consumptionEntry(variableField, variable, graph, ids)]
+    return [consumptionEntry(TEXT_RUN_BINDING_FIELDS[field], variable, graph, ids)]
   })
 }
 
@@ -321,13 +407,24 @@ export function exportedVariableConsumptionEntries(
   graph: SceneGraph,
   ids?: Map<string, GUID>
 ): VariableConsumptionEntry[] {
+  const textStyle = node.sharedStyleType === 'TEXT'
   const fields = new Set(Object.keys(node.boundVariables))
+  // A field the saved record binds and the layer no longer does gets an entry that clears it.
   for (const entry of variableConsumptionEntries(effectiveFigmaRawNodeFields(node))) {
     if (!referencesVariable(entry.variableData?.dataType)) continue
-    const field = entry.variableField && VARIABLE_BINDING_FIELDS_INVERSE[entry.variableField]
-    if (field) fields.add(field)
+    for (const field of consumptionEntryFields(entry, textStyle)) fields.add(field)
   }
-  return [...fields].flatMap((field) => {
+  const entries = [...fields].flatMap((field) => {
+    const styleField = textStyle ? TEXT_STYLE_BINDING_FIELDS[field] : undefined
+    if (styleField) {
+      // One FONT_STYLE entry holds the face, bound by weight or by style.
+      const face = 'fontWeight' in node.boundVariables ? 'fontWeight' : 'fontStyle'
+      const boundField = FACE_FIELDS.has(field) ? face : field
+      const variableId = node.boundVariables[boundField]
+      if (!variableId) return [{ variableField: styleField }]
+      const variable = boundVariable(node, boundField, variableId, graph)
+      return variable ? [consumptionEntry(styleField, variable, graph, ids)] : []
+    }
     const multiplier =
       (node.variableBindingScales[field] ?? 1) /
       (field === 'opacity' ? OPACITY_UNIT_PER_PERCENT : 1)
@@ -341,6 +438,7 @@ export function exportedVariableConsumptionEntries(
     )
     return entry ? [entry] : []
   })
+  return uniqBy(entries, (entry) => entry.variableField)
 }
 
 export interface ResolvedVariableConsumption {

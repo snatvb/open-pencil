@@ -1,10 +1,11 @@
-import type { SceneNode } from '@open-pencil/scene-graph'
-import { layoutSizingInParent } from '@open-pencil/scene-graph/layout'
+import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
+import { heldHugAxes, layoutSizingInParent } from '@open-pencil/scene-graph/layout'
 
 import type { DesignStyleDeclaration } from '../types'
 import { addGridPlacement } from './grid'
 import type { FieldCSS } from './paint-style'
-import { constraintSizes, placement } from './position'
+import { addPositioning, constraintSizes, placement } from './position'
+import { addOverlapMargin } from './spacing'
 
 const px = (value: number) => `${value}px`
 
@@ -24,18 +25,22 @@ function hugs(node: SceneNode, axis: 'width' | 'height'): boolean {
  * A layer's size: fixed on the axes the design fixes, and left to the content where the layer
  * hugs it (an auto layout frame set to Hug, or auto-sizing text), so the page grows with it.
  */
-export function addSize(
+function addSize(
   style: DesignStyleDeclaration,
+  graph: SceneGraph,
   node: SceneNode,
   parent: SceneNode | undefined,
-  css: FieldCSS
+  css: FieldCSS,
+  preview: boolean
 ): void {
   const placed = placement(node, parent)
+  // A frame with nothing to hug keeps its size, as on the canvas.
+  const held = heldHugAxes(graph, node)
   const sized = (axis: 'width' | 'height') =>
     node[axis] > 0 &&
-    !hugs(node, axis) &&
+    (!hugs(node, axis) || held.includes(axis)) &&
     !stretches(node, parent, axis) &&
-    !(placed && constraintSizes(node, placed.parent, axis))
+    !(placed && constraintSizes(node, placed.parent, axis, preview))
   if (sized('width')) style.width = css('width', px(node.width))
   if (sized('height')) style.height = css('height', px(node.height))
 }
@@ -57,11 +62,7 @@ function stretches(
   return axis !== mainAxis
 }
 
-export function addSizeConstraints(
-  style: DesignStyleDeclaration,
-  node: SceneNode,
-  css: FieldCSS
-): void {
+function addSizeConstraints(style: DesignStyleDeclaration, node: SceneNode, css: FieldCSS): void {
   if (node.minWidth !== null) style['min-width'] = css('minWidth', px(node.minWidth))
   if (node.maxWidth !== null) style['max-width'] = css('maxWidth', px(node.maxWidth))
   if (node.minHeight !== null) style['min-height'] = css('minHeight', px(node.minHeight))
@@ -94,11 +95,13 @@ function keepsSize(node: SceneNode, parent: SceneNode): boolean {
 /** Styles a node takes from its parent's layout, and its own rotation. */
 export function addLayoutChild(
   style: DesignStyleDeclaration,
+  graph: SceneGraph,
   node: SceneNode,
   parent: SceneNode | undefined
 ): void {
   if (parent?.layoutMode === 'GRID') addGridPlacement(style, node)
   else if (parent && parent.layoutMode !== 'NONE' && node.layoutGrow > 0) style['flex-grow'] = '1'
+  addOverlapMargin(style, graph, node, parent)
   if (parent && keepsSize(node, parent)) style['flex-shrink'] = '0'
   if (node.rotation !== 0) style.transform = `rotate(${node.rotation}deg)`
 }
@@ -117,4 +120,19 @@ export function addBoxSizing(style: DesignStyleDeclaration): void {
       (property.startsWith('border') && !property.endsWith('radius'))
   )
   if (sized && boxed) style['box-sizing'] = 'border-box'
+}
+
+/** A layer's size, its limits, and where it is placed: what every layer's style starts from. */
+export function layerBox(
+  graph: SceneGraph,
+  node: SceneNode,
+  parent: SceneNode | undefined,
+  css: FieldCSS,
+  preview: boolean
+): DesignStyleDeclaration {
+  const style: DesignStyleDeclaration = {}
+  addSize(style, graph, node, parent, css, preview)
+  addPositioning(style, node, parent, preview)
+  addSizeConstraints(style, node, css)
+  return style
 }

@@ -13,14 +13,23 @@ import { usePopoverUI } from '@/components/ui/overlay/popover'
 import theme from '@/theme/variables/easing'
 
 import EasingEditor from './EasingEditor.vue'
-import { easingLabel } from './presets'
+import { easingFieldName, easingLabel } from './presets'
 import { easingThumbnail } from './thumbnail'
 
 /**
  * An easing value's field: its thumbnail and name, which open the editor beside the panel, and
  * the variable button at its end, as a color's field holds its swatch, hex and button.
  */
-const { easing, label } = defineProps<{ easing: Easing; label: string }>()
+const {
+  easing,
+  label,
+  tone = 'form'
+} = defineProps<{
+  easing: Easing
+  label: string
+  /** `panel` in the Design panel, beside its other fields; `form` in the variable editor. */
+  tone?: 'panel' | 'form'
+}>()
 defineSlots<{ binding?(): unknown }>()
 const emit = defineEmits<{ update: [easing: Easing] }>()
 
@@ -29,12 +38,15 @@ const ui = tv(theme)()
 const popover = usePopoverUI({ content: 'p-0' })
 const side = useInlineSide('start')
 const open = ref(false)
-const name = computed(() => easingLabel(easing, text.value))
+// The panel names a custom curve; the variable editor shows its numbers, as the table does.
+const name = computed(() =>
+  tone === 'panel' ? easingFieldName(easing, text.value) : easingLabel(easing, text.value)
+)
 const thumbnail = computed(() => easingThumbnail(easing))
 </script>
 
 <template>
-  <PaintField tone="form">
+  <PaintField :tone="tone">
     <template #preview>
       <component :is="thumbnail" :class="ui.thumbnail()" />
     </template>

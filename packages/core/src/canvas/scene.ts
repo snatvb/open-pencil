@@ -10,19 +10,13 @@ import { nodeOrientationMatrix, projectedNode } from '#core/geometry'
 import { drawnLayerBlurReach, mapVisualBounds } from '#core/geometry/render-bounds'
 import { fontManager } from '#core/text/font/manager'
 
-import {
-  childrenBlendWithBackdrop,
-  fadeBlender,
-  needsIsolatedBlendLayer,
-  paintsBlendWithBackdrop,
-  restoreBlendedLayer,
-  saveBlendedLayer,
-  saveClippedLayer
-} from './blend/modes'
-import { blurredContent, layerBlurFilter } from './blur/layer'
+import { needsIsolatedBlendLayer } from './blend/modes'
+import { withNodeLayer } from './blend/node-layer'
+import { beginLayerBlur, blurredContent, endLayerBlur, layerBlurFilter } from './blur/layer'
 import { renderBooleanOperation } from './boolean'
 import { renderLeafWithEffects } from './effects'
 import { drawVectorMultiStyleFills, paintFills } from './fills/paint'
+import { applyLayerMotion, heldBackByMotion, layerMotionOffset } from './layer-motion'
 import { drawLayoutGrids } from './layout-grids'
 import { renderMaskedChildIds } from './masks'
 import { withNoiseEffects } from './noise/render'
@@ -43,6 +37,7 @@ import { forVisibleStrokes } from './strokes/draw'
 import { drawReflowedPathTextSilhouettes, isReflowedPathText } from './text/derived'
 import {
   drawTextEmoji,
+  drawTextOwnPaints,
   hasOverflowPathTextPaint,
   renderText,
   withSavedBaselineOnCanvasPixels
@@ -168,11 +163,12 @@ function renderMaskNodeContent(
   canvas.save()
   canvas.translate(node.x, node.y)
   // As in Figma, a mask's opacity and layer blur reach what it masks; its blend mode does not.
+  const opacity = applyLayerMotion(canvas, node, overlays) // as a presentation moves and fades it
   const blur = visibleLayerBlur(node)
-  const layered = node.opacity < 1 || blur !== undefined
+  const layered = opacity < 1 || blur !== undefined
   if (layered) {
     const world = () => worldMatrixIn(frame, node, absX, absY, overlays.rotationPreview)
-    r.opacityPaint.setAlphaf(node.opacity)
+    r.opacityPaint.setAlphaf(opacity)
     r.opacityPaint.setBlendMode(r.ck.BlendMode.SrcOver)
     const content = blurredContent(graph, node, overlays)
     r.opacityPaint.setImageFilter(blur ? layerBlurFilter(r, node, blur, overlays, content) : null)
@@ -332,7 +328,7 @@ function nodeLayerBounds(
 
 /**
  * Whether the canvas draws a node itself: not hidden, a mask, blocked on fonts, drawn live by
- * node-edit mode, or left to a live island while the canvas previews.
+ * node-edit mode, left to a live island while the canvas previews, or not yet on its slide.
  */
 function drawsNode(graph: SceneGraph, node: SceneNode, overlays: RenderOverlays): boolean {
   if (
@@ -342,14 +338,10 @@ function drawsNode(graph: SceneGraph, node: SceneNode, overlays: RenderOverlays)
     fontManager.isNodeBlocked(graph, node.id)
   )
     return false
-  return overlays.nodeEditState?.nodeId !== node.id && !overlays.playIslands?.has(node.id)
-}
-
-function fadesOverBackdrop(graph: SceneGraph, node: SceneNode): boolean {
   return (
-    node.opacity < 1 &&
-    node.blendMode === 'PASS_THROUGH' &&
-    (paintsBlendWithBackdrop(node) || childrenBlendWithBackdrop(graph, node))
+    overlays.nodeEditState?.nodeId !== node.id &&
+    !overlays.playIslands?.has(node.id) &&
+    !heldBackByMotion(node, overlays)
   )
 }
 
@@ -371,109 +363,83 @@ export function renderNode(
   const found = graph.getNode(nodeId)
   if (!found || !drawsNode(graph, found, overlays)) return
   const node = stickyPlaceholderNode(graph, found, r.stickyPlaceholder) ?? found
-
   r.drawCounts.nodes++
-
-  const absX = parentAbsX + node.x
-  const absY = parentAbsY + node.y
+  const moved = layerMotionOffset(node, overlays) // culled and placed where a presentation draws it
+  const absX = parentAbsX + node.x + moved.x
+  const absY = parentAbsY + node.y + moved.y
 
   if (isCulled(r, graph, node, absX, absY, frame, overlays.rotationPreview)) {
     r.drawCounts.culled++
     return
   }
 
-  canvas.save()
-  canvas.translate(node.x, node.y)
-
-  const needsNodeLayer = node.opacity < 1 || needsIsolatedBlendLayer(node.blendMode)
-  const layerBlur = visibleLayerBlur(node)
-  const layerBounds =
-    needsNodeLayer || layerBlur
-      ? nodeLayerBounds(
-          r,
-          graph,
-          node,
-          () => worldMatrixIn(frame, node, parentAbsX, parentAbsY, overlays.rotationPreview),
-          overlays.rotationPreview
-        )
-      : null
-  if (needsNodeLayer) {
-    if (fadesOverBackdrop(graph, node)) {
-      r.opacityPaint.setAlphaf(1)
-      r.opacityPaint.setBlender(fadeBlender(r, node.opacity))
-      saveClippedLayer(
-        r,
-        canvas,
-        r.opacityPaint,
-        layerBounds,
-        r.ck.SaveLayerInitWithPrevious | r.compositingLayerFlags()
-      )
+  const entrySaves = canvas.save()
+  try {
+    canvas.translate(node.x, node.y)
+    const opacity = applyLayerMotion(canvas, node, overlays)
+    const needsNodeLayer = opacity < 1 || needsIsolatedBlendLayer(node.blendMode)
+    const layerBlur = visibleLayerBlur(node)
+    const layerBounds =
+      needsNodeLayer || layerBlur
+        ? nodeLayerBounds(
+            r,
+            graph,
+            node,
+            () => worldMatrixIn(frame, node, parentAbsX, parentAbsY, overlays.rotationPreview),
+            overlays.rotationPreview
+          )
+        : null
+    const drawLayer = () => {
+      if (layerBlur) {
+        beginLayerBlur(r, canvas, graph, node, overlays, layerBlur, layerBounds)
+      }
+      try {
+        applyNodeTransforms(canvas, node, overlays)
+        renderLayerShadows(r, canvas, graph, node, 'behind')
+        // A frame or group's texture roughens what it and its children draw, not its shadows, and
+        // its noise grains the roughened result and its inner shadows, as in Figma. A shape does
+        // both itself.
+        const container = isLayerContainer(node)
+        const texture = container ? visibleTexture(node) : undefined
+        const drawContent = () => {
+          const textureSaves = texture ? beginTexture(r, canvas, node, texture) : 0
+          try {
+            renderNodeContent(r, canvas, graph, node, overlays)
+            drawLayoutGrids(r, canvas, node)
+            renderChildren(
+              r,
+              canvas,
+              graph,
+              node,
+              overlays,
+              absX,
+              absY,
+              childFrame(frame, node, parentAbsX, parentAbsY, overlays.rotationPreview)
+            )
+          } finally {
+            endTexture(canvas, textureSaves)
+          }
+          renderLayerShadows(r, canvas, graph, node, 'front')
+        }
+        if (container) {
+          withNoiseEffects(r, canvas, node, graph, drawContent)
+        } else {
+          drawContent()
+        }
+      } finally {
+        if (layerBlur) {
+          endLayerBlur(r, canvas)
+        }
+      }
+    }
+    if (needsNodeLayer) {
+      withNodeLayer(r, canvas, graph, node, opacity, layerBounds, drawLayer)
     } else {
-      r.opacityPaint.setAlphaf(node.opacity)
-      saveBlendedLayer(
-        r,
-        canvas,
-        r.opacityPaint,
-        node.blendMode,
-        layerBounds,
-        r.compositingLayerFlags()
-      )
+      drawLayer()
     }
+  } finally {
+    canvas.restoreToCount(entrySaves)
   }
-
-  if (layerBlur) {
-    // Entry guard: reset shared paint to known state
-    r.effectLayerPaint.setImageFilter(null)
-    r.effectLayerPaint.setColorFilter(null)
-    r.effectLayerPaint.setBlendMode(r.ck.BlendMode.SrcOver)
-
-    const content = blurredContent(graph, node, overlays)
-    r.effectLayerPaint.setImageFilter(layerBlurFilter(r, node, layerBlur, overlays, content))
-    canvas.saveLayer(r.effectLayerPaint, layerBounds)
-  }
-
-  applyNodeTransforms(canvas, node, overlays)
-  renderLayerShadows(r, canvas, graph, node, 'behind')
-  // A frame or group's texture roughens what it and its children draw, not its shadows, and its
-  // noise grains the roughened result and its inner shadows, as in Figma. A shape does both itself.
-  const container = isLayerContainer(node)
-  const texture = container ? visibleTexture(node) : undefined
-  const drawContent = () => {
-    const textureSaves = texture ? beginTexture(r, canvas, node, texture) : 0
-    try {
-      renderNodeContent(r, canvas, graph, node, overlays)
-      drawLayoutGrids(r, canvas, node)
-      renderChildren(
-        r,
-        canvas,
-        graph,
-        node,
-        overlays,
-        absX,
-        absY,
-        childFrame(frame, node, parentAbsX, parentAbsY, overlays.rotationPreview)
-      )
-    } finally {
-      endTexture(canvas, textureSaves)
-    }
-    renderLayerShadows(r, canvas, graph, node, 'front')
-  }
-  if (container) withNoiseEffects(r, canvas, node, graph, drawContent)
-  else drawContent()
-
-  if (layerBlur) {
-    canvas.restore()
-    // Exit guard: ensure shared paint is in clean state
-    r.effectLayerPaint.setImageFilter(null)
-    r.effectLayerPaint.setColorFilter(null)
-    r.effectLayerPaint.setBlendMode(r.ck.BlendMode.SrcOver)
-  }
-  if (needsNodeLayer) {
-    restoreBlendedLayer(canvas)
-    r.opacityPaint.setAlphaf(1)
-    r.opacityPaint.setBlendMode(r.ck.BlendMode.SrcOver)
-  }
-  canvas.restore()
 }
 
 /** The effects `renderShape` draws: a container's shadows are drawn around its children instead. */
@@ -543,7 +509,10 @@ export function paintShapeContent(
   if (!drawVectorMultiStyleFills(r, canvas, node, graph)) {
     drawVisibleFills(r, node, graph, (fill) => r.drawNodeFill(canvas, node, fill))
   }
-  if (node.type === 'TEXT') drawTextEmoji(r, canvas, node)
+  if (node.type === 'TEXT') {
+    drawTextOwnPaints(r, canvas, node, graph)
+    drawTextEmoji(r, canvas, node)
+  }
   afterFills?.()
   if (isolated) canvas.restore()
 
