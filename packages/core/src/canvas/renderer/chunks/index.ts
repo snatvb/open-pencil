@@ -28,6 +28,10 @@ export type {
 
 export type { ChunkSearch } from './searches'
 
+export function byPainterOrder(a: RenderChunk, b: RenderChunk): number {
+  return a.painterOrder - b.painterOrder
+}
+
 export class RenderChunkIndex {
   private readonly tree = new RBush<RenderChunk>()
   private readonly chunks = new Map<string, RenderChunk>()
@@ -405,10 +409,9 @@ export class RenderChunkIndex {
   }
 
   search(bounds: Pick<RenderChunk, 'minX' | 'minY' | 'maxX' | 'maxY'>): RenderChunk[] {
-    return this.tree.search(bounds).sort((a, b) => a.painterOrder - b.painterOrder)
+    return this.tree.search(bounds).sort(byPainterOrder)
   }
 
-  /** Remembered until the chunks change: the tile planner asks the same bounds every frame. */
   searchUnordered(bounds: Pick<RenderChunk, 'minX' | 'minY' | 'maxX' | 'maxY'>): ChunkSearch {
     const id = `${bounds.minX},${bounds.minY},${bounds.maxX},${bounds.maxY}`
     const remembered = this.searchResults.get(id)

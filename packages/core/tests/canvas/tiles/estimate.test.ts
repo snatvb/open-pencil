@@ -138,9 +138,12 @@ describe('tile cost estimate', () => {
         unorderedSearches++
       }
 
-      expect(inPaintOrder(tileChunks(index, key))).toBe(true)
-      expect(chunkIds(tileChunks(index, key))).toEqual(chunkIds(tileChunks(fresh, key)))
-      expect(chunkIds(tileChunks(index, key))).toEqual(chunkIds(tileChunks(fresh, key)))
+      const drawn = tileChunks(index, key)
+      const drawnAfterSortingOnce = tileChunks(index, key)
+      const drawnFromFreshIndex = chunkIds(tileChunks(fresh, key))
+      expect(inPaintOrder(drawn)).toBe(true)
+      expect(chunkIds(drawn)).toEqual(drawnFromFreshIndex)
+      expect(chunkIds(drawnAfterSortingOnce)).toEqual(drawnFromFreshIndex)
       expect(chunkIds(index.searchUnordered(bounds).chunks)).toEqual(remembered)
     }
     expect(unorderedSearches).toBeGreaterThan(0)

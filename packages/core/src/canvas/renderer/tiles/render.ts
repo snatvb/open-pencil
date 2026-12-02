@@ -3,6 +3,7 @@ import type { SceneGraph } from '@open-pencil/scene-graph'
 
 import { paintPageBackground } from '#core/canvas/page/background'
 import {
+  byPainterOrder,
   type RenderChunk,
   type RenderChunkIndex,
   type RenderChunkPictureCache,
@@ -35,10 +36,6 @@ export interface TileRegion {
 export function tileRegion(index: RenderChunkIndex, key: TileKey): TileRegion {
   const region = unorderedTileRegion(index, key)
   return { ...region, chunks: [...region.chunks].sort(byPainterOrder) }
-}
-
-function byPainterOrder(a: RenderChunk, b: RenderChunk): number {
-  return a.painterOrder - b.painterOrder
 }
 
 function unorderedTileRegion(

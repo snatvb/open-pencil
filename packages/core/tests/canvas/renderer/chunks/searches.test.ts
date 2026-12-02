@@ -24,12 +24,12 @@ describe('remembered chunk searches', () => {
     const searches = new RememberedChunkSearches({ searches: 100, chunkReferences: 10 })
     searches.remember('a', found(4))
     searches.remember('b', found(6))
-    expect([searches.size, searches.chunkReferences]).toEqual([2, 10])
+    expect(searches.get('a')?.chunks).toHaveLength(4)
 
     searches.remember('c', found(1))
 
-    expect([searches.size, searches.chunkReferences]).toEqual([1, 1])
     expect(searches.get('a')).toBeUndefined()
+    expect(searches.get('b')).toBeUndefined()
     expect(searches.get('c')?.chunks).toHaveLength(1)
   })
 
@@ -37,10 +37,22 @@ describe('remembered chunk searches', () => {
     const searches = new RememberedChunkSearches({ searches: 2, chunkReferences: 100 })
     searches.remember('a', found(0))
     searches.remember('b', found(0))
+    expect(searches.get('a')).toBeDefined()
 
     searches.remember('c', found(0))
 
-    expect(searches.size).toBe(1)
+    expect(searches.get('a')).toBeUndefined()
     expect(searches.get('b')).toBeUndefined()
+    expect(searches.get('c')).toBeDefined()
+  })
+
+  test('never holds a search with more chunk references than the limit', () => {
+    const searches = new RememberedChunkSearches({ searches: 10, chunkReferences: 2 })
+    searches.remember('small', found(1))
+
+    searches.remember('large', found(3))
+
+    expect(searches.get('large')).toBeUndefined()
+    expect(searches.get('small')?.chunks).toHaveLength(1)
   })
 })
