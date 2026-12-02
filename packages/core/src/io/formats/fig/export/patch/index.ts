@@ -49,7 +49,7 @@ import {
 import { readerCheckpoint } from '#core/kiwi/fig/session/document-state'
 
 import { narrowToChangedFields, type RecordWriter } from './fields'
-import { loadPendingPages, loadRemovedModePages } from './pending-pages'
+import { loadComponentUsePages, loadRemovedModePages } from './pending-pages'
 import { addAnimatedSlides, addTransitionSlides } from './slides'
 
 /**
@@ -316,21 +316,6 @@ function editedComponents(
   return [...components]
 }
 
-/**
- * Instances on pages not loaded yet still carry the overrides and sizes derived from their
- * components as saved. Loading those pages lets the edits reach them, and their records follow.
- */
-async function loadComponentUsePages(
-  graph: SceneGraph,
-  archive: FigArchiveAccess,
-  changes: ArchiveChangeSummary,
-  archived: ArchiveRecords
-): Promise<boolean> {
-  const components = editedComponents(graph, changes, archived)
-  if (components.length === 0) return false
-  return loadPendingPages(graph, archived.byGuid, await archive.componentPages(components))
-}
-
 function writeRecords(
   setup: FigExportSetup,
   plan: RecordPlan,
@@ -552,10 +537,15 @@ export async function writePatchedFigFile(
   const changes = archiveChanges(source)
   const loaded = archiveRecords(source)
   if (!archive || !changes || !loaded) return null
-  const componentPagesLoaded = await loadComponentUsePages(source, archive, changes, loaded)
+  const components = editedComponents(source, changes, loaded)
+  const componentPagesLoaded = await loadComponentUsePages(
+    source,
+    archive,
+    loaded.byGuid,
+    components
+  )
   const modePagesLoaded = await loadRemovedModePages(source, archive, loaded.byGuid)
-  const recordsGrewWithLoadedPages = componentPagesLoaded || modePagesLoaded
-  const archived = recordsGrewWithLoadedPages ? archiveRecords(source) : loaded
+  const archived = componentPagesLoaded || modePagesLoaded ? archiveRecords(source) : loaded
   if (!archived) return null
   const info = await archive.info()
   const built = await buildPatch(source, runtime, info, changes, archived, options.withoutComments)
