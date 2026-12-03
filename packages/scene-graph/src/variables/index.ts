@@ -67,7 +67,6 @@ export function deletedVariablesOf(graph: SceneGraph, collectionId: string): Var
   )
 }
 
-/** Every variable a collection's modes reach: the listed ones, then the deleted ones. */
 export function everyVariableIdOf(graph: SceneGraph, collectionId: string): string[] {
   return [
     ...(graph.variableCollections.get(collectionId)?.variableIds ?? []),
@@ -233,7 +232,7 @@ export function addMode(
   graph.willChangeCollection(collectionId)
   collection.modes.push({ modeId, name })
   const sourceModeId = sourceMode ?? collection.defaultModeId
-  for (const varId of collection.variableIds) {
+  for (const varId of everyVariableIdOf(graph, collectionId)) {
     const variable = graph.variables.get(varId)
     if (!variable) continue
     graph.willChangeVariable(varId)
@@ -271,7 +270,7 @@ export function removeMode(
   if (collection.defaultModeId === modeId) {
     collection.defaultModeId = collection.modes[0].modeId
   }
-  for (const varId of collection.variableIds) {
+  for (const varId of everyVariableIdOf(graph, collectionId)) {
     const variable = graph.variables.get(varId)
     if (!variable) continue
     graph.willChangeVariable(varId)

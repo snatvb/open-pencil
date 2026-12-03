@@ -1,6 +1,6 @@
 import type { SceneGraph, VariableCollectionMode, VariableValue } from '@open-pencil/scene-graph'
 import { cloneInstanceOverrideState } from '@open-pencil/scene-graph/instances/overrides'
-import type { RemovedModeAssignments } from '@open-pencil/scene-graph/variables'
+import { everyVariableIdOf, type RemovedModeAssignments } from '@open-pencil/scene-graph/variables'
 
 export interface RemovedMode {
   collectionId: string
@@ -25,7 +25,7 @@ export function removeModeRestorably(
     return undefined
   }
   const values = new Map<string, VariableValue>()
-  for (const varId of collection.variableIds) {
+  for (const varId of everyVariableIdOf(graph, collectionId)) {
     const value = graph.variables.get(varId)?.valuesByMode[modeId]
     if (value !== undefined) {
       values.set(varId, structuredClone(value))
