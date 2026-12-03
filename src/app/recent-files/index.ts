@@ -27,5 +27,5 @@ export {
   cacheRecentFileThumbnail,
   loadCachedRecentFileThumbnail,
   loadRecentFileThumbnail,
-  shownHomeCardCover
+  homeCardCoverFromTiles
 } from './thumbnails'

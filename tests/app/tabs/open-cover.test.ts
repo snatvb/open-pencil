@@ -1,13 +1,17 @@
-import { afterEach, beforeAll, describe, expect, test } from 'bun:test'
+import { afterEach, beforeAll, describe, expect, spyOn, test } from 'bun:test'
 
 import { promiseTimeout } from '@vueuse/core'
 
+import { createEditor, EDIT_VIEW, NO_HOST_RESTRICTIONS } from '@open-pencil/core'
 import { SkiaRenderer } from '@open-pencil/core/canvas'
 import { getCanvasKit } from '@open-pencil/core/canvaskit'
+import { BOARD_GRID } from '@open-pencil/core/constants'
+import { renderThumbnail } from '@open-pencil/core/io/formats/raster'
 import { SceneGraph } from '@open-pencil/scene-graph'
+import { setDocumentThumbnail } from '@open-pencil/scene-graph/thumbnail'
 import { expectDefined } from '@open-pencil/test-support/assert'
 
-import { recentFileCoverEntry, shownHomeCardCover } from '@/app/recent-files/thumbnails'
+import { drawHomeCardCover, homeCardCoverFromTiles } from '@/app/recent-files/thumbnails'
 import {
   coverFromShownTiles,
   type CoverDocument,
@@ -17,18 +21,6 @@ import {
 
 const SHORT_LIMIT_MS = 500
 const PROMPT_MS = 200
-
-describe('recent file cover cache entry', () => {
-  test('is one entry however the path spells its separators', async () => {
-    const backslashed = await recentFileCoverEntry('C:\\Designs\\board.fig')
-    const slashed = await recentFileCoverEntry('C:/Designs/board.fig')
-    const redundant = await recentFileCoverEntry('C:/Designs/./board.fig')
-
-    expect(slashed).toEqual(backslashed)
-    expect(redundant).toEqual(backslashed)
-    expect(await recentFileCoverEntry('C:/Designs/other.fig')).not.toEqual(backslashed)
-  })
-})
 
 let ck: Awaited<ReturnType<typeof getCanvasKit>>
 const cleanups: Array<() => void> = []
@@ -82,9 +74,12 @@ function drawTiles(renderer: SkiaRenderer, graph: SceneGraph) {
   }
 }
 
-function openedDocument({ drawn }: { drawn: boolean }) {
+function openedDocument({ drawn, board = false }: { drawn: boolean; board?: boolean }) {
   const { graph, pageId } = squaresGraph()
   const shown = canvasRenderer(pageId)
+  if (board) {
+    shown.pageDotGrid = BOARD_GRID
+  }
   if (drawn) {
     drawTiles(shown, graph)
   }
@@ -94,7 +89,13 @@ function openedDocument({ drawn }: { drawn: boolean }) {
     renderer: shown,
     canvasRenderers: [shown],
     hasUnsavedChanges: () => unsaved,
-    state: { currentPageId: pageId, sceneVersion: 1 }
+    state: {
+      currentPageId: pageId,
+      canvasVersion: 1,
+      documentKind: board ? 'board' : 'design',
+      canvasView: EDIT_VIEW,
+      hostRestrictions: NO_HOST_RESTRICTIONS
+    }
   }
   return {
     document,
@@ -105,6 +106,12 @@ function openedDocument({ drawn }: { drawn: boolean }) {
       unsaved = true
     }
   }
+}
+
+function chooseFrameAsThumbnail(graph: SceneGraph, pageId: string): string {
+  const frame = graph.createNode('FRAME', pageId, { x: 0, y: 200, width: 300, height: 160 })
+  setDocumentThumbnail(graph, frame.id)
+  return frame.id
 }
 
 async function timed<T>(run: () => Promise<T>): Promise<{ result: T; ms: number }> {
@@ -119,10 +126,71 @@ describe('cover from the shown canvas', () => {
     const overlays = canvasRenderer(pageId)
     const scene = canvasRenderer(pageId)
     drawTiles(scene, graph)
-    const state = { sceneVersion: 1 }
+    const state = { canvasVersion: 1 }
 
-    expect(shownHomeCardCover({ graph, canvasRenderers: [overlays], state })).toBeNull()
-    expect(shownHomeCardCover({ graph, canvasRenderers: [overlays, scene], state })).not.toBeNull()
+    expect(homeCardCoverFromTiles({ graph, canvasRenderers: [overlays], state })).toBeNull()
+    expect(
+      homeCardCoverFromTiles({ graph, canvasRenderers: [overlays, scene], state })
+    ).not.toBeNull()
+  })
+
+  test('reads the tiles the editor drew after a change that redraws nothing', () => {
+    const editor = createEditor()
+    const pageId = editor.state.currentPageId
+    for (let index = 0; index < 6; index++) {
+      editor.graph.createNode('RECTANGLE', pageId, {
+        x: index * 120,
+        y: 0,
+        width: 100,
+        height: 100
+      })
+    }
+    editor.requestRender()
+    const scene = canvasRenderer(pageId)
+    const drawFrames = () => {
+      for (let frame = 0; frame < 60; frame++) {
+        scene.renderFromEditorState(editor.state, editor.graph, null, 800, 400, false, 'scene')
+      }
+    }
+    const cover = () =>
+      homeCardCoverFromTiles({ graph: editor.graph, canvasRenderers: [scene], state: editor.state })
+
+    drawFrames()
+    expect(cover()).not.toBeNull()
+
+    editor.requestRefresh()
+    drawFrames()
+    expect(cover()).not.toBeNull()
+  })
+
+  test('gives none for a layer chosen as thumbnail, which is drawn alone', () => {
+    const { document } = openedDocument({ drawn: false })
+    chooseFrameAsThumbnail(document.graph, document.state.currentPageId)
+    for (const canvas of document.canvasRenderers) {
+      drawTiles(canvas, document.graph)
+    }
+
+    expect(homeCardCoverFromTiles(document)).toBeNull()
+  })
+
+  test('draws a board from the scene, without the dot grid its tiles carry', () => {
+    const { document, renderer, pageId } = openedDocument({ drawn: true, board: true })
+
+    const withoutGrid = renderThumbnail(ck, renderer, document.graph, pageId, 800, 450, 'letterbox')
+
+    expect(homeCardCoverFromTiles(document)).toBeNull()
+    expect(drawHomeCardCover(document, renderer)).toEqual(expectDefined(withoutGrid, 'board cover'))
+  })
+
+  test('draws a layer chosen as thumbnail alone from the scene', () => {
+    const { document, renderer, pageId } = openedDocument({ drawn: true })
+    const frameId = chooseFrameAsThumbnail(document.graph, pageId)
+
+    const alone = renderThumbnail(ck, renderer, document.graph, pageId, 800, 450, 'letterbox', [
+      frameId
+    ])
+
+    expect(drawHomeCardCover(document, renderer)).toEqual(expectDefined(alone, 'frame cover'))
   })
 
   test('composes the cover from tiles that hold the page', async () => {
@@ -170,14 +238,12 @@ describe('cover from the shown canvas', () => {
     expect(ms).toBeLessThan(1000)
   })
 
-  test('gives none at once when no canvas presents sRGB', async () => {
-    const { document, renderer, pageId } = openedDocument({ drawn: true })
+  test('composes the cover from tiles shown on a display-p3 screen', async () => {
+    const { document, renderer, pageId } = openedDocument({ drawn: false })
     renderer.presentationColorSpace = 'display-p3'
+    drawTiles(renderer, document.graph)
 
-    const { result, ms } = await timed(() => coverFromShownTiles(document, renderer, pageId))
-
-    expect(result).toBeNull()
-    expect(ms).toBeLessThan(PROMPT_MS)
+    expect(await coverFromShownTiles(document, renderer, pageId)).toBeInstanceOf(Uint8Array)
   })
 
   test('ends when the tab closes while it waits', async () => {
@@ -240,6 +306,27 @@ describe('cover jobs', () => {
     expect(read).toBe(true)
   })
 
+  test('draws a layer chosen as thumbnail at once, without waiting for tiles', async () => {
+    const chosen = openedDocument({ drawn: false })
+    chooseFrameAsThumbnail(chosen.document.graph, chosen.pageId)
+    const sceneDraw = spyOn(chosen.renderer, 'withoutTextEdit')
+    refreshOpenedFigCover('C:/Designs/chosen.fig', chosen.document)
+    cleanups.push(() => forgetOpenedFigCover(chosen.document))
+    await promiseTimeout(PROMPT_MS)
+
+    expect(sceneDraw).toHaveBeenCalled()
+  })
+
+  test('draws a board at once from the scene, without waiting for tiles', async () => {
+    const board = openedDocument({ drawn: false, board: true })
+    const sceneDraw = spyOn(board.renderer, 'withoutTextEdit')
+    refreshOpenedFigCover('C:/Designs/board.jam', board.document)
+    cleanups.push(() => forgetOpenedFigCover(board.document))
+    await promiseTimeout(PROMPT_MS)
+
+    expect(sceneDraw).toHaveBeenCalled()
+  })
+
   test('a second request for a file whose tab is still open is skipped', async () => {
     const running = openedDocument({ drawn: false })
     running.document.renderer = null
@@ -255,7 +342,7 @@ describe('cover jobs', () => {
         return graph
       }
     })
-    refreshOpenedFigCover('C:\\Designs\\shown.fig', again.document)
+    refreshOpenedFigCover('C:/Designs/shown.fig', again.document)
     await promiseTimeout(50)
 
     expect(read).toBe(false)

@@ -162,7 +162,6 @@ export class TileImageCache {
     return this.entriesByLevel.get(pageId)?.get(level)?.values() ?? []
   }
 
-  /** Every level of the page with a tile cached. */
   cachedLevels(pageId: string): number[] {
     return [...(this.entriesByLevel.get(pageId)?.keys() ?? [])]
   }

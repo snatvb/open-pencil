@@ -1,7 +1,11 @@
 import { promiseTimeout } from '@vueuse/core'
-import { normalize } from 'pathe'
 
-import type { Editor, EditorState } from '@open-pencil/core'
+import {
+  resolveEditorProfile,
+  type Editor,
+  type EditorProfileInputs,
+  type EditorState
+} from '@open-pencil/core'
 import { documentThumbnailSubject } from '@open-pencil/core/io/formats/fig'
 
 import type { EditorStore } from '@/app/editor/session'
@@ -9,19 +13,18 @@ import {
   cacheRecentFileCover,
   drawHomeCardCover,
   loadCachedRecentFileThumbnail,
-  shownHomeCardCover
+  homeCardCoverFromTiles
 } from '@/app/recent-files'
 
 const RENDERER_WAIT_ATTEMPTS = 240
 const SHOWN_TILES_WAIT_MS = 5_000
 const WAIT_STEP_MS = 250
 
-/** What of an open document its cover job reads. */
 export interface CoverDocument
   extends
     Pick<Editor, 'graph' | 'renderer' | 'canvasRenderers'>,
     Pick<EditorStore, 'hasUnsavedChanges'> {
-  state: Pick<EditorState, 'currentPageId' | 'sceneVersion'>
+  state: Pick<EditorState, 'currentPageId' | 'canvasVersion'> & EditorProfileInputs
 }
 
 type Renderer = NonNullable<CoverDocument['renderer']>
@@ -52,15 +55,10 @@ function tilesMayCoverSavedFile(
     document.renderer === renderer &&
     !renderer.isDestroyed() &&
     document.state.currentPageId === pageId &&
-    document.canvasRenderers.some((canvas) => canvas.presentationColorSpace === 'srgb') &&
     !document.hasUnsavedChanges()
   )
 }
 
-/**
- * The cover composed from the canvas tiles once they hold the page; null when they do not
- * within `limitMs`, or the tab, page or renderer goes, or the document is edited first.
- */
 export async function coverFromShownTiles(
   document: CoverDocument,
   renderer: Renderer,
@@ -73,7 +71,7 @@ export async function coverFromShownTiles(
       return null
     }
     const covered = document.canvasRenderers.some((canvas) => canvas.tiledSceneCovered)
-    const cover = covered ? shownHomeCardCover(document) : null
+    const cover = covered ? homeCardCoverFromTiles(document) : null
     if (cover) {
       return cover
     }
@@ -99,7 +97,9 @@ async function cacheOpenedFigCover(path: string, document: CoverDocument): Promi
     }
     return
   }
-  const cover = subject.nodeIds
+  const tilesShowMoreThanCover =
+    subject.nodeIds !== undefined || resolveEditorProfile(document.state).dotGrid !== null
+  const cover = tilesShowMoreThanCover
     ? drawHomeCardCover(document, renderer)
     : await coverFromShownTiles(document, renderer, subject.pageId)
   if (cover) {
@@ -107,14 +107,11 @@ async function cacheOpenedFigCover(path: string, document: CoverDocument): Promi
   }
 }
 
-/**
- * Caches the cover of a `.fig` file a tab shows, unless Recent files has it; a request while one
- * for the same file runs in a tab still open is skipped.
- */
+/** Caches the cover of a `.fig` file a tab shows, unless Recent files already has it. */
 export function refreshOpenedFigCover(path: string, document: CoverDocument): void {
-  const key = normalize(path)
-  const running = coverJobsByPath.get(key)
-  if (running && !closedDocuments.has(running.document)) {
+  const running = coverJobsByPath.get(path)
+  const sameFileJobRunsInOpenTab = running !== undefined && !closedDocuments.has(running.document)
+  if (sameFileJobRunsInOpenTab) {
     return
   }
   const entry = {
@@ -124,12 +121,12 @@ export function refreshOpenedFigCover(path: string, document: CoverDocument): vo
         console.warn('[Recent files] Failed to cache the thumbnail', error)
       })
       .finally(() => {
-        if (coverJobsByPath.get(key) === entry) {
-          coverJobsByPath.delete(key)
+        if (coverJobsByPath.get(path) === entry) {
+          coverJobsByPath.delete(path)
         }
       })
   }
-  coverJobsByPath.set(key, entry)
+  coverJobsByPath.set(path, entry)
 }
 
 /** Caches a `.fig` file's cover again each time its tab shows the page its thumbnail is on. */
@@ -145,7 +142,7 @@ export function watchOpenedFigCover(path: string, store: EditorStore): void {
   )
 }
 
-/** Stops caching the cover of the document `store` shows, as its tab goes, and ends its job. */
+/** Stops caching the cover of the document `store` shows, as its tab goes. */
 export function forgetOpenedFigCover(store: CoverDocument): void {
   coverThumbnailListeners.get(store)?.()
   coverThumbnailListeners.delete(store)

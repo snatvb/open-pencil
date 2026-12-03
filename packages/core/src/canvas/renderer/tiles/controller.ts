@@ -32,7 +32,7 @@ import {
   type TileJob,
   type TileSchedulerMetrics
 } from './scheduler'
-import type { ShownTiles } from './snapshot'
+import { awaitsRedraw, type ReadyPageTiles } from './snapshot'
 import {
   addBackgroundStages,
   dropBackgroundStages,
@@ -351,9 +351,10 @@ export class TiledSceneController {
     return resolveVisible(this.tileCache, presented, pageId, level, content)
   }
 
-  shownTiles(): ShownTiles {
-    const { tileCache, content } = this
-    return { index: content.index, tileCache, pendingWork: this.hasPendingWork() }
+  readyPageTiles(renderer: SkiaRenderer, graph: SceneGraph, pageId: string): ReadyPageTiles | null {
+    const index = this.content.indexFor(pageId)
+    const ready = index && renderer.pageId === pageId && !this.hasPendingWork()
+    return ready && !awaitsRedraw(renderer, graph) ? { index, cache: this.tileCache, pageId } : null
   }
 
   invalidate(): void {

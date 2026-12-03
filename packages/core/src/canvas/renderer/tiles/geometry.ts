@@ -43,7 +43,6 @@ export function tileWorldBounds(key: TileKey): TileWorldBounds {
   return { minX, minY, maxX: minX + size, maxY: minY + size }
 }
 
-/** The first and last tile column and row of `level` that `bounds` touches. */
 function tileIndexRange(level: number, bounds: TileWorldBounds): TileWorldBounds {
   const size = tileWorldSize(level)
   return {
@@ -54,7 +53,6 @@ function tileIndexRange(level: number, bounds: TileWorldBounds): TileWorldBounds
   }
 }
 
-/** How many keys `tileKeysForWorldBounds` gives, without making them. */
 export function tileCountForWorldBounds(level: number, bounds: TileWorldBounds): number {
   const { minX, minY, maxX, maxY } = tileIndexRange(level, bounds)
   return Math.max(0, maxX - minX + 1) * Math.max(0, maxY - minY + 1)

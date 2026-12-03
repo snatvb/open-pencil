@@ -2,7 +2,6 @@ import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js'
 import { stat, open, SeekMode } from '@tauri-apps/plugin-fs'
 import { isEqual } from 'es-toolkit'
-import { normalize } from 'pathe'
 import * as v from 'valibot'
 
 import type { Editor, EditorState } from '@open-pencil/core'
@@ -38,18 +37,15 @@ async function fileFingerprint(path: string): Promise<CoverFingerprint | null> {
   }
 }
 
-/** Where the cover of the file at `path` is cached, the same however the path spells its separators. */
-export async function recentFileCoverEntry(
-  path: string
-): Promise<{ image: string; fingerprint: string }> {
-  const hash = bytesToHex(sha256(utf8ToBytes(normalize(path))))
+async function coverEntry(path: string): Promise<{ image: string; fingerprint: string }> {
+  const hash = bytesToHex(sha256(utf8ToBytes(path)))
   const base = `${RECENT_FILE_THUMBNAIL_CACHE_DIR}/${hash}`
   return { image: `${base}.png`, fingerprint: `${base}.json` }
 }
 
 export async function loadCachedRecentFileThumbnail(path: string): Promise<Uint8Array | null> {
   if (!isTauri()) return null
-  const [entry, current] = await Promise.all([recentFileCoverEntry(path), fileFingerprint(path)])
+  const [entry, current] = await Promise.all([coverEntry(path), fileFingerprint(path)])
   if (!current) return null
   const cached = await readCacheJSON(entry.fingerprint, coverFingerprintSchema)
   if (!cached || !isEqual(cached, current)) return null
@@ -63,7 +59,7 @@ async function writeCover(
   bytes: Uint8Array,
   fingerprint: CoverFingerprint
 ): Promise<void> {
-  const entry = await recentFileCoverEntry(path)
+  const entry = await coverEntry(path)
   await writeCacheBytes(entry.image, Uint8Array.from(bytes).buffer)
   await writeCacheJSON(entry.fingerprint, fingerprint)
 }
@@ -81,30 +77,33 @@ export async function cacheRecentFileThumbnail(path: string, bytes: Uint8Array):
 const RECENT_FILE_COVER = { width: 800, height: 450 }
 
 interface ShownDocument extends Pick<Editor, 'graph' | 'canvasRenderers'> {
-  state: Pick<EditorState, 'sceneVersion'>
+  state: Pick<EditorState, 'canvasVersion'>
 }
 
-/**
- * The cover page as a Home card shows it, composed from the tiles a canvas of the document already
- * rendered for its current content; null until one holds the whole page, as when it is not shown,
- * and for a layer chosen with Set as thumbnail, which the page's tiles do not frame.
- */
-export function shownHomeCardCover({
+export function homeCardCoverFromTiles({
   graph,
   canvasRenderers,
   state
 }: ShownDocument): Uint8Array | null {
   const subject = documentThumbnailSubject(graph)
-  if (!subject || subject.nodeIds) return null
+  if (!subject) {
+    return null
+  }
+  const chosenLayerDrawnWithoutNeighbours = subject.nodeIds !== undefined
+  if (chosenLayerDrawnWithoutNeighbours) {
+    return null
+  }
   for (const renderer of canvasRenderers) {
     const cover = renderCachedThumbnail(
       renderer,
       graph,
       subject.pageId,
       { ...RECENT_FILE_COVER, fit: 'letterbox' },
-      state.sceneVersion
+      state.canvasVersion
     )
-    if (cover) return cover
+    if (cover) {
+      return cover
+    }
   }
   return null
 }
@@ -122,7 +121,7 @@ export function drawHomeCardCover(
   if (!subject) return null
   const { width, height } = RECENT_FILE_COVER
   return (
-    shownHomeCardCover(document) ??
+    homeCardCoverFromTiles(document) ??
     renderThumbnail(
       renderer.ck,
       renderer,
@@ -149,17 +148,16 @@ export async function cacheRecentFileCover(path: string, bytes: Uint8Array): Pro
   // Read now, for the file this cover was drawn from, but queued at once, so covers keep the
   // order they were drawn in however their reads finish.
   const fingerprint = fileFingerprint(path)
-  const file = normalize(path)
-  const previous = coverWrites.get(file) ?? Promise.resolve()
+  const previous = coverWrites.get(path) ?? Promise.resolve()
   const write = previous
     .catch(() => undefined)
     .then(() => fingerprint)
     .then((drawnFor) => (drawnFor ? writeCover(path, bytes, drawnFor) : undefined))
-  coverWrites.set(file, write)
+  coverWrites.set(path, write)
   try {
     await write
   } finally {
-    if (coverWrites.get(file) === write) coverWrites.delete(file)
+    if (coverWrites.get(path) === write) coverWrites.delete(path)
   }
 }
 

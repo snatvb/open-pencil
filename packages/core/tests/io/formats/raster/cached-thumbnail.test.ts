@@ -16,6 +16,7 @@ import {
 import { expectDefined } from '@open-pencil/test-support/assert'
 
 import type { SkiaRenderer } from '#core/canvas'
+import { BOARD_GRID } from '#core/constants'
 import { getPageColor } from '#core/figma-api/page-backgrounds'
 import { fontManager } from '#core/text/font/manager'
 import { fontResolver } from '#core/text/resolver'
@@ -66,8 +67,7 @@ function meanDifference(a: Uint8Array, b: Uint8Array): number {
   return total / a.length
 }
 
-/** The mean of each `factor` x `factor` block of RGBA pixels, as a box filter supersamples. */
-function boxDownsample(
+function meanOfPixelBlocks(
   image: { data: Uint8Array; width: number; height: number },
   factor: number
 ): Uint8Array {
@@ -90,6 +90,15 @@ function boxDownsample(
   return result
 }
 
+function sceneCover(scene: ReturnType<typeof shownGrid>) {
+  return decode(
+    expectDefined(
+      renderThumbnail(ck, scene.renderer, scene.graph, scene.pageId, 400, 225, 'letterbox'),
+      'scene cover'
+    )
+  )
+}
+
 function cachedCover(renderer: SkiaRenderer, scene: ReturnType<typeof shownGrid>, generation = 1) {
   return renderCachedThumbnail(renderer, scene.graph, scene.pageId, COVER, generation)
 }
@@ -106,12 +115,7 @@ describe('thumbnail from cached tiles', () => {
     expect(renderUntilSettled(scene.controller, scene).covered).toBe(true)
 
     const fromTiles = decode(expectDefined(cachedCover(scene.renderer, scene), 'cached cover'))
-    const fromScene = decode(
-      expectDefined(
-        renderThumbnail(ck, scene.renderer, scene.graph, scene.pageId, 400, 225, 'letterbox'),
-        'scene cover'
-      )
-    )
+    const fromScene = sceneCover(scene)
 
     expect([fromTiles.width, fromTiles.height]).toEqual([400, 225])
     expect(differenceRatio(fromTiles.data, fromScene.data)).toBeLessThan(0.02)
@@ -150,7 +154,7 @@ describe('thumbnail from cached tiles', () => {
         'cached cover'
       )
     )
-    const reference = boxDownsample(
+    const reference = meanOfPixelBlocks(
       decode(
         expectDefined(
           renderThumbnail(
@@ -181,10 +185,41 @@ describe('thumbnail from cached tiles', () => {
     expect(renderCachedThumbnail(scene.renderer, scene.graph, otherPage.id, COVER, 1)).toBeNull()
   })
 
-  test('has nothing while the tiles hold wide-gamut colors the sRGB cover cannot keep', () => {
+  test('matches the scene cover from the tiles of a display-p3 document', () => {
+    const scene = shownGrid()
+    scene.graph.documentColorSpace = 'display-p3'
+    scene.renderer.useDocumentColorSpace('display-p3')
+    renderUntilSettled(scene.controller, scene)
+
+    const fromTiles = decode(expectDefined(cachedCover(scene.renderer, scene), 'cached cover'))
+
+    expect(differenceRatio(fromTiles.data, sceneCover(scene).data)).toBeLessThan(0.02)
+  })
+
+  test('matches the scene cover from tiles shown on a display-p3 screen', () => {
     const scene = shownGrid()
     scene.renderer.presentationColorSpace = 'display-p3'
     renderUntilSettled(scene.controller, scene)
+
+    const fromTiles = decode(expectDefined(cachedCover(scene.renderer, scene), 'cached cover'))
+
+    expect(differenceRatio(fromTiles.data, sceneCover(scene).data)).toBeLessThan(0.02)
+  })
+
+  test('has nothing while the tiles carry a board dot grid', () => {
+    const scene = shownGrid()
+    scene.renderer.pageDotGrid = BOARD_GRID
+    renderUntilSettled(scene.controller, scene)
+
+    expect(cachedCover(scene.renderer, scene)).toBeNull()
+  })
+
+  test('has nothing from the index of a page shown before', () => {
+    const scene = shownGrid()
+    const emptyPage = scene.graph.addPage('Empty')
+    scene.renderer.pageId = emptyPage.id
+    renderUntilSettled(scene.controller, scene)
+    scene.renderer.pageId = scene.pageId
 
     expect(cachedCover(scene.renderer, scene)).toBeNull()
   })

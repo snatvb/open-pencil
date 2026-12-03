@@ -34,7 +34,6 @@ export class FontResolver {
     return this.entries.get(key)?.snapshot ?? idleSnapshot(key)
   }
 
-  /** Whether any font is still being fetched, so text drawn now may change once it lands. */
   isLoading(): boolean {
     for (const entry of this.entries.values()) {
       if (entry.snapshot.state === 'loading') {
