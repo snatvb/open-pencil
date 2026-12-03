@@ -1,8 +1,12 @@
-import { isEmptyObject } from 'es-toolkit'
+import { compact, isEmptyObject } from 'es-toolkit'
 
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { CONSTRAINT_PARENT_TYPES } from '@open-pencil/scene-graph/constraints'
-import { enforcedAspectRatio, inLayoutFlow } from '@open-pencil/scene-graph/layout'
+import {
+  enforcedAspectRatio,
+  inLayoutFlow,
+  layoutSizingInParent
+} from '@open-pencil/scene-graph/layout'
 import { FITTED_CONTAINER_TYPES } from '@open-pencil/scene-graph/node-defaults'
 import type { Vector } from '@open-pencil/scene-graph/primitives'
 import {
@@ -12,11 +16,12 @@ import {
 } from '@open-pencil/scene-graph/resize'
 import type { Box, LayoutNode } from '@open-pencil/taffy'
 
+import { ownAxisSizingField } from './axis-sizing'
 import { keepsSavedLayout, markResizedByLayout, usesDetachedDerivedLayout } from './derived'
 import { laidOutFlowBox } from './flow-edges'
 import { layoutPadding, ratioRoomShift } from './node'
-import { keepsOwnAxes, isTurned } from './turn'
-import { placedInTurnedBox } from './turned'
+import { asTurnedInCell, placedInTurnedBox } from './turn/child'
+import { isTurned, keepsOwnAxes, ownAxisAlong } from './turn/kind'
 
 export type ComputeLayoutFn = (graph: SceneGraph, frameId: string) => void
 
@@ -305,18 +310,17 @@ function updateChildFromLayout(
   }
 }
 
-export function laysOutOwnChildrenAlone(child: SceneNode, parent: SceneNode): boolean {
+export function laysOutOwnChildrenAlone(child: SceneNode): boolean {
   return (
     child.visible &&
     child.layoutPositioning !== 'ABSOLUTE' &&
     child.layoutMode !== 'NONE' &&
-    parent.layoutMode !== 'GRID' &&
     !preservesImportedInstanceInternals(child) &&
     !keepsOwnAxes(child)
   )
 }
 
-function resizedSince(
+export function resizedSince(
   graph: SceneGraph,
   id: string,
   before: { width: number; height: number }
@@ -329,35 +333,62 @@ function preservesImportedInstanceInternals(child: SceneNode): boolean {
   return child.type === 'INSTANCE' && child.source.format === 'fig'
 }
 
+type HugField = 'primaryAxisSizing' | 'counterAxisSizing'
+
+function layOutHoldingHug(
+  graph: SceneGraph,
+  child: SceneNode,
+  fields: HugField[],
+  layOut: ComputeLayoutFn
+): void {
+  const updated = graph.getNode(child.id)
+  if (!updated || updated.layoutMode === 'NONE') {
+    return
+  }
+  const held = fields.filter((field) => updated[field] === 'HUG')
+  const sizingOfHeld = (sizing: 'FIXED' | 'HUG') =>
+    Object.fromEntries(held.map((field) => [field, sizing]))
+  if (held.length > 0) {
+    graph.updateNode(child.id, sizingOfHeld('FIXED'))
+  }
+  layOut(graph, child.id)
+  if (held.length > 0) {
+    graph.updateNode(child.id, sizingOfHeld('HUG'))
+  }
+}
+
 function recomputeGridChild(
   graph: SceneGraph,
   child: SceneNode,
   computeLayout: ComputeLayoutFn
 ): void {
-  const updated = graph.getNode(child.id)
-  if (!updated || updated.layoutMode === 'NONE') return
+  layOutHoldingHug(graph, child, ['primaryAxisSizing', 'counterAxisSizing'], computeLayout)
+}
 
-  const savedPrimary = updated.primaryAxisSizing
-  const savedCounter = updated.counterAxisSizing
-  const updates: Partial<SceneNode> = {}
+function hugFieldsTheCellFills(grid: SceneNode, child: SceneNode): HugField[] {
+  const cell = asTurnedInCell(child)
+  const filledAxes = compact([
+    layoutSizingInParent(grid, cell, 'HORIZONTAL') === 'FILL' && ownAxisAlong(child, 'width'),
+    layoutSizingInParent(grid, cell, 'VERTICAL') === 'FILL' && ownAxisAlong(child, 'height')
+  ])
+  return filledAxes.map((axis) => ownAxisSizingField(child, axis))
+}
 
-  if (savedPrimary === 'HUG') updates.primaryAxisSizing = 'FIXED'
-  if (savedCounter === 'HUG') updates.counterAxisSizing = 'FIXED'
-  if (Object.keys(updates).length > 0) graph.updateNode(child.id, updates)
-
-  computeLayout(graph, child.id)
-
-  const restore: Partial<SceneNode> = {}
-  if (updates.primaryAxisSizing) restore.primaryAxisSizing = savedPrimary
-  if (updates.counterAxisSizing) restore.counterAxisSizing = savedCounter
-  if (Object.keys(restore).length > 0) graph.updateNode(child.id, restore)
+function relayOutInCell(
+  graph: SceneGraph,
+  grid: SceneNode,
+  child: SceneNode,
+  relayOutSizedAlone: ComputeLayoutFn
+): void {
+  layOutHoldingHug(graph, child, hugFieldsTheCellFills(grid, child), relayOutSizedAlone)
 }
 
 export function applyComputedLayout(
   graph: SceneGraph,
   frame: SceneNode,
   layoutNode: LayoutNode,
-  computeLayout: ComputeLayoutFn
+  computeLayout: ComputeLayoutFn,
+  relayOutSizedAlone: ComputeLayoutFn = computeLayout
 ): void {
   const keepsSaved = keepsSavedLayout(graph, frame)
   applyFrameSize(graph, frame, layoutNode, keepsSaved, computeLayout)
@@ -392,9 +423,14 @@ export function applyComputedLayout(
       continue
     }
 
-    if (laysOutOwnChildrenAlone(child, frame)) {
-      if (resizedSince(graph, child.id, sizedAlone)) {
-        computeLayout(graph, child.id)
+    if (laysOutOwnChildrenAlone(child)) {
+      if (!resizedSince(graph, child.id, sizedAlone)) {
+        continue
+      }
+      if (frame.layoutMode === 'GRID') {
+        relayOutInCell(graph, frame, child, relayOutSizedAlone)
+      } else {
+        relayOutSizedAlone(graph, child.id)
       }
       continue
     }
@@ -405,7 +441,7 @@ export function applyComputedLayout(
       } else if (frame.layoutMode === 'GRID' && child.layoutPositioning !== 'ABSOLUTE') {
         recomputeGridChild(graph, child, computeLayout)
       } else {
-        applyComputedLayout(graph, child, item, computeLayout)
+        applyComputedLayout(graph, child, item, computeLayout, relayOutSizedAlone)
       }
     }
   }

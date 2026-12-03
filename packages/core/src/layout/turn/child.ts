@@ -1,18 +1,35 @@
 import type { SceneNode } from '@open-pencil/scene-graph'
 import { getNodeWorldBounds } from '@open-pencil/scene-graph/coordinate'
+import type { Mat3 } from '@open-pencil/scene-graph/matrix'
 import type { Rect } from '@open-pencil/scene-graph/primitives'
+import { transformVectorNetwork } from '@open-pencil/scene-graph/vector-network'
 import type { Box, LayoutNode } from '@open-pencil/taffy'
 
-import { stretchesAcross } from './node'
+import { stretchesAcross } from '#core/layout/node'
 import {
   autoWidthWrapWidth,
   getTextMeasurer,
   measureAutoWidthText,
   measureTextForLayout
-} from './text-measurement'
-import { type Turn, turnOf } from './turn'
+} from '#core/layout/text-measurement'
+
+import { type Turn, turnOf } from './kind'
 
 type Size = Pick<SceneNode, 'width' | 'height'>
+type Limits = Pick<SceneNode, 'minWidth' | 'maxWidth' | 'minHeight' | 'maxHeight'>
+
+const SWAP_AXES: Mat3 = [0, 1, 0, 1, 0, 0, 0, 0, 1]
+
+const NO_LIMITS: Limits = { minWidth: null, maxWidth: null, minHeight: null, maxHeight: null }
+
+function swappedLimits(child: SceneNode): Limits {
+  return {
+    minWidth: child.minHeight,
+    maxWidth: child.maxHeight,
+    minHeight: child.minWidth,
+    maxHeight: child.maxWidth
+  }
+}
 
 const AS_LEAF = {
   rotation: 0,
@@ -70,9 +87,8 @@ function alignedWithoutStretch(child: SceneNode, parent: SceneNode): SceneNode['
 }
 
 function quarterTurnedLeaf(child: SceneNode, parent: SceneNode): SceneNode {
-  const text = measuresContent(child)
-  const hugsWidth = text
-  const hugsHeight = text && child.textAutoResize === 'WIDTH_AND_HEIGHT'
+  const hugsWidth = measuresContent(child)
+  const hugsHeight = hugsWidth && child.textAutoResize === 'WIDTH_AND_HEIGHT'
   const row = parent.layoutMode === 'HORIZONTAL'
   const growsAlong = !(row ? hugsWidth : hugsHeight)
   const stretchesAlong = !(row ? hugsHeight : hugsWidth)
@@ -82,10 +98,8 @@ function quarterTurnedLeaf(child: SceneNode, parent: SceneNode): SceneNode {
     ...AS_LEAF,
     width: child.height,
     height: child.width,
-    minWidth: child.minHeight,
-    maxWidth: child.maxHeight,
-    minHeight: child.minWidth,
-    maxHeight: child.maxWidth,
+    ...swappedLimits(child),
+    vectorNetwork: child.vectorNetwork && transformVectorNetwork(SWAP_AXES, child.vectorNetwork),
     targetAspectRatio: child.targetAspectRatio && {
       x: child.targetAspectRatio.y,
       y: child.targetAspectRatio.x
@@ -96,6 +110,17 @@ function quarterTurnedLeaf(child: SceneNode, parent: SceneNode): SceneNode {
   }
 }
 
+function obliqueTurnKeepsOwnSizeInFlow(
+  child: SceneNode,
+  parent: SceneNode
+): Pick<SceneNode, 'layoutGrow' | 'layoutAlignSelf'> {
+  return { layoutGrow: 0, layoutAlignSelf: alignedWithoutStretch(child, parent) }
+}
+
+function obliqueTurnKeepsOwnSizeInCell(): Pick<SceneNode, 'layoutGrow' | 'layoutAlignSelf'> {
+  return { layoutGrow: 0, layoutAlignSelf: 'AUTO' }
+}
+
 function obliqueTurnedLeaf(child: SceneNode, parent: SceneNode): SceneNode {
   const bounds = turnedBounds(child, ownSize(child))
   return {
@@ -103,12 +128,8 @@ function obliqueTurnedLeaf(child: SceneNode, parent: SceneNode): SceneNode {
     ...AS_LEAF,
     width: bounds.width,
     height: bounds.height,
-    layoutGrow: 0,
-    layoutAlignSelf: alignedWithoutStretch(child, parent),
-    minWidth: null,
-    maxWidth: null,
-    minHeight: null,
-    maxHeight: null,
+    ...obliqueTurnKeepsOwnSizeInFlow(child, parent),
+    ...NO_LIMITS,
     targetAspectRatio: null,
     derivedLayout: null
   }
@@ -141,7 +162,7 @@ export function measureTurnedText(item: LayoutNode, child: SceneNode): void {
   }
 }
 
-export function sizeInParent(child: SceneNode): Size {
+function sizeInParent(child: SceneNode): Size {
   const turn = turnOf(child)
   if (turn === 'none' || turn === 'half') {
     return child
@@ -151,6 +172,22 @@ export function sizeInParent(child: SceneNode): Size {
     return { width: own.height, height: own.width }
   }
   return turnedBounds(child, own)
+}
+
+export function asTurnedInCell(child: SceneNode): SceneNode {
+  const turn = turnOf(child)
+  if (turn === 'quarter') {
+    return { ...child, ...sizeInParent(child), ...swappedLimits(child) }
+  }
+  if (turn === 'oblique') {
+    return {
+      ...child,
+      ...sizeInParent(child),
+      ...NO_LIMITS,
+      ...obliqueTurnKeepsOwnSizeInCell()
+    }
+  }
+  return child
 }
 
 function ownSizeIn(child: SceneNode, box: Box, turn: Turn): Size {

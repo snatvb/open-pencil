@@ -1,11 +1,10 @@
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
-import { isEmptyBoolean, layoutSizing } from '@open-pencil/scene-graph/layout'
+import { isEmptyBoolean, layoutSizingInParent } from '@open-pencil/scene-graph/layout'
 import { resolveNodeLayoutDirection } from '@open-pencil/scene-graph/text/direction'
 import type { LayoutNode } from '@open-pencil/taffy'
 
 import { configureAbsoluteChild, createLayoutNode, mapGridTrack, setLayoutPadding } from './node'
-import { ownAxisAlong } from './turn'
-import { sizeInParent } from './turned'
+import { asTurnedInCell } from './turn/child'
 
 function configureAsGrid(
   layoutNode: LayoutNode,
@@ -32,14 +31,6 @@ function configureAsGrid(
   setLayoutPadding(layoutNode, node)
 }
 
-function fillsCell(graph: SceneGraph, child: SceneNode, axis: 'width' | 'height'): boolean {
-  const own = ownAxisAlong(child, axis)
-  if (own === null) {
-    return false
-  }
-  return layoutSizing(graph, child, own === 'width' ? 'HORIZONTAL' : 'VERTICAL') === 'FILL'
-}
-
 export function createGridChildNode(graph: SceneGraph, child: SceneNode): LayoutNode {
   const item = createLayoutNode()
   if (!child.visible || isEmptyBoolean(child)) {
@@ -51,16 +42,17 @@ export function createGridChildNode(graph: SceneGraph, child: SceneNode): Layout
       item.style.gridRow = { start: pos.row, span: pos.rowSpan }
     }
     // Each axis fills its cell on its own, as in Figma: grow for width, stretch for height.
-    const size = sizeInParent(child)
-    if (fillsCell(graph, child, 'width')) {
+    const parent = child.parentId ? graph.getNode(child.parentId) : undefined
+    const cell = asTurnedInCell(child)
+    if (layoutSizingInParent(parent, cell, 'HORIZONTAL') === 'FILL') {
       item.style.justifySelf = 'stretch'
     } else {
-      item.style.width = size.width
+      item.style.width = cell.width
     }
-    if (fillsCell(graph, child, 'height')) {
+    if (layoutSizingInParent(parent, cell, 'VERTICAL') === 'FILL') {
       item.style.alignSelf = 'stretch'
     } else {
-      item.style.height = size.height
+      item.style.height = cell.height
     }
   }
   return item
@@ -69,14 +61,16 @@ export function createGridChildNode(graph: SceneGraph, child: SceneNode): Layout
 export function buildGridTree(
   graph: SceneGraph,
   frame: SceneNode,
-  inheritedDirection: 'LTR' | 'RTL'
+  inheritedDirection: 'LTR' | 'RTL',
+  sizedOnItsOwn: (child: SceneNode) => SceneNode
 ): LayoutNode {
   const root = createLayoutNode()
   const direction = resolveNodeLayoutDirection(frame, inheritedDirection)
   configureAsGrid(root, frame, direction)
 
   const children = graph.getChildren(frame.id)
-  for (const child of children) {
+  for (const listed of children) {
+    const child = sizedOnItsOwn(listed)
     if (child.layoutPositioning === 'ABSOLUTE') {
       const item = createLayoutNode()
       configureAbsoluteChild(item, child)

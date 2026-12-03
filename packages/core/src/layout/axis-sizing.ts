@@ -2,7 +2,7 @@ import type { LayoutSizing, SceneGraph, SceneNode } from '@open-pencil/scene-gra
 import { layoutSizing } from '@open-pencil/scene-graph/layout'
 import type { LayoutNode } from '@open-pencil/taffy'
 
-import { keepsOwnAxes } from './turn'
+import { keepsOwnAxes } from './turn/kind'
 
 type Axis = 'width' | 'height'
 
@@ -67,8 +67,15 @@ export function fillKeepsSizeInHuggingParent(
 
 /** An auto-layout frame's own sizing along a screen axis, before any fill from its parent. */
 export function ownAxisSizing(child: SceneNode, axis: Axis): SceneNode['primaryAxisSizing'] {
+  return child[ownAxisSizingField(child, axis)]
+}
+
+export function ownAxisSizingField(
+  child: SceneNode,
+  axis: Axis
+): 'primaryAxisSizing' | 'counterAxisSizing' {
   const childPrimary = child.layoutMode === 'VERTICAL' ? 'height' : 'width'
-  return axis === childPrimary ? child.primaryAxisSizing : child.counterAxisSizing
+  return axis === childPrimary ? 'primaryAxisSizing' : 'counterAxisSizing'
 }
 
 export function setMainAxisSizing(

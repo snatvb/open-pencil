@@ -13,7 +13,7 @@ import {
   LayoutNode
 } from '@open-pencil/taffy'
 
-import { ownAxisAlong, turnOf } from './turn'
+import { ownAxisAlong, turnOf } from './turn/kind'
 
 /**
  * A layout node with auto layout's defaults where they differ from CSS's, as Figma lays layers
