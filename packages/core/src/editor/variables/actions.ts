@@ -259,7 +259,9 @@ export function createVariableActions(ctx: EditorContext) {
   function duplicateVariable(id: string, name: string): string | undefined {
     const source = ctx.graph.variables.get(id)
     const collection = source && ctx.graph.variableCollections.get(source.collectionId)
-    if (!source || !collection) return undefined
+    if (!source || source.deleted || !collection) {
+      return undefined
+    }
     const created = ctx.graph.createVariable(name, source.type, source.collectionId)
     const copy: Variable = { ...structuredClone(source), id: created.id, name }
     ctx.graph.addVariable(copy)
