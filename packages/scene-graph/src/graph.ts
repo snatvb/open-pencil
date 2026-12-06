@@ -635,6 +635,11 @@ export class SceneGraph {
   get isApplyingLayout(): boolean {
     return this.scopeDepths.layout > 0
   }
+
+  get layoutChangedInputCount(): number {
+    return this.layoutWrites?.changedInputCount ?? 0
+  }
+
   updateNodePositionPreview(id: string, x: number, y: number): void {
     this.updateNodePreview(id, { x, y })
   }
@@ -642,6 +647,7 @@ export class SceneGraph {
     const node = this.nodes.get(id)
     if (node) changes = this.impliedChanges(node, changes)
     const appliedChanges = updateNodePreview(this, id, changes, (node, applied) => {
+      this.layoutWrites?.countChangedInputs(node, applied)
       for (const observer of this.changeObservers) observer.previewed?.(node)
       for (const observe of this.previewObservers) observe(node, applied)
     })
