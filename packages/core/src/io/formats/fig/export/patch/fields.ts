@@ -8,19 +8,15 @@ import {
   type FigRecordFieldPatch
 } from '@open-pencil/fig'
 import { derivedSymbolDataOf, symbolDataOf } from '@open-pencil/fig/instance-overrides'
-import type { FigNodeChangeExportRuntime } from '@open-pencil/fig/node-change'
+import type { FigBlobTable, FigNodeChangeExportRuntime } from '@open-pencil/fig/node-change'
 import type { GUID } from '@open-pencil/kiwi/fig'
 import type { NodeChange } from '@open-pencil/kiwi/fig/codec'
 import { guidToString } from '@open-pencil/kiwi/fig/guid'
-import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
+import type { SceneGraph } from '@open-pencil/scene-graph'
 
 import { prepareFigExport, type FigExportSetup } from '#core/io/formats/fig/export/setup'
 import { cloneSceneGraphForFigExport } from '#core/kiwi/fig/parse/transfer'
-import {
-  archiveBaseline,
-  modeStateEdited,
-  type ArchiveBaseline
-} from '#core/kiwi/fig/session/archive/changes'
+import { archiveBaseline, type ArchiveBaseline } from '#core/kiwi/fig/session/archive/changes'
 
 /** Writes the records of these layers, as the patch writes the document's. */
 export type RecordWriter = (
@@ -30,10 +26,6 @@ export type RecordWriter = (
 ) => NodeChange[] | null
 
 const VARIABLE_TYPES = new Set(['VARIABLE', 'VARIABLE_SET'])
-
-function savedStateKnown(baseline: ArchiveBaseline, archivedNode: SceneNode): boolean {
-  return !baseline.loadedAfterEdits.has(archivedNode.id) && !modeStateEdited(archivedNode)
-}
 
 /**
  * The document as the archive holds it, for the pages that have loaded: a copy with the layers
@@ -68,6 +60,7 @@ async function baselineRecords(
   info: FigArchiveRecordInfo,
   recordOwners: ReadonlyMap<string, string>,
   guids: ReadonlySet<string>,
+  blobs: FigBlobTable,
   write: RecordWriter
 ): Promise<Map<string, NodeChange> | null> {
   const baseline = archiveBaseline(source)
@@ -75,7 +68,7 @@ async function baselineRecords(
   const graph = archivedGraph(source, baseline)
   const setup = await prepareFigExport(graph, runtime, {
     nextLocalId: info.nextLocalId,
-    blobs: Array.from({ length: info.blobCount }, () => new Uint8Array(0)),
+    blobs,
     recordOwners,
     archiveRecordIds: info.recordIds
   })
@@ -83,8 +76,7 @@ async function baselineRecords(
   const ids = new Set(
     [...guids].flatMap((guid) => {
       const id = recordOwners.get(guid)
-      const node = id ? graph.nodes.get(id) : undefined
-      return node && savedStateKnown(baseline, node) ? [node.id] : []
+      return id && graph.nodes.has(id) && !baseline.loadedAfterEdits.has(id) ? [id] : []
     })
   )
   const records = write(graph, setup, ids)
@@ -189,6 +181,9 @@ function changedFields(saved: NodeChange, record: NodeChange): FigRecordFieldPat
  * where the document does, and the rest of the record, fields OpenPencil does not model among
  * them, stays as the archive saved it. A record whose untouched copy is unavailable is written
  * whole, as before.
+ *
+ * Both writes add to `blobs`, so geometry with the same bytes has the same index in each and
+ * compares equal, whatever order the writes made it in.
  */
 export async function narrowToChangedFields(
   source: SceneGraph,
@@ -196,6 +191,7 @@ export async function narrowToChangedFields(
   info: FigArchiveRecordInfo,
   recordOwners: ReadonlyMap<string, string>,
   written: readonly NodeChange[],
+  blobs: FigBlobTable,
   write: RecordWriter
 ): Promise<{ records: NodeChange[]; fields: FigRecordFieldPatch[] }> {
   const archived = new Set(info.recordIds)
@@ -206,7 +202,9 @@ export async function narrowToChangedFields(
     })
   )
   const baseline =
-    guids.size > 0 ? await baselineRecords(source, runtime, info, recordOwners, guids, write) : null
+    guids.size > 0
+      ? await baselineRecords(source, runtime, info, recordOwners, guids, blobs, write)
+      : null
   const records: NodeChange[] = []
   const fields: FigRecordFieldPatch[] = []
   for (const record of written) {

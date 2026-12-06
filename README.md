@@ -1,4 +1,4 @@
-# OpenPencil
+ # OpenPencil
 
 [![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 [![npm](https://img.shields.io/npm/v/@open-pencil/cli?label=%40open-pencil%2Fcli)](https://www.npmjs.com/package/@open-pencil/cli)
@@ -6,9 +6,9 @@
 [![GitHub Discussions](https://img.shields.io/github/discussions/open-pencil/open-pencil?logo=github&label=Discussions)](https://github.com/open-pencil/open-pencil/discussions)
 [![Ko-fi](https://img.shields.io/badge/Ko--fi-support-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/dannote)
 
-Open-source design editor. Opens `.fig` and `.pen` design files, includes built-in AI, and ships as a programmable toolkit with a headless Vue SDK for building custom editors.
+Open-source design editor. Opens `.fig`, `.pen`, and `.sketch` design files, includes built-in AI, and ships as a programmable toolkit with a headless Vue SDK for building custom editors.
 
-> **Status:** Active development. Usable today, with some rough edges as features evolve.
+> **OpenPencil is independent and funded by its users.** Donations keep development going and make it faster. [**Support OpenPencil on Ko-fi →**](https://ko-fi.com/dannote)
 
 **[Try it online →](https://cloud.openpencil.dev/demo)** · [Download](https://github.com/open-pencil/open-pencil/releases/latest) · [Documentation](https://openpencil.dev) · [Roadmap](https://openpencil.dev/development/roadmap) · [llms.txt](https://openpencil.dev/llms.txt)
 
@@ -30,7 +30,7 @@ Official builds send one anonymous ping a day and share usage stats only if you 
 
 ## What it does
 
-- **Opens `.fig` and `.pen` files** — read and write native Figma files, open supported pen.dev documents from the app or OS file browser, copy & paste nodes between apps
+- **Opens `.fig`, `.pen`, and `.sketch` files** — read and write native Figma files, open supported pen.dev and Sketch documents from the app or OS file browser, copy & paste nodes between apps, including from Sketch in the macOS app
 - **AI builds designs** — describe what you want in chat, 100+ tools create and modify nodes. Bring your own key for the major providers or any compatible endpoint
 - **Fully programmable** — headless CLI, XPath queries, Figma Plugin API plus an `openpencil` API via `eval`, MCP server for AI agents, and desktop agent integrations for Claude Code, Codex, Antigravity CLI, Gemini CLI, Cursor, Grok Build, and Pi
 - **Lint, convert, and extract tokens** — inspect documents, lint naming/layout/accessibility, convert between supported formats, analyze colors/typography/spacing/clusters, and extract design tokens
@@ -149,7 +149,7 @@ Install the agent's ACP program and `@open-pencil/mcp`, then open **Settings →
 
 ### MCP server
 
-Connect Claude Code, Cursor, Windsurf, or any MCP client to inspect, modify, and export design documents headlessly. [Full docs →](https://openpencil.dev/programmable/mcp-server)
+Connect Claude Code, Cursor, Windsurf, or any MCP client to the running app to inspect, modify, and export the open document; the [CLI](#cli) works on files without the app. The server is listed in the [MCP Registry](https://registry.modelcontextprotocol.io) as `dev.openpencil/mcp`. [Full docs →](https://openpencil.dev/developers/mcp-server)
 
 **Stdio** (Claude Code, Cursor, Windsurf):
 
@@ -216,7 +216,9 @@ See the [roadmap](https://openpencil.dev/development/roadmap) for product direct
 
 ## Support
 
-OpenPencil is free and open source. Donations help speed up its development and cover the servers and services it runs on. You can [donate on Ko-fi](https://ko-fi.com/dannote).
+OpenPencil is free and open source, built full-time without investors. Donations decide how long that can continue and how fast it moves: they pay for the AI models, API tokens, and servers it is built and run with. Monthly support helps most, because it makes the work plannable.
+
+**[Support OpenPencil on Ko-fi →](https://ko-fi.com/dannote)**
 
 ## Contributing
 

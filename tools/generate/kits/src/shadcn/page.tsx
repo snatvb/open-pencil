@@ -12,6 +12,7 @@ import { kitComponent, type KitAbout, type KitCell, type KitMarks, type KitModul
 import { RenderBoundary } from '../react/boundary'
 import { blockScreens } from './blocks'
 import { SETS, type UI } from './sets'
+import { thumbnail } from './thumbnail'
 import { STATES } from './variants'
 
 /** The order the components' pages come in. */
@@ -86,29 +87,44 @@ function Swatches({ colors }: { colors: string[] }) {
 const ROW_LABEL_WIDTH = 160
 
 /** A set drawn in rows of states, with the states above it and each row's values beside it. */
+/** How far a row's label sits from the top of a row of overlays, level with their triggers. */
+const TOP_LABEL_OFFSET = 8
+
 function LabelledSet({
   rows,
+  columns,
   cell,
+  align,
   children
 }: {
   rows: string[]
+  columns: readonly string[]
   cell: KitCell
+  align?: 'start' | 'center'
   children: ReactNode
 }) {
   const label = 'flex items-center text-xs text-muted-foreground'
   return (
     <div className="flex flex-col gap-2">
       <div className="flex" style={{ paddingLeft: ROW_LABEL_WIDTH }}>
-        {STATES.map((state) => (
-          <div key={state} className={`${label} shrink-0`} style={{ width: cell.width }}>
-            {state}
+        {columns.map((column) => (
+          <div key={column} className={`${label} shrink-0`} style={{ width: cell.width }}>
+            {column}
           </div>
         ))}
       </div>
       <div className="flex">
         <div className="flex shrink-0 flex-col" style={{ width: ROW_LABEL_WIDTH }}>
           {rows.map((row) => (
-            <div key={row} className={label} style={{ height: cell.height }}>
+            <div
+              key={row}
+              className={label}
+              style={
+                align === 'start'
+                  ? { height: cell.height, alignItems: 'flex-start', paddingTop: TOP_LABEL_OFFSET }
+                  : { height: cell.height }
+              }
+            >
               {row}
             </div>
           ))}
@@ -159,8 +175,20 @@ export default function page(marks: KitMarks, modules: KitModules, about: KitAbo
             const name = each.name ?? doc.title
             const set =
               each.rows && each.cell ? (
-                <LabelledSet key={name} rows={each.rows} cell={each.cell}>
-                  <div {...marks.set(name, { columns: STATES.length, cell: each.cell })}>
+                <LabelledSet
+                  key={name}
+                  rows={each.rows}
+                  columns={each.columns ?? STATES}
+                  cell={each.cell}
+                  align={each.align}
+                >
+                  <div
+                    {...marks.set(name, {
+                      columns: (each.columns ?? STATES).length,
+                      cell: each.cell,
+                      align: each.align
+                    })}
+                  >
                     {each.variants}
                   </div>
                 </LabelledSet>
@@ -261,6 +289,24 @@ export default function page(marks: KitMarks, modules: KitModules, about: KitAbo
           state, and the examples shadcn shows for it.
         </p>
       </div>
+      <div className="flex flex-col gap-6">
+        <h2 className="text-sm font-medium">Credits</h2>
+        <ul className="grid grid-cols-4 gap-8">
+          {about.credits.map((credit) => (
+            <li key={credit.name} className="flex flex-col gap-1 text-sm">
+              <span className="font-medium">{credit.name}</span>
+              <span className="text-muted-foreground">
+                © {credit.author} · {credit.license}
+              </span>
+              <span className="text-muted-foreground">{credit.url.replace('https://', '')}</span>
+            </li>
+          ))}
+        </ul>
+        <p className="max-w-2xl text-sm text-muted-foreground">
+          Drawn by OpenPencil from shadcn/ui's sources and shared under the {about.license} License.
+          Not made or endorsed by shadcn/ui or the projects above.
+        </p>
+      </div>
       <p className="text-sm text-muted-foreground">
         Installed with {about.installer} ·{' '}
         {ORDER.map((module) => about.docs[module].title).join(' · ')}
@@ -288,6 +334,7 @@ export default function page(marks: KitMarks, modules: KitModules, about: KitAbo
     <TooltipProvider>
       <div className="flex flex-col font-sans">
         {cover}
+        {thumbnail(marks, modules, about, 'Cover')}
         {foundations}
         {pages}
         {blocks}

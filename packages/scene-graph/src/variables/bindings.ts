@@ -14,13 +14,13 @@ import {
 } from './fields'
 import {
   NUMERIC_RUN_FIELDS,
-  overriddenInInstance,
   resolvedNumbers,
   resolvedRunBindings,
   resolvedRuns
 } from './numeric-bindings'
 import { refreshBoundPaints } from './paints'
 import { collectionsResolving } from './resolution'
+import { resolvedValueBindings } from './shown-values'
 import {
   createStyleBindingLookup,
   effectiveBoundVariables,
@@ -33,7 +33,6 @@ import {
   type VariableBindings
 } from './style-bindings'
 import { subtreeNodes } from './subtree'
-import { variableText, variableTruthy } from './text'
 import { variableValueReferences } from './value'
 import { hasVariantBindings } from './variant-bindings'
 import {
@@ -52,6 +51,7 @@ export {
 } from './variant-bindings'
 export { showBoundVariants } from './variant-reconcile'
 export { boundNumberValue, resolvedNumericBindings, resolvedRunBindings } from './numeric-bindings'
+export { resolvedValueBindings } from './shown-values'
 export {
   EFFECT_BINDING_PROPERTIES,
   effectBindableProperties,
@@ -59,10 +59,12 @@ export {
   effectBindingTarget,
   effectBindingVariableType,
   isNumericVariableBindingField,
+  LENGTH_FIELDS,
   paintBindingTarget,
   type EffectBindingProperty,
   TEXT_CONTENT_VARIABLE_TYPES,
   VISIBILITY_VARIABLE_TYPES,
+  withEffectBindingsShifted,
   type PaintBindingList
 } from './fields'
 import { appendAll } from '@open-pencil/std/arrays'
@@ -93,28 +95,6 @@ export function assignVariableBindingUnits(
     ...node.variableBindingScales,
     [field]: owner.variableAssignmentScales[field] ?? 1
   }
-}
-
-/**
- * The text and visibility a node's string and boolean bindings resolve to in its mode, for the
- * fields whose stored value differs. Text or visibility an instance overrides, which typing in a
- * layer or toggling its eye records, keeps its own value, as an overridden width or height does.
- * A bound font family is left as stored: changing it needs the font loaded, which resolving a
- * binding cannot do.
- */
-export function resolvedValueBindings(graph: SceneGraph, node: SceneNode): Partial<SceneNode> {
-  const updates: Partial<SceneNode> = {}
-  const resolve = (field: 'text' | 'visible') => {
-    const variableId = node.boundVariables[field]
-    if (!variableId || overriddenInInstance(graph, node.id, field)) return undefined
-    return graph.resolveVariableForNode(node.id, variableId)
-  }
-  const text = node.type === 'TEXT' ? variableText(resolve('text')) : undefined
-  if (text !== undefined && text !== node.text) updates.text = text
-  // Figma binds visibility to text too, and shows the layer when the text reads as true.
-  const visible = variableTruthy(resolve('visible'))
-  if (visible !== undefined && visible !== node.visible) updates.visible = visible
-  return updates
 }
 
 export function resolvedTextStyleBindings(

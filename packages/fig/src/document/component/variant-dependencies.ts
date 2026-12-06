@@ -15,6 +15,7 @@ import type { NodeChange, VariableDataEntry } from '@open-pencil/kiwi/fig/codec'
 import { guidToString } from '@open-pencil/kiwi/fig/guid'
 import { parseVariantName } from '@open-pencil/scene-graph/variant-name'
 import { appendAll } from '@open-pencil/std/arrays'
+import { compareCodeUnits } from '@open-pencil/std/strings'
 
 type ResolveReference = (reference: NodeChange['variableSetID']) => string | undefined
 
@@ -178,7 +179,7 @@ export function createVariantDependencies({
 
   const variantsFor = (symbol: GUID, bindings: Record<string, string>): readonly string[] => {
     const symbolId = guidToString(symbol)
-    const key = `${symbolId}|${JSON.stringify(Object.entries(bindings).toSorted(([left], [right]) => left.localeCompare(right)))}`
+    const key = `${symbolId}|${JSON.stringify(Object.entries(bindings).toSorted(([left], [right]) => compareCodeUnits(left, right)))}`
     let variants = variantsByBinding.get(key)
     if (!variants) {
       variants = selectVariants(symbolId, bindings)

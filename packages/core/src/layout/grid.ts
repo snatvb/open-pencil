@@ -3,7 +3,14 @@ import { isEmptyBoolean, layoutSizingInParent } from '@open-pencil/scene-graph/l
 import { resolveNodeLayoutDirection } from '@open-pencil/scene-graph/text/direction'
 import type { LayoutNode } from '@open-pencil/taffy'
 
-import { configureAbsoluteChild, createLayoutNode, mapGridTrack, setLayoutPadding } from './node'
+import { holdFillMinimum } from './axis-sizing'
+import {
+  applyMinMaxConstraints,
+  configureAbsoluteChild,
+  createLayoutNode,
+  mapGridTrack,
+  setLayoutPadding
+} from './node'
 import { asTurnedInCell } from './turn/child'
 
 function configureAsGrid(
@@ -54,6 +61,12 @@ export function createGridChildNode(graph: SceneGraph, child: SceneNode): Layout
     } else {
       item.style.height = cell.height
     }
+    if (parent) {
+      holdFillMinimum(item, cell, parent)
+    }
+    // In a grid cell the layer's own minimum takes the place of the 1 px Fill keeps, even a
+    // smaller one, as Figma lays it out.
+    applyMinMaxConstraints(item, cell)
   }
   return item
 }

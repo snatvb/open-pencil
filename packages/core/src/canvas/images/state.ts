@@ -12,6 +12,8 @@ import { EVERY_DETAIL, type SamplingDetailRange } from './sampling'
 /** A raster export drawn finer than its pixels, and where world space lands on those pixels. */
 export interface SupersampledOutput {
   readonly outputFromWorld: Mat3
+  /** Pixels drawn per output pixel, which the export averages down. */
+  readonly renderScale: number
 }
 
 export interface ExportTarget {
@@ -61,6 +63,11 @@ export interface RendererImages {
   readonly decodedPreviewHashes: Set<string>
   readonly decodedPreviewKeys: Set<string>
   supersampledOutput: SupersampledOutput | null
+  /**
+   * Where the layer whose own content is drawing lands on the page while a presentation or a
+   * playing timeline moves, turns or scales it, which its stored placement does not hold.
+   */
+  drawnLayer: { readonly nodeId: string; readonly world: Mat3 } | null
   exporting: ExportImages | null
   laidOutByShader: boolean
   samplingDetail: SamplingDetailRange
@@ -84,6 +91,7 @@ export function createRendererImages(): RendererImages {
     decodedPreviewHashes: new Set(),
     decodedPreviewKeys: new Set(),
     supersampledOutput: null,
+    drawnLayer: null,
     exporting: null,
     laidOutByShader: false,
     samplingDetail: EVERY_DETAIL

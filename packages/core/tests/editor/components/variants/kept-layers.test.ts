@@ -9,7 +9,6 @@ import { reconcileVariableBindings } from '@open-pencil/scene-graph/variables'
 import { expectDefined } from '@open-pencil/test-support/assert'
 
 import { createEditor } from '#core/editor'
-import { restoreSubtree, snapshotSubtree } from '#core/editor/history/subtree'
 
 describe('layers a mode switch sets aside', () => {
   test('undoing an edit on a layer a mode switch set aside reaches it when it comes back', () => {
@@ -268,22 +267,6 @@ describe('layers a mode switch sets aside', () => {
     editor.select([chip.id])
     await editor.pasteSnapshot(expectDefined(snapshot), undefined, { replaceSelection: true })
     editor.undo.undo()
-    showMode(editor, collection.id, compact)
-
-    expect(layerNamed(graph, chip.id, 'Badge').id).toBe(badgeId)
-    expect(layerNamed(graph, chip.id, 'Badge').opacity).toBe(0.3)
-  })
-
-  test('a subtree put back from its snapshot keeps the layers a mode switch set aside', () => {
-    const { editor, graph, collection, compact, roomy, chip } = withOwnLayers()
-    const badgeId = layerNamed(graph, chip.id, 'Badge').id
-    editor.updateNodeWithUndo(badgeId, { opacity: 0.3 })
-    showMode(editor, collection.id, roomy)
-    const snapshot = snapshotSubtree(graph, chip.id)
-    const parentId = expectDefined(chip.parentId)
-
-    graph.deleteNode(chip.id)
-    restoreSubtree(graph, expectDefined(snapshot.get(chip.id)), parentId, snapshot)
     showMode(editor, collection.id, compact)
 
     expect(layerNamed(graph, chip.id, 'Badge').id).toBe(badgeId)

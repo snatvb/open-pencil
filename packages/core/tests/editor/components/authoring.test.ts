@@ -1,7 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
 import { createEditor } from '@open-pencil/core'
-import { instanceMainComponent } from '@open-pencil/scene-graph/instances'
 
 function setup() {
   const editor = createEditor()
@@ -162,15 +161,16 @@ describe('manual component property authoring', () => {
     const nested = defined(editor.graph.createInstance(icon.id, component.id))
     await Promise.resolve()
     const id = defined(editor.exposeComponentProperty(nested.id, 'INSTANCE_SWAP', 'Icon'))
+    const copy = () =>
+      editor.graph.getChildren(instance.id).find((node) => node.type === 'INSTANCE')
+    const original = copy()?.componentId
     editor.setInstanceComponentProperty(instance.id, id, otherIcon.id)
     expect(
       editor.graph.getChildren(instance.id).find((node) => node.type === 'INSTANCE')?.componentId
     ).toBe(otherIcon.id)
+    // Undo puts the copy back as the instance had it.
     editor.undo.undo()
-    const restored = defined(
-      editor.graph.getChildren(instance.id).find((node) => node.type === 'INSTANCE')
-    )
-    expect(instanceMainComponent(editor.graph, restored)?.id).toBe(icon.id)
+    expect(copy()?.componentId).toBe(original)
     const inherited = defined(
       editor.graph.getChildren(instance.id).find((node) => node.name === label.name)
     )

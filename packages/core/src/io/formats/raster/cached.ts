@@ -5,6 +5,7 @@ import type { SkiaRenderer } from '#core/canvas'
 import {
   cachedPage,
   drawCachedPageInWorldSpace,
+  readyPageTiles,
   someLevelHoldsPage,
   type ReadyPageTiles
 } from '#core/canvas/renderer/tiles/snapshot'
@@ -22,7 +23,7 @@ function finalTilesWithoutDotGrid(
   if (tilesCarryDotGrid) {
     return null
   }
-  return renderer.tiledScene.readyPageTiles(renderer, graph, pageId)
+  return readyPageTiles(renderer, graph, pageId)
 }
 
 export function renderCachedThumbnail(

@@ -8,9 +8,10 @@ import { fillGeometryMatchesRegions, hasRegionFills } from '@open-pencil/scene-g
 import { setPaintBlendMode } from '#core/canvas/blend/modes'
 import { hasImageAdjustments, makeAdjustedImageShader } from '#core/canvas/images/adjustments'
 import { withAdjustedImageForExport } from '#core/canvas/images/exporting'
-import { sampledOncePerOutputPixel } from '#core/canvas/images/output-grid'
+import { magnifiedImageShader } from '#core/canvas/images/magnified'
 import { previewEdge } from '#core/canvas/images/previews'
 import { imageSampling, makeImageShader } from '#core/canvas/images/sampling'
+import { applyMeshFill, drawnMeshOf } from '#core/canvas/mesh/fill'
 import { applyPatternFill } from '#core/canvas/patterns/fill'
 import { drawnColor } from '#core/canvas/renderer/colors'
 import type { SkiaRenderer } from '#core/canvas/renderer/skia'
@@ -285,28 +286,22 @@ function placedImageShader(
   const drawsOriginalPixels =
     !preview || (imgW >= preview.originalWidth && imgH >= preview.originalHeight)
   const sampling = imageSampling(r, node, graph, localMatrix, drawsOriginalPixels)
-  const image = makeImageShader(
-    r,
-    img,
-    fill.imageScaleMode ?? 'FILL',
-    localMatrix,
-    sampling !== 'smooth'
-  )
-  if (sampling !== 'nearest-at-output-pixel-centres') {
+  const image = makeImageShader(r, img, fill.imageScaleMode ?? 'FILL', localMatrix, sampling)
+  if (sampling !== 'magnified') {
     return image
   }
-  let gridded: Shader | null
+  let magnified: Shader | null
   try {
-    gridded = sampledOncePerOutputPixel(r, node, graph, image)
+    magnified = magnifiedImageShader(r, node, graph, localMatrix, image)
   } catch (error) {
     image.delete()
     throw error
   }
-  if (!gridded) {
+  if (!magnified) {
     return image
   }
   image.delete()
-  return gridded
+  return magnified
 }
 
 function setImageShader(
@@ -370,6 +365,24 @@ export function applyImageFill(
   node: SceneNode,
   graph: SceneGraph,
   paint: Paint = r.fillPaint,
+  stroke?: Stroke
+): boolean {
+  // A mesh gradient keeps its still frame as the paint's image for Figma; it is drawn from the
+  // mesh, at every size and zoom.
+  const mesh = drawnMeshOf(r, node, fill)
+  if (!mesh) return applyStoredImage(r, fill, node, graph, paint, stroke)
+  if (!applyMeshFill(r, mesh.mesh, node, graph, paint)) return false
+  markShaded(r, paint)
+  return true
+}
+
+/** Sets `paint`'s shader to the image `fill` stores, decoded or previewed. */
+function applyStoredImage(
+  r: SkiaRenderer,
+  fill: Fill,
+  node: SceneNode,
+  graph: SceneGraph,
+  paint: Paint,
   stroke?: Stroke
 ): boolean {
   const hash = drawnImageHash(fill)

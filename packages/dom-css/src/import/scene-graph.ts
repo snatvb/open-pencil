@@ -5,7 +5,7 @@ import { parseCSSAlignSelf, parseCSSNumber } from '@open-pencil/scene-graph/css'
 import { maxOf } from '@open-pencil/std/arrays'
 
 import type { DesignDocument, DesignElement, DesignNode, DesignStyleDeclaration } from '../types'
-import { COMPONENT_ATTRIBUTES, isMarked } from './attributes/component'
+import { COMPONENT_ATTRIBUTES, isMarked, isRekaPart } from './attributes/component'
 import {
   applyBorder,
   applyBoxSizing,
@@ -46,7 +46,7 @@ import { applyImageFill, backgroundImageFills, type BackgroundPicture } from './
 import { isSVGArtwork, maskSVG } from './pictures'
 import {
   applyCapturedLines,
-  capturedBox,
+  capturedLayerBox,
   capturedTextBox,
   ownTextBox,
   placeTopLevelLayers,
@@ -78,8 +78,8 @@ import {
   type CSSCharacterStyle
 } from './text'
 import { decoratedStyle } from './text/decoration'
-import { isTextLikeElement, textContent } from './text/elements'
-import { cssTransform, type CSSTransforms } from './transform'
+import { isTextLikeElement, textBoxStyle, textContent } from './text/elements'
+import { recordCSSTransform, type CSSTransforms } from './transform'
 import type { LayerSources } from './variables/bindings'
 
 export interface DesignDocumentToSceneGraphOptions {
@@ -158,6 +158,11 @@ function applyTextStyle(node: SceneNode, style: DesignStyleDeclaration): void {
   // Lays out as one line through its sizing; the line limit is for truncating it, as an
   // export writes it back as `nowrap`.
   if (pickStyle(style, 'white-space') === 'nowrap') node.maxLines = 1
+
+  // An element of text aligns across its flow as a box does; text that runs in a box has only
+  // the styles it inherits, which this is not.
+  const alignSelf = parseCSSAlignSelf(pickStyle(style, 'align-self')) ?? 'AUTO'
+  if (alignSelf !== 'AUTO') node.layoutAlignSelf = alignSelf
 }
 
 /**
@@ -191,6 +196,7 @@ function isPlainElement(element: DesignElement): boolean {
 }
 
 function isInlineElement(element: DesignElement): boolean {
+  if (isRekaPart(element)) return false
   const style = mergedStyle(element)
   return elementDisplay(element, style) === 'inline' && !hasBoxStyle(element, style)
 }
@@ -271,10 +277,38 @@ function recordElement(
   element: DesignElement,
   style: DesignStyleDeclaration
 ) {
-  record(graph, recorded, node, capturedBox(element))
+  const captured = capturedLayerBox(element, node.type === 'TEXT')
+  record(graph, recorded, node, captured)
   recorded.sources.set(node.id, element)
-  const transform = cssTransform(style)
-  if (transform) recorded.transforms.set(node.id, transform)
+  recordCSSTransform(recorded.transforms, node.id, style, captured)
+}
+
+/**
+ * The text layer an element is when it only styles its words, or null when it draws a box. A
+ * part of a control, such as a dialog's title, is a slot, which needs a box of its own.
+ */
+function textLayer(
+  graph: SceneGraph,
+  parentId: string,
+  element: DesignElement,
+  at: { style: DesignStyleDeclaration; display: string; parentFlow: ParentFlow; recorded: Recorded }
+): SceneNode | null {
+  const { style, display, parentFlow, recorded } = at
+  if (isRekaPart(element)) return null
+  if (
+    isTextLikeElement(element) &&
+    !hasBoxStyle(element, textBoxStyle(element, style), parentFlow) &&
+    element.children.every((child) => child.type === 'text')
+  ) {
+    const text = createTextNode(graph, parentId, textContent(element), style, display, parentFlow)
+    linkText(text, element)
+    recordElement(graph, recorded, text, element, style)
+    return text
+  }
+  if (hasBoxStyle(element, style, parentFlow) || !holdsRichText(element)) return null
+  const text = createRichTextNode(graph, parentId, element, style, display, parentFlow)
+  recordElement(graph, recorded, text, element, style)
+  return text
 }
 
 function createElementNode(
@@ -290,21 +324,8 @@ function createElementNode(
   if (display === 'none' || isTableColumn(display) || isUnseen(element)) return null
   if (isInlineSVG(element) || isSVGArtwork(element))
     return createSVGFrame(graph, parentId, element, parentFlow, recorded)
-  if (
-    isTextLikeElement(element) &&
-    !hasBoxStyle(element, style, parentFlow) &&
-    element.children.every((child) => child.type === 'text')
-  ) {
-    const text = createTextNode(graph, parentId, textContent(element), style, display, parentFlow)
-    linkText(text, element)
-    recordElement(graph, recorded, text, element, style)
-    return text
-  }
-  if (!hasBoxStyle(element, style, parentFlow) && holdsRichText(element)) {
-    const text = createRichTextNode(graph, parentId, element, style, display, parentFlow)
-    recordElement(graph, recorded, text, element, style)
-    return text
-  }
+  const text = textLayer(graph, parentId, element, { style, display, parentFlow, recorded })
+  if (text) return text
 
   const node = graph.createNode('FRAME', parentId, {
     name: element.attrs.id || element.attrs.class || element.tagName,

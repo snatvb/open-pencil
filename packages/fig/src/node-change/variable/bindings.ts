@@ -21,6 +21,7 @@ import { effectBindingScalesFromKiwi } from './effects'
 import {
   linearVariableExpression,
   multipliedVariableData,
+  staticVariableData,
   visitVariableReferences
 } from './expression'
 import { mergeVariableModeMaps } from './maps'
@@ -130,9 +131,37 @@ export function referencesVariable(dataType: string | undefined): boolean {
   return dataType === 'ALIAS' || dataType === 'EXPRESSION'
 }
 
+/** Stands for a consumption map a record leaves out, as a cache key. */
+const NO_MAP = {}
+
+function cacheKey(map: unknown): object {
+  return typeof map === 'object' && map !== null ? map : NO_MAP
+}
+
+/**
+ * Each pair of consumption maps' entries, by the maps: a layer's reader asks for the same record's
+ * entries several times, and maps are replaced, never edited in place.
+ */
+const consumptionEntries = new WeakMap<
+  object,
+  WeakMap<object, readonly VariableConsumptionEntry[]>
+>()
+
 export function variableConsumptionEntries(
   node: VariableConsumptionSource
-): VariableConsumptionEntry[] {
+): readonly VariableConsumptionEntry[] {
+  const variables = cacheKey(node.variableConsumptionMap)
+  const parameters = cacheKey(node.parameterConsumptionMap)
+  let byParameters = consumptionEntries.get(variables)
+  const known = byParameters?.get(parameters)
+  if (known) return known
+  const entries = readConsumptionEntries(node)
+  if (!byParameters) consumptionEntries.set(variables, (byParameters = new WeakMap()))
+  byParameters.set(parameters, entries)
+  return entries
+}
+
+function readConsumptionEntries(node: VariableConsumptionSource): VariableConsumptionEntry[] {
   const parameters = node.parameterConsumptionMap as
     | { entries?: VariableConsumptionEntry[] }
     | undefined
@@ -148,29 +177,59 @@ export function variableConsumptionEntries(
   return [...unkeyed, ...fields.values()]
 }
 
+/**
+ * `base`'s entries with `patch`'s laid over them, a field's later entry taking its earlier one's
+ * place; `undefined` when `patch` has none.
+ */
+function mergedVariableConsumptionEntries(
+  base: VariableConsumptionSource,
+  patch: VariableConsumptionSource
+): VariableConsumptionEntry[] | undefined {
+  const incoming = variableConsumptionEntries(patch)
+  if (incoming.length === 0) return undefined
+  const entries: VariableConsumptionEntry[] = []
+  const byField = new Map<string, number>()
+  for (const entry of [...variableConsumptionEntries(base), ...incoming]) {
+    const at = entry.variableField ? byField.get(entry.variableField) : undefined
+    if (at !== undefined) {
+      entries[at] = entry
+      continue
+    }
+    if (entry.variableField) byField.set(entry.variableField, entries.length)
+    entries.push(entry)
+  }
+  return entries
+}
+
+/** `base`'s consumption map with `patch`'s entries laid over it, each entry a copy. */
 export function mergeVariableConsumptionMaps(
   base: VariableConsumptionSource,
   patch: VariableConsumptionSource
 ): Record<string, unknown> {
-  const incoming = variableConsumptionEntries(patch)
-  if (incoming.length === 0) return {}
-  const entries: VariableConsumptionEntry[] = []
-  for (const entry of [...variableConsumptionEntries(base), ...incoming]) {
-    const index = entry.variableField
-      ? entries.findIndex((previous) => previous.variableField === entry.variableField)
-      : -1
-    if (index < 0) entries.push(cloneRecord(entry))
-    else entries[index] = cloneRecord(entry)
-  }
+  const entries = mergedVariableConsumptionEntries(base, patch)
   // VariableDataMap carries nothing but its entries, so the merged list is the whole map.
-  return { parameterConsumptionMap: { entries } }
+  return entries
+    ? { parameterConsumptionMap: { entries: entries.map((entry) => cloneRecord(entry)) } }
+    : {}
+}
+
+/**
+ * `mergeVariableConsumptionMaps` for a layer the reader builds, sharing the entries rather than
+ * copying them: the reader replaces entries and never changes one in place.
+ */
+export function shareVariableConsumptionMaps(
+  base: VariableConsumptionSource,
+  patch: VariableConsumptionSource
+): Record<string, unknown> {
+  const entries = mergedVariableConsumptionEntries(base, patch)
+  return entries ? { parameterConsumptionMap: { entries } } : {}
 }
 
 export function claimedVariableMaps(
   layer: VariableConsumptionSource,
   claim: VariableConsumptionSource
 ): Record<string, unknown> {
-  return { ...mergeVariableConsumptionMaps(layer, claim), ...mergeVariableModeMaps(layer, claim) }
+  return { ...shareVariableConsumptionMaps(layer, claim), ...mergeVariableModeMaps(layer, claim) }
 }
 
 const VARIABLE_TYPES = [
@@ -282,7 +341,9 @@ const TEXT_RUN_FIELD_TYPES: Readonly<Record<keyof typeof TEXT_RUN_BINDING_FIELDS
   paragraphIndent: 'FLOAT'
 }
 
-function isTextRunBindingField(field: string): field is keyof typeof TEXT_RUN_BINDING_FIELDS {
+export function isTextRunBindingField(
+  field: string
+): field is keyof typeof TEXT_RUN_BINDING_FIELDS {
   return Object.hasOwn(TEXT_RUN_BINDING_FIELDS, field)
 }
 
@@ -454,8 +515,9 @@ export function resolveVariableConsumptionEntry(
     ? VARIABLE_BINDING_FIELDS_INVERSE[entry.variableField]
     : undefined
   if (!field) return undefined
-  const expression = linearVariableExpression(entry.variableData)
-  if (entry.variableData?.value?.expressionValue && !expression?.reference)
+  const data = staticVariableData(entry.variableData)
+  const expression = linearVariableExpression(data)
+  if (data?.value?.expressionValue && !expression?.reference)
     throw new Error('Variable expression must contain one alias')
   const guid = expression?.reference?.guid
   return guid

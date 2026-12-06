@@ -3,6 +3,7 @@ import type { SceneGraph } from '@open-pencil/scene-graph'
 
 import { type RenderChunkIndex, RenderChunkPictureCache } from '#core/canvas/renderer/chunks'
 import { rendererNow } from '#core/canvas/renderer/clock'
+import { navigating } from '#core/canvas/renderer/navigation'
 import type { SkiaRenderer } from '#core/canvas/renderer/skia'
 
 import {
@@ -15,7 +16,7 @@ import {
 import { TilePageContent } from './content'
 import { TileCostModel } from './cost'
 import { exactTileLevel, type TileKey, tileLevel, type TileWorldBounds } from './geometry'
-import { type TilePlan, planTiles, type TilePlanOptions } from './planner'
+import { type TilePlan, planTiles, type TilePlanOptions, standInLookup } from './planner'
 import { drawPresentation, resolveVisible, type VisiblePresentation } from './presentation'
 import {
   childTileKeys,
@@ -24,8 +25,7 @@ import {
   estimateTileCost,
   recordTilePictures,
   renderTile,
-  tileJobResult,
-  type TileRecordingProgress
+  tileJobResult
 } from './render'
 import {
   emptyTileSchedulerMetrics,
@@ -33,7 +33,6 @@ import {
   type TileJob,
   type TileSchedulerMetrics
 } from './scheduler'
-import { awaitsRedraw, type ReadyPageTiles } from './snapshot'
 import {
   addBackgroundStages,
   dropBackgroundStages,
@@ -116,6 +115,11 @@ export class TiledSceneController {
    */
   private committedLevel: number | null = null
   /**
+   * The level a pan showed, until it commits: its tiles present as they land, since a pan keeps
+   * revealing tiles never rendered. Any other level, a zoom's included, still arrives whole.
+   */
+  private panLevel: number | null = null
+  /**
    * Set when a frame of background work evicted a tile its own plan needs: the cache cannot hold
    * the plan, so the stages stop rather than render each other out until the view changes.
    */
@@ -127,7 +131,6 @@ export class TiledSceneController {
   /** The tile bytes of the last frame's viewport, which a change of memory resizes the cache to. */
   private viewportBytes = 0
   private readonly pictureCache = new RenderChunkPictureCache()
-  private readonly recordingProgress: TileRecordingProgress = new WeakMap()
   private readonly tileCache = new TileImageCache()
   private readonly surfacePool = new TileSurfacePool()
   private readonly scheduler: TileScheduler
@@ -207,7 +210,7 @@ export class TiledSceneController {
     navigationGeneration: number
   ): TiledSceneFrameResult {
     this.navigationGeneration = navigationGeneration
-    this.navigationActive = this.isNavigationActive(renderer)
+    this.navigationActive = navigating(renderer.navigationPhase)
     const { r, g, b, a } = renderer.pageColor
     const pageColor = `${r},${g},${b},${a}`
     if (renderer.pageDotGrid !== this.dotGrid || pageColor !== this.pageColor) {
@@ -283,7 +286,8 @@ export class TiledSceneController {
       },
       true
     ).visible
-    const presentation = this.presentLevel(visible, renderer.pageId, level, index.bounds())
+    const panning = renderer.navigationPhase === 'pan'
+    const presentation = this.presentLevel(visible, renderer.pageId, level, index.bounds(), panning)
     canvas.save()
     // Snapped to device pixels, an exact tile lands texel on pixel and copies rather than samples.
     canvas.translate(
@@ -337,26 +341,28 @@ export class TiledSceneController {
    * A level arrives whole: until every visible tile exists, those that do stay hidden behind
    * the nearest level, which the zoom just rendered, or behind the page colour when a page is
    * first shown, and the level is committed once they all exist, after which tiles present as
-   * they land.
+   * they land. A pan presents them as they land from the start.
    */
   private presentLevel(
     visible: TilePlan['visible'],
     pageId: string,
     level: number,
-    content: TileWorldBounds | null
+    content: TileWorldBounds | null,
+    panning: boolean
   ): VisiblePresentation {
+    // Recorded here, after the frame's resets, so the first frame of a pan already counts.
+    if (panning) this.panLevel = level
     if (this.committedLevel !== level && visible.every(({ tile }) => tile !== null)) {
       this.committedLevel = level
     }
-    const presented =
-      this.committedLevel === level ? visible : visible.map(({ key }) => ({ key, tile: null }))
+    if (this.committedLevel === level && !this.navigationActive) this.panLevel = null
+    const whole = this.committedLevel === level || this.panLevel === level
+    const presented = whole ? visible : visible.map(({ key }) => ({ key, tile: null }))
     return resolveVisible(this.tileCache, presented, pageId, level, content)
   }
 
-  readyPageTiles(renderer: SkiaRenderer, graph: SceneGraph, pageId: string): ReadyPageTiles | null {
-    const index = this.content.indexFor(pageId)
-    const ready = index && renderer.pageId === pageId && !this.hasPendingWork()
-    return ready && !awaitsRedraw(renderer, graph) ? { index, cache: this.tileCache, pageId } : null
+  settledPageTiles(pageId: string): readonly [RenderChunkIndex | null, TileImageCache] {
+    return [this.hasPendingWork() ? null : this.content.indexFor(pageId), this.tileCache]
   }
 
   invalidate(): void {
@@ -365,6 +371,7 @@ export class TiledSceneController {
     this.lastCoveredGeneration = ''
     this.lastLevel = null
     this.committedLevel = null
+    this.panLevel = null
     this.backgroundWaiting = false
     this.costs.clear()
     this.pictureCache.clear()
@@ -384,15 +391,6 @@ export class TiledSceneController {
     this.navigationGeneration = -1
     this.navigationActive = false
     this.surfacePool.clear()
-  }
-
-  private isNavigationActive(renderer: SkiaRenderer): boolean {
-    return (
-      renderer.navigationPhase === 'pan' ||
-      renderer.navigationPhase === 'zoom' ||
-      renderer.navigationPhase === 'momentum' ||
-      renderer.navigationPhase === 'settling'
-    )
   }
 
   private prepareGeneration(
@@ -465,7 +463,8 @@ export class TiledSceneController {
           key,
           this.navigationActive
         ),
-      globalFallbackAvailable: true
+      globalFallbackAvailable: !this.navigationActive,
+      visibleFallback: standInLookup(this.tileCache, pageId, level, index.bounds())
     }
     // Background stages wait for idle, a moving frame having only its budget to give, and for
     // the content to have been still a while, so an edit in progress rebuilds the visible tiles
@@ -534,7 +533,6 @@ export class TiledSceneController {
       graph,
       index,
       this.pictureCache,
-      this.recordingProgress,
       job.key,
       { now: this.now, remainingMs },
       (chunk) => {

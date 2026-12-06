@@ -35,6 +35,22 @@ export function showsBoundVariant(
   )
 }
 
+export function followSourceVariant(
+  graph: SceneGraph,
+  compChild: SceneNode,
+  instChild: SceneNode,
+  swapped: boolean
+): void {
+  if (instChild.type !== 'INSTANCE' || swapped || showsBoundVariant(graph, compChild, instChild)) {
+    return
+  }
+  const shown = instanceMainComponent(graph, instChild)
+  const source = instanceMainComponent(graph, compChild)
+  if (shown && source && shown.id !== source.id) {
+    graph.updateNode(instChild.id, { componentId: source.id })
+  }
+}
+
 /** Root paint claims also protect a nested copy when its enclosing component syncs it. */
 export function ownsSelfFillField(target: SceneNode, field: string): boolean {
   const own = target.instanceOverrides.self
@@ -91,17 +107,4 @@ export function findInstanceAncestor(
     current = current.parentId ? lookup(current.parentId) : undefined
   }
   return undefined
-}
-
-export function enclosingInstances(graph: SceneGraph, node: SceneNode): SceneNode[] {
-  const instances: SceneNode[] = []
-  if (node.parentId) {
-    graph.closest(node.parentId, (ancestor) => {
-      if (ancestor.type === 'INSTANCE') {
-        instances.push(ancestor)
-      }
-      return false
-    })
-  }
-  return instances
 }

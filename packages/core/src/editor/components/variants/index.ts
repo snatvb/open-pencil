@@ -1,20 +1,12 @@
 import { uniq } from 'es-toolkit/array'
 
 import type { ComponentPropertyDefinition, ComponentPropertyType } from '@open-pencil/scene-graph'
-import { findInstanceAncestor } from '@open-pencil/scene-graph/instances'
-import { cloneInstanceOverrideState } from '@open-pencil/scene-graph/instances/overrides'
 import { unbindVariantProperty } from '@open-pencil/scene-graph/variables'
 import { buildVariantName, parseVariantName } from '@open-pencil/scene-graph/variant-name'
 
 import { assertNodeEditable } from '#core/editor/capabilities'
 import { reapplyInstanceComponentProperties } from '#core/editor/components/properties'
-import {
-  applyDocumentChange,
-  isEmptyDocumentChange,
-  type DocumentChange
-} from '#core/editor/history/document-change'
 import { recordEdit } from '#core/editor/history/edit'
-import { restoreSubtree, snapshotSubtree } from '#core/editor/history/subtree'
 import type { EditorContext } from '#core/editor/types'
 
 import { addVariant, appendVariant } from './add'
@@ -97,23 +89,6 @@ export function createVariantActions(ctx: EditorContext) {
     })
   }
 
-  function pushSwitchStep(change: DocumentChange) {
-    if (isEmptyDocumentChange(change)) {
-      return
-    }
-    const show = (side: 'before' | 'after') => {
-      applyDocumentChange(ctx.graph, change, side)
-      ctx.setSelectedIds(new Set())
-      ctx.state.hoveredNodeId = null
-      ctx.requestRender()
-    }
-    ctx.undo.push({
-      label: 'Switch variant',
-      forward: () => show('after'),
-      inverse: () => show('before')
-    })
-  }
-
   function switchInstanceVariant(
     instanceId: string,
     propertyName: string,
@@ -139,35 +114,14 @@ export function createVariantActions(ctx: EditorContext) {
     const target = findOrBuildVariant(ctx.graph, componentSetId, requested)
     if (!target) return { kind: 'unavailable', requested }
 
-    const previousBindings = { ...instance.variantBindings }
-    const previousSource = instance.source
-    const owner = instance.parentId ? findInstanceAncestor(ctx.graph, instance.parentId) : undefined
-    const previousOwnerOverrides = owner && cloneInstanceOverrideState(owner.instanceOverrides)
     const unbind = () => unbindVariantProperty(ctx.graph, instanceId, propertyName)
-    const restoreBindings = () => {
-      ctx.graph.updateNode(instanceId, {
-        variantBindings: { ...previousBindings },
-        source: previousSource
-      })
-      if (owner && previousOwnerOverrides) {
-        ctx.graph.updateNode(owner.id, {
-          instanceOverrides: cloneInstanceOverrideState(previousOwnerOverrides)
-        })
-      }
-    }
     if (target.id === instance.componentId) {
-      if (unbind()) {
-        ctx.undo.push({ label: 'Switch variant', forward: unbind, inverse: restoreBindings })
-      }
+      recordEdit(ctx, { label: 'Switch variant', selection: 'keep' }, unbind)
       return { kind: 'unchanged', componentId: target.id }
     }
 
-    const options = {
-      label: 'Switch variant',
-      push: false,
-      onRecorded: pushSwitchStep
-    }
-    recordEdit(ctx, options, () => {
+    // Undo and redo leave nothing selected, as the switch may replace the selected layers.
+    recordEdit(ctx, { label: 'Switch variant', selection: 'clear' }, () => {
       unbind()
       ctx.graph.swapInstanceComponent(instanceId, target.id)
       reapplyInstanceComponentProperties(ctx, instanceId)
@@ -216,22 +170,10 @@ export function createVariantActions(ctx: EditorContext) {
     const componentSetId = variant?.parentId
     if (variant?.type !== 'COMPONENT' || !componentSetId) return false
     if (getComponentSetVariants(ctx.graph, componentSetId).length <= 1) return false
-    const snapshots = snapshotSubtree(ctx.graph, variantId)
-    ctx.graph.deleteNode(variantId)
-    ctx.setSelectedIds(new Set([componentSetId]))
-    ctx.undo.push({
-      label: 'Remove variant',
-      forward: () => {
-        ctx.graph.deleteNode(variantId)
-        ctx.setSelectedIds(new Set([componentSetId]))
-        ctx.requestRender()
-      },
-      inverse: () => {
-        const root = snapshots.get(variantId)
-        if (root) restoreSubtree(ctx.graph, root, componentSetId, snapshots)
-        ctx.setSelectedIds(new Set([variantId]))
-        ctx.requestRender()
-      }
+    // Undo brings the variant back selected, ready to edit; redo selects the set.
+    recordEdit(ctx, { label: 'Remove variant', selection: { before: [variantId] } }, () => {
+      ctx.graph.deleteNode(variantId)
+      ctx.setSelectedIds(new Set([componentSetId]))
     })
     ctx.requestRender()
     return true

@@ -29,6 +29,9 @@ export const PAGE_PREFIX = 'page:'
 /** The id that marks an element as shown in another mode of the kit's variables, likewise. */
 export const MODE_PREFIX = 'mode:'
 
+/** What a layer the page marks as the document's thumbnail is named, before the page it goes on. */
+export const THUMBNAIL_PREFIX = 'thumbnail:'
+
 /**
  * A variant property's value for a use of a kit component: the value, or the value an attribute
  * of what the use renders maps to once it has mounted, as a radio's `data-state` says whether
@@ -89,10 +92,20 @@ export interface KitMarks {
   /** Props for an element whose layer shows the mode `name` of the kit's variables. */
   mode: (name: string) => { id: string }
   /**
+   * Props for an element that becomes the document's thumbnail, the picture the gallery and link
+   * previews show, placed beside what the page `page` holds.
+   */
+  thumbnail: (page: string) => { id: string }
+  /**
    * Props for the element that holds a component set's variants, named `name`: in rows of
    * `columns` cells of one `cell` size when given, so labels beside them line up, else wrapping.
+   * A variant sits in the middle of its cell, or at its top with `align: 'start'`, as an overlay
+   * does so the content it opens hangs below it in the cell.
    */
-  set: (name: string, options?: { columns?: number; cell?: KitCell }) => SetProps
+  set: (
+    name: string,
+    options?: { columns?: number; cell?: KitCell; align?: 'start' | 'center' }
+  ) => SetProps
   /**
    * Props that make a component a variant with these properties, in `state` when it is one of
    * them, behaving as the control its Radix root is when `behaviour` binds it. `element` names
@@ -103,6 +116,14 @@ export interface KitMarks {
     properties: Readonly<Record<string, string>>,
     options?: { state?: KitState; behaviour?: KitBehaviour; element?: string }
   ) => VariantProps
+  /** Props for an element whose text is the component's text property `name`. */
+  text: (name: string) => Record<string, string>
+  /**
+   * Props for a Radix root that renders no element of its own, such as a popover's: its parts
+   * mark themselves, while the element around them, which `variant` marks with the behaviour
+   * and the root's Reka element, is the control.
+   */
+  marksParts: () => Record<string, string>
 }
 
 /** Where a kit's sources are once installed, as its own CLI or package manager lays them out. */
@@ -134,10 +155,23 @@ export interface KitDoc {
 }
 
 /**
- * What the page is told about the kit beside its modules: what installed it, its docs, and the
- * custom properties its theme declares on the root, with the colors among them.
+ * A work a kit is made from, which its document credits wherever it is shown: what it is, who
+ * made it, where it lives, and the license it is used under as an SPDX identifier.
  */
-export type KitAbout = Pick<KitSources, 'installer' | 'docs'> & { theme: KitTheme }
+export interface KitCredit {
+  name: string
+  author: string
+  url: string
+  license: string
+}
+
+/**
+ * What the page is told about the kit beside its modules: what installed it, its docs, the license
+ * the document is shared under and the works it credits, and the custom properties its theme
+ * declares on the root, with the colors among them.
+ */
+export type KitAbout = Pick<KitSources, 'installer' | 'docs'> &
+  Pick<KitDefinition, 'license' | 'credits'> & { theme: KitTheme }
 
 /** The custom properties a kit's theme declares on its root, by what they hold. */
 export interface KitTheme {
@@ -152,6 +186,10 @@ export type KitModules = Readonly<Record<string, Readonly<Record<string, unknown
 export interface KitDefinition {
   /** The document's name. */
   name: string
+  /** The license the document is shared under, as an SPDX identifier. */
+  license: string
+  /** The works the kit is made from, which the document credits, in the order it lists them. */
+  credits: readonly KitCredit[]
   /** The module whose default export draws the page: `(marks, modules, about) => element`. */
   page: string
   /** The ways the page is styled, each a mode of the kit's variables, as its themes switch. */
@@ -174,15 +212,19 @@ export function createKitMarks(attributes: {
   behaviour: string
   instance: string
   variant: string
+  text: string
 }): KitMarks {
   return {
+    text: (name) => ({ [attributes.text]: name }),
+    marksParts: () => ({ [attributes.behaviour]: '{}' }),
     instance: (of, variant) => ({
       [attributes.instance]: of,
       ...(variant ? { [attributes.variant]: variantName(variant) } : {})
     }),
     page: (name) => ({ id: `${PAGE_PREFIX}${name}` }),
     mode: (name) => ({ id: `${MODE_PREFIX}${name}` }),
-    set: (name, { columns, cell } = {}): SetProps => ({
+    thumbnail: (page) => ({ id: `${THUMBNAIL_PREFIX}${page}` }),
+    set: (name, { columns, cell, align = 'center' } = {}): SetProps => ({
       [attributes.set]: name,
       style:
         columns && cell
@@ -190,7 +232,7 @@ export function createKitMarks(attributes: {
               display: 'grid',
               gridTemplateColumns: `repeat(${columns}, ${cell.width}px)`,
               gridAutoRows: `${cell.height}px`,
-              alignItems: 'center',
+              alignItems: align,
               // Each variant keeps its own size in its cell, as an app draws it.
               justifyItems: 'start'
             }

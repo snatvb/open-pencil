@@ -20,6 +20,7 @@ import type {
 import { UNSET_GLASS, UNSET_NOISE, UNSET_TEXTURE } from '@open-pencil/scene-graph/constants'
 import { findInstanceAncestor } from '@open-pencil/scene-graph/instances'
 import type { Color, GUID, Matrix } from '@open-pencil/scene-graph/primitives'
+import { isFigmaShaderEffect } from '@open-pencil/scene-graph/shaders'
 import { sharedStyleLayers } from '@open-pencil/scene-graph/shared-styles'
 import {
   EFFECT_BINDING_PROPERTIES,
@@ -27,7 +28,8 @@ import {
   type TextStyleLookup
 } from '@open-pencil/scene-graph/variables'
 
-import { modeledEffectIndexes } from '../paint'
+import type { FigBlobTable } from '../blobs'
+import { kiwiFigmaShaderFields, modeledEffectIndexes } from '../paint'
 import { variableAlias } from '../variable/bindings'
 import {
   EFFECT_VARIABLE_FIELDS,
@@ -100,14 +102,12 @@ export interface SceneNodeToKiwiContext {
   /** Local styles' node IDs by the style IDs layers name them with, built on first use. */
   styleNodeIds?: ReadonlyMap<string, string>
   graph: SceneGraph
-  blobs: Uint8Array[]
-  blobIndexByHex?: Map<string, number>
+  blobs: FigBlobTable
   nodeIdToGuid?: Map<string, GUID>
   /** Reverse index of assigned GUID values ("sessionID:localID") for O(1)
    *  collision detection. Populated alongside every nodeIdToGuid.set() call. */
   assignedGuidValues?: Set<string>
   fontDigestMap?: Map<string, Uint8Array>
-  glyphBlobMap?: Map<string, number>
   varIdToGuid?: Map<string, GUID>
   modeIdToGuid?: Map<string, GUID>
   /** GUIDs minted for component property IDs (e.g. "prop:abc123") that aren't
@@ -134,6 +134,11 @@ export interface SceneNodeToKiwiContext {
    * so the caller re-parents the `isSlotContent` roots there after serializing its nodes.
    */
   slotContentRecords?: KiwiNodeChange[]
+  /**
+   * Receives layers' keyframe tracks and their keyframes. Figma stores them on the internal
+   * canvas, so the caller places the `KEYFRAME_TRACK` records there (`placeKeyframeTracks`).
+   */
+  keyframeRecords?: KiwiNodeChange[]
   /** Plugin data a node is written with instead of its own, by node ID. */
   pluginDataOverrides?: ReadonlyMap<string, PluginDataEntry[]>
   /** Nodes with their bindings resolved, kept for the length of one export. */
@@ -150,14 +155,13 @@ export interface SceneNodeToKiwiContext {
     nc: KiwiNodeChange,
     graph: SceneGraph,
     fontDigestMap: Map<string, Uint8Array> | undefined,
-    blobs: Uint8Array[],
-    glyphBlobMap: Map<string, number> | undefined
+    blobs: FigBlobTable
   ) => void
   serializeLayoutProps: (node: SceneNode, nc: KiwiNodeChange) => void
   serializeGeometry: (
     node: SceneNode,
     nc: KiwiNodeChange,
-    blobs: Uint8Array[],
+    blobs: FigBlobTable,
     styleReference: (id: string) => StyleReference
   ) => void
   serializeVariableBindings: (
@@ -377,7 +381,10 @@ export function bindKiwiEffects(
  * texture a grain.
  */
 export function createEffects(context: SceneNodeToKiwiContext, node: SceneNode): KiwiEffect[] {
-  return bindKiwiEffects(
+  // OpenPencil's Shader effect has no Figma form; its frame stands in for the layer instead
+  // (`shaderEffectFrameRecord`). Effects bind by their place in the layer's own list, so they
+  // are bound before it is left out. Figma's own shader effects are written back as they came.
+  const bound = bindKiwiEffects(
     context,
     node,
     node.effects.map((effect) => ({
@@ -392,10 +399,14 @@ export function createEffects(context: SceneNodeToKiwiContext, node: SceneNode):
       ...kiwiEffectKindFields(effect)
     }))
   )
+  return bound.filter((_, index) => {
+    const effect = node.effects[index]
+    return effect.type !== 'SHADER' || isFigmaShaderEffect(effect)
+  })
 }
 
 /** The `.fig` name of each effect type. */
-const KIWI_EFFECT_TYPE: Record<Effect['type'], KiwiEffect['type']> = {
+export const KIWI_EFFECT_TYPE: Record<Effect['type'], KiwiEffect['type']> = {
   DROP_SHADOW: 'DROP_SHADOW',
   INNER_SHADOW: 'INNER_SHADOW',
   LAYER_BLUR: 'FOREGROUND_BLUR',
@@ -403,7 +414,9 @@ const KIWI_EFFECT_TYPE: Record<Effect['type'], KiwiEffect['type']> = {
   FOREGROUND_BLUR: 'FOREGROUND_BLUR',
   GLASS: 'GLASS',
   NOISE: 'NOISE',
-  TEXTURE: 'GRAIN'
+  TEXTURE: 'GRAIN',
+  // Written for Figma's shader effects only: `createEffects` leaves OpenPencil's out.
+  SHADER: 'CUSTOM'
 }
 
 /**
@@ -414,6 +427,7 @@ function kiwiEffectKindFields(effect: Effect): Partial<KiwiEffect> {
   if (effect.type === 'GLASS') return kiwiGlassFields(effect.glass ?? UNSET_GLASS)
   if (effect.type === 'NOISE') return kiwiNoiseFields(effect.noise ?? UNSET_NOISE, effect.color)
   if (effect.type === 'TEXTURE') return kiwiTextureFields(effect.texture ?? UNSET_TEXTURE)
+  if (effect.type === 'SHADER') return kiwiFigmaShaderFields(effect)
   if (!effect.progressive) return {}
   return {
     blurOpType: 'PROGRESSIVE',

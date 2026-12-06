@@ -89,8 +89,8 @@ function drawPage(
   if (!canvas) throw new Error('The PDF document was closed before its pages were drawn')
   canvas.translate(-bounds.minX, -bounds.minY)
   const target = { canvas, rasterPixelsPerDeviceUnit: PDF_RASTER_PIXELS_PER_POINT }
-  drawingExport(renderer.images, target, () =>
-    withExportPatternTiles(renderer, exportGraph, () =>
+  withExportPatternTiles(renderer, exportGraph, () =>
+    drawingExport(renderer.images, target, () =>
       renderer.renderSceneToCanvas(canvas, exportGraph, pageId)
     )
   )

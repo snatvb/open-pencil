@@ -1,4 +1,4 @@
-import { mergeVariableConsumptionMaps } from '#fig/node-change/variable/bindings'
+import { shareVariableConsumptionMaps } from '#fig/node-change/variable/bindings'
 import { omit } from 'es-toolkit/object'
 
 import type { NodeChange } from '@open-pencil/kiwi/fig/codec'
@@ -7,7 +7,7 @@ import { guidToString } from '@open-pencil/kiwi/fig/guid'
 import type { BoundPropertyClaim } from '../bindings/properties'
 import { UNINHERITED_COMPONENT_FIELDS } from '../fields'
 import { ownerAssignedProperties } from '../layers'
-import { readOverrideKey, type InterpreterIndex } from '../source-index'
+import { readOverrideKey, sameGuid, type InterpreterIndex } from '../source-index'
 import { assignedSlotContent, symbolDataOf, type ComponentPropAssignment } from '../types'
 import { componentKeys, type RootResolution } from './root'
 import type { InstanceOccurrence } from './types'
@@ -60,7 +60,7 @@ function inheritedFromBase(
   return {
     mainComponentId: base.mainComponentId ?? base.sourceId,
     mainComponentOverrideKey: base.mainComponentOverrideKey ?? base.overrideKey,
-    propertyClaims: structuredClone(base.propertyClaims),
+    propertyClaims: [...base.propertyClaims],
     variableBindingScales: { ...base.variableBindingScales },
     hasOwnName: sources.get(base.sourceId)?.type === 'INSTANCE' && base.hasOwnName
   }
@@ -82,6 +82,11 @@ export function createOccurrence(
 ): InstanceOccurrence {
   const original = raw.symbolData?.symbolID
   const [, sourceComponentOverrideKey] = componentKeys(sources, original)
+  // A swapped root draws the replacement's paint, so the old paint's style link goes with it.
+  const placed =
+    base && effective && !sameGuid(original, effective) && source.type === 'INSTANCE'
+      ? omit(source, ['fillPaints', 'styleIdForFill'])
+      : source
   const occurrence: InstanceOccurrence = {
     sourceId: id,
     sourceComponentId: original,
@@ -93,11 +98,11 @@ export function createOccurrence(
     properties: {
       // The component's look carries over; its identity and its place in its own parent do not.
       ...(base && omit(base.properties, UNINHERITED_COMPONENT_FIELDS)),
-      ...source,
+      ...placed,
       ...(effective && source.symbolData
         ? { symbolData: { ...source.symbolData, symbolID: effective } }
         : {}),
-      ...mergeVariableConsumptionMaps(base?.properties ?? {}, source)
+      ...shareVariableConsumptionMaps(base?.properties ?? {}, source)
     },
     children: expanded
   }

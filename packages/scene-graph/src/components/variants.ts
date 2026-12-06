@@ -1,12 +1,14 @@
 import { compact, uniq } from 'es-toolkit/array'
 
+import { compareCodeUnits } from '@open-pencil/std/strings'
+
 import type { SceneGraph } from '../graph'
 import { instanceMainComponent } from '../instances/main-component'
 import type { ComponentPropertyDefinition, SceneNode } from '../types'
 
 /** Variants in reading order on the canvas: top to bottom, then left to right, then by name. */
 export function compareCanvasPosition(a: SceneNode, b: SceneNode): number {
-  return a.y - b.y || a.x - b.x || a.name.localeCompare(b.name)
+  return a.y - b.y || a.x - b.x || compareCodeUnits(a.name, b.name)
 }
 
 /**

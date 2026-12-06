@@ -118,6 +118,8 @@ export interface Effect {
   seed?: number
   /** A shader effect's definition, as a shader paint names its own. */
   customEffectId?: CodeComponentId
+  /** The values a shader effect sets on its definition's properties, as a shader paint's. */
+  componentPropAssignments?: unknown[]
   colorVar?: VariableDataEntry
   radiusVar?: VariableDataEntry
   spreadVar?: VariableDataEntry
@@ -193,14 +195,16 @@ export type StyleReference = { guid: GUID; assetRef?: never } | { guid?: never; 
 
 export type CodeComponentId = StyleReference
 
-/** One paragraph of a text: whether it is a list item, and how deeply it nests. */
+/** One paragraph of a text: whether it is a list item, how deeply it nests, and its tick. */
 export interface TextLineData {
-  lineType?: 'PLAIN' | 'ORDERED_LIST' | 'UNORDERED_LIST' | 'BLOCKQUOTE' | 'HEADER'
+  lineType?: 'PLAIN' | 'ORDERED_LIST' | 'UNORDERED_LIST' | 'BLOCKQUOTE' | 'HEADER' | 'CHECKLIST'
   styleId?: number
   indentationLevel?: number
   sourceDirectionality?: string
   listStartOffset?: number
   isFirstLineOfList?: boolean
+  /** Whether a `CHECKLIST` line's box is ticked. */
+  isLineChecked?: boolean
 }
 
 export interface NodeChange {
@@ -361,6 +365,8 @@ export interface NodeChange {
   stateGroupPropertyValueOrders?: Array<{ property: string; values: string[] }>
   // Internal
   internalOnly?: boolean
+  /** Where a main component sat before it was deleted while instances still used it. */
+  ancestorPathBeforeDeletion?: GUID[]
   // Corners
   rectangleTopLeftCornerRadius?: number
   rectangleTopRightCornerRadius?: number

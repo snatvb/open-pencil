@@ -14,6 +14,7 @@ import { LabelCache } from '#core/canvas/labels/cache'
 import * as LabelHitTest from '#core/canvas/labels/hit-test'
 import { LabelParagraphCache } from '#core/canvas/labels/paragraphs'
 import { labelHitOptions } from '#core/canvas/labels/style'
+import { createMeshCache } from '#core/canvas/mesh/fill'
 import { createDashEffectCache } from '#core/canvas/overlays/outline'
 import { NodePathCaches } from '#core/canvas/paths/cache'
 import { forgetPatternTarget, invalidatePatternTargets } from '#core/canvas/patterns/tiles'
@@ -68,6 +69,7 @@ import type {
   TextureSource,
   TypefaceFontProvider
 } from '@open-pencil/canvaskit'
+import type { PathTrim } from '@open-pencil/scene-graph/motion'
 
 import * as Effects from '#core/canvas/effects'
 import * as Fills from '#core/canvas/fills/paint'
@@ -81,7 +83,12 @@ import { type EffectPass, renderEffects as renderShadowEffects } from '#core/can
 import * as Shapes from '#core/canvas/shapes'
 import * as Strokes from '#core/canvas/strokes/draw'
 import * as TextRender from '#core/canvas/text/draw/text'
-import { createSceneGeometry, type RotationPreview, type SceneGeometry } from '#core/geometry'
+import {
+  createSceneGeometry,
+  type MotionView,
+  type RotationPreview,
+  type SceneGeometry
+} from '#core/geometry'
 
 import { TiledSceneController } from './tiles'
 import type { TransientCanvasPreview } from './transient-previews'
@@ -134,6 +141,8 @@ export class SkiaRenderer {
   imageFilterCache = createImageFilterCache()
   maskFilterCache = createMaskFilterCache()
   glassMaps = createGlassMapCache()
+  /** Mesh gradients drawn and read, kept between frames. */
+  readonly meshes = createMeshCache()
   /** Dashes the overlay pass draws with, kept between frames. */
   readonly dashEffects = createDashEffectCache()
   private readonly colors = new Map<string, Float32Array>()
@@ -177,6 +186,11 @@ export class SkiaRenderer {
   navigationPhase: EditorState['navigation']['phase'] = 'idle'
   navigationGeneration = 0
   tracksSceneSettlement = true
+  /**
+   * Where an open Motion timeline draws its layers this frame, which edit chrome follows so a
+   * selection box sits on the layer as drawn; unset outside Motion.
+   */
+  chromeMotion: MotionView | undefined = undefined
   /** Scene geometry shared by everything drawn in one frame; `pipeline` starts each frame afresh. */
   frameGeometry: {
     graph: SceneGraph
@@ -246,6 +260,8 @@ export class SkiaRenderer {
    * null for a canvas that draws only the document, such as an export.
    */
   stickyPlaceholder: string | null = null
+  /** How much of its path the layer being drawn strokes, while a timeline trims it. */
+  strokeTrim: PathTrim | null = null
   /**
    * The text being edited on this canvas, drawn from the live layout its caret and selection
    * come from rather than from its saved glyphs, which another font build may have shaped.
@@ -324,7 +340,7 @@ export class SkiaRenderer {
     if (current?.graph === graph && (preview === undefined || current.preview === preview)) {
       return current.geometry
     }
-    const geometry = createSceneGeometry(graph, preview)
+    const geometry = createSceneGeometry(graph, preview, this.chromeMotion)
     this.frameGeometry = { graph, preview: preview ?? null, geometry }
     return geometry
   }
@@ -674,8 +690,13 @@ export class SkiaRenderer {
     )
   }
 
-  renderSceneToCanvas(canvas: Canvas, graph: SceneGraph, pageId: string): void {
-    RenderPipeline.renderSceneToCanvas(this, canvas, graph, pageId)
+  renderSceneToCanvas(
+    canvas: Canvas,
+    graph: SceneGraph,
+    pageId: string,
+    overlays: RenderOverlays = {}
+  ): void {
+    RenderPipeline.renderSceneToCanvas(this, canvas, graph, pageId, overlays)
   }
 
   /** Runs `fn`, an export's bounds and drawing, with the text being edited taken as it is saved. */

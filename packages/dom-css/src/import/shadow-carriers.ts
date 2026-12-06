@@ -1,6 +1,6 @@
 import type { Effect } from '@open-pencil/scene-graph'
+import { blurRadiusForSigma } from '@open-pencil/scene-graph/blur'
 import { blendModeFromCSS, parseCSSShadows } from '@open-pencil/scene-graph/css'
-import { blurRadiusForSigma } from '@open-pencil/scene-graph/geometry'
 
 import { isShadowCarrier } from '../export/shadows'
 import type { DesignDocument, DesignElement, DesignNode } from '../types'

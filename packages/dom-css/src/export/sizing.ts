@@ -2,9 +2,10 @@ import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { heldHugAxes, layoutSizingInParent } from '@open-pencil/scene-graph/layout'
 
 import type { DesignStyleDeclaration } from '../types'
+import { alignToCSS } from './flex'
 import { addGridPlacement } from './grid'
 import type { FieldCSS } from './paint-style'
-import { addPositioning, constraintSizes, placement } from './position'
+import { addPositioning, cappedStretch, constraintSizes, placement } from './position'
 import { addOverlapMargin } from './spacing'
 
 const px = (value: number) => `${value}px`
@@ -92,13 +93,18 @@ function keepsSize(node: SceneNode, parent: SceneNode): boolean {
   return parent.layoutMode === 'VERTICAL' && heightIsLimited(parent)
 }
 
-/** Styles a node takes from its parent's layout, and its own rotation. */
+/** Styles a node takes from its parent's layout, where it aligns in it, and its own rotation. */
 export function addLayoutChild(
   style: DesignStyleDeclaration,
   graph: SceneGraph,
   node: SceneNode,
   parent: SceneNode | undefined
 ): void {
+  // A text layer stretches across its flow as a frame does.
+  const capped = cappedStretch(node, parent)
+  const alignSelf = alignToCSS(node.layoutAlignSelf)
+  if (capped) style[capped] = '100%'
+  else if (alignSelf) style['align-self'] = alignSelf
   if (parent?.layoutMode === 'GRID') addGridPlacement(style, node)
   else if (parent && parent.layoutMode !== 'NONE' && node.layoutGrow > 0) style['flex-grow'] = '1'
   addOverlapMargin(style, graph, node, parent)
@@ -132,7 +138,7 @@ export function layerBox(
 ): DesignStyleDeclaration {
   const style: DesignStyleDeclaration = {}
   addSize(style, graph, node, parent, css, preview)
-  addPositioning(style, node, parent, preview)
+  addPositioning(style, graph, node, parent, preview)
   addSizeConstraints(style, node, css)
   return style
 }

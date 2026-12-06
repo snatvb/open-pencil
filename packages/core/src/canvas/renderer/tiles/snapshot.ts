@@ -36,8 +36,18 @@ function fontsUnsettled(renderer: SkiaRenderer, graph: SceneGraph): boolean {
   return !renderer.fontsLoaded || fontResolver.isLoading() || fontManager.hasBlockedNodes(graph)
 }
 
-export function awaitsRedraw(renderer: SkiaRenderer, graph: SceneGraph): boolean {
+function awaitsRedraw(renderer: SkiaRenderer, graph: SceneGraph): boolean {
   return imagePreviewsUnsettled(renderer) || fontsUnsettled(renderer, graph)
+}
+
+export function readyPageTiles(
+  renderer: SkiaRenderer,
+  graph: SceneGraph,
+  pageId: string
+): ReadyPageTiles | null {
+  const [index, cache] = renderer.tiledScene.settledPageTiles(pageId)
+  const ready = index && renderer.pageId === pageId
+  return ready && !awaitsRedraw(renderer, graph) ? { index, cache, pageId } : null
 }
 
 const MAX_TILES_WALKED_PER_LEVEL = 4096

@@ -95,7 +95,11 @@ describe('listInstalledFaces', () => {
       { family: 'Noto Naskh Arabic', style: 'Regular', weight: 400, weightAxis: null },
       { family: 'Noto Sans CJK SC', style: 'Regular', weight: 400, weightAxis: null }
     ])
-    expect(faces[0]?.instances).toContain('SemiBold')
+    expect(faces[0]?.instances).toContainEqual({
+      name: 'SemiBold',
+      postscriptName: 'InterVariable-SemiBold',
+      weight: 600
+    })
     // Inter's SemiBold names a legacy family of its own, as Windows lists it.
     expect(faces[1]?.listed).toEqual({ family: 'Inter SemiBold', style: 'Regular' })
     expect(faces[0]?.listed).toBeNull()
@@ -120,7 +124,9 @@ describe('loadInstalledFont', () => {
     const faces: InstalledFileFace[] = [
       {
         family: 'PingFang SC',
+        aliases: [],
         style: 'Regular',
+        postscriptName: 'PingFangSC-Regular',
         listed: null,
         instances: [],
         weight: 400,

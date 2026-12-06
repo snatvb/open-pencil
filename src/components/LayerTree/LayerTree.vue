@@ -3,7 +3,7 @@ import { useElementSize, useScroll } from '@vueuse/core'
 import { isEqual } from 'es-toolkit'
 import { TreeItem, TreeVirtualizer, ContextMenuPortal } from 'reka-ui'
 import { tv } from 'tailwind-variants'
-import { computed, nextTick, useAttrs, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, useTemplateRef, watch } from 'vue'
 
 import { useInlineRename } from '@open-pencil/vue/editor/inline-rename'
 import {
@@ -20,6 +20,7 @@ import {
 import { useEditorStore } from '@/app/editor/active-store'
 import { layerIssueMarks, showsLayerIssueMark } from '@/app/editor/design-check/layers'
 import { appPreferences } from '@/app/settings/preferences/store'
+import { useScrollOverflow } from '@/components/ui/list/useScrollOverflow'
 import AppContextMenuRoot from '@/components/ui/menu/AppContextMenuRoot.vue'
 import AppContextMenuTrigger from '@/components/ui/menu/AppContextMenuTrigger.vue'
 import layerTreeTheme from '@/theme/layer-tree'
@@ -29,7 +30,7 @@ import { useLayerTreeGeometry } from './geometry'
 import LayerTreeNodeRow from './LayerTreeNodeRow.vue'
 import LayerTreeRenameRow from './LayerTreeRenameRow.vue'
 import LayerTreeStickyRow from './LayerTreeStickyRow.vue'
-import { type CollectionModeIds, collectionModeIds, layerAppliedModeCount } from './mode-names'
+import { type CollectionModeIds, collectionModeIds, layerAppliedModeCount } from './modes/names'
 import { provideLayerTreeUI } from './ui'
 import type { LayerTreeUI } from './ui'
 import { createTextMeasure, rowsOverflow } from './width'
@@ -65,7 +66,6 @@ const {
   nameFadeWidth,
   badgeTextSize
 } = useLayerTreeGeometry()
-const attrs = useAttrs()
 const styles = tv(layerTreeTheme)()
 provideLayerTreeUI(() => ui)
 const store = useEditorStore()
@@ -73,6 +73,8 @@ const viewport = useTemplateRef<HTMLElement>('viewport')
 /** How far the rows are scrolled, for the pinned top-level row. */
 const { y: scrollTop } = useScroll(viewport)
 const { width: viewportWidth } = useElementSize(viewport)
+// Rows fade out at the panel's edge while they run past it.
+const { overflowEnd } = useScrollOverflow(viewport)
 const measureText = createTextMeasure()
 const root = useTemplateRef<InstanceType<typeof LayerTreeRoot>>('root')
 let pendingScrollPosition: number | undefined
@@ -297,8 +299,9 @@ function onFocusOut(event: FocusEvent, actions: LayerTreeRootActions) {
       <!-- The trigger covers the pinned row too, so right-clicking it opens the layer menu. -->
       <AppContextMenuTrigger as-child @contextmenu="onLayerRightClick">
         <div
-          v-bind="attrs"
+          v-bind="$attrs"
           class="relative min-h-0 flex-1 overflow-hidden px-1"
+          :data-overflow-end="overflowEnd || undefined"
           @focusin="scope.actions.setFocused(true)"
           @focusout="onFocusOut($event, scope.actions)"
         >

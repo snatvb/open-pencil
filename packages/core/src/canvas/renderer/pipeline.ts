@@ -9,14 +9,17 @@ import type { RenderOverlays, SkiaRenderer } from '#core/canvas/renderer/skia'
 import { warmUpEffectPrograms } from '#core/canvas/warm-up'
 import { playIslandRoots } from '#core/editor/play/islands'
 import type { EditorState } from '#core/editor/types'
+import { previewMotionAt, previewSeconds } from '#core/editor/views/preview'
 import { resolveEditorProfile } from '#core/editor/views/profile'
 import { stagedSlide } from '#core/editor/views/stage'
 import type { EditorProfile } from '#core/editor/views/types'
 import { worldRectToScreen } from '#core/geometry'
+import { motionAtPlayhead, type MotionView } from '#core/geometry/motion'
 import { drawPresentation } from '#core/present/draw'
 import { emitNavigationTrace } from '#core/profiler'
 
 import { documentSurfaceFor, presentDocumentSurface } from './document-surface'
+import { navigating } from './navigation'
 import { drawChromePass, drawLabelPass, drawOverlayPass } from './overlay-pass'
 import { recordPicture } from './picture'
 import { hasTransientPreviews, renderPageWithPreviews } from './transient-previews'
@@ -58,7 +61,8 @@ export function renderSceneToCanvas(
   >,
   canvas: Canvas,
   graph: SceneGraph,
-  pageId: string
+  pageId: string,
+  overlays: RenderOverlays = {}
 ): void {
   r.nodePaths.releaseUncached()
   const prevViewport = r.worldViewport
@@ -74,7 +78,7 @@ export function renderSceneToCanvas(
     withoutTextEdit(r, () => {
       const pageNode = graph.getNode(pageId)
       if (pageNode) {
-        for (const childId of pageNode.childIds) r.renderNode(canvas, graph, childId, {})
+        for (const childId of pageNode.childIds) r.renderNode(canvas, graph, childId, overlays)
       }
     })
   } finally {
@@ -131,7 +135,7 @@ export function renderFromEditorState(
 ): void {
   const presentation = resolveEditorProfile(state).presentation
   if (presentation) {
-    Object.assign(r, { dpr, viewportWidth, viewportHeight })
+    Object.assign(r, { dpr, viewportWidth, viewportHeight, chromeMotion: undefined })
     drawPresentation(r, graph, presentation())
     return
   }
@@ -154,6 +158,13 @@ export function renderFromEditorState(
   r.navigationGeneration = state.navigation.generation
   const profile = resolveEditorProfile(state)
   const { editChrome, live, edits } = profile
+  let motion: MotionView | undefined
+  if (state.motionPlayhead)
+    motion = motionAtPlayhead(graph, { ...state.motionPlayhead, sceneVersion: state.sceneVersion })
+  // Preview plays every frame's timeline at once, each at its own moment.
+  else if (live) motion = previewMotionAt(graph, state.currentPageId, live.motion, previewSeconds())
+  // Chrome sits on layers where the open timeline draws them.
+  r.chromeMotion = editChrome ? motion : undefined
   r.pageDotGrid = profile.dotGrid
   r.sectionTitles = profile.sectionTitles
   r.editHandles = edits && profile.layerEdits === 'all'
@@ -166,11 +177,15 @@ export function renderFromEditorState(
       playIslands: live ? new Set(playIslandRoots(graph, state.currentPageId)) : undefined,
       // The Animate tab's Play moves the slide's layers through its build.
       layerMotion: state.buildPreview?.layers,
+      // The Motion timeline draws its frame at the playhead.
+      motion,
       hoveredNodeId: editChrome ? state.hoveredNodeId : null,
       showPixelGrid: showsPixelGrid(profile, state),
       showSizeLabels: state.showSizeLabels,
       gradientEdit: state.gradientEdit,
       blurRampEdit: state.blurRampEdit,
+      meshEdit: state.meshEdit,
+      shaderEdit: state.shaderEdit,
       transforming: state.transforming,
       measurementMode: state.measurementMode,
       editingTextId: state.editingTextId,
@@ -212,8 +227,9 @@ function sceneContentDependsOnOverlay(overlays: RenderOverlays): boolean {
     overlays.rotationPreview != null ||
     overlays.nodeEditState != null ||
     overlays.playing === true ||
-    // A build playing on the canvas moves its layers every frame.
-    overlays.layerMotion != null
+    // A build or a timeline playing on the canvas moves its layers every frame.
+    overlays.layerMotion != null ||
+    overlays.motion != null
   )
 }
 
@@ -235,14 +251,25 @@ function scenePictureMissReason(
   if (sceneVersion !== r.wholeScene.version) return 'scene-version'
   if (r.fontGeneration !== r.wholeScene.fontGeneration) return 'font-generation'
   if (r.pageId !== r.wholeScene.pageId) return 'page'
-  if (!scenePictureAtDetail(r)) {
+  if (!scenePictureToReplay(r)) {
     return 'image-sampling'
   }
   return 'unknown'
 }
 
-function scenePictureAtDetail(r: SkiaRenderer): SkPicture | undefined {
-  return r.wholeScene.pictures.at(r.images.detailScale)?.picture
+interface SceneReplay {
+  picture: SkPicture
+  sampledAlike: boolean
+}
+
+function scenePictureToReplay(r: SkiaRenderer): SceneReplay | undefined {
+  const { pictures } = r.wholeScene
+  const sampledAlike = pictures.at(r.images.detailScale)
+  if (sampledAlike) {
+    return { picture: sampledAlike.picture, sampledAlike: true }
+  }
+  const latest = navigating(r.navigationPhase) ? pictures.latest : undefined
+  return latest && { picture: latest.picture, sampledAlike: false }
 }
 
 function scenePicturesRecordedFor(
@@ -267,7 +294,7 @@ function canUseScenePicture(
   return (
     !requiresUncachedSceneRender &&
     scenePicturesRecordedFor(r, graph, sceneVersion) &&
-    scenePictureAtDetail(r) !== undefined
+    scenePictureToReplay(r) !== undefined
   )
 }
 
@@ -483,11 +510,11 @@ function renderSceneContent(
 ): void {
   const p = r.profiler
   if (canUsePicture) {
-    p.setScenePictureMode('hit')
+    const replay = scenePictureToReplay(r)
+    p.setScenePictureMode('hit', replay?.sampledAlike === false ? 'navigating-sampling' : '')
     p.beginPhase('render:drawPicture')
-    const picture = scenePictureAtDetail(r)
-    if (picture) {
-      const { duration } = measure(() => canvas.drawPicture(picture))
+    if (replay) {
+      const { duration } = measure(() => canvas.drawPicture(replay.picture))
       p.setScenePictureDrawTime(duration)
     }
     p.endPhase('render:drawPicture')

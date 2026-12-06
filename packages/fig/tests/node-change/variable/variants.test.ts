@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import { sceneNodeToKiwi, variantBindingsOf } from '#fig/node-change/index'
+import { FigBlobTable, sceneNodeToKiwi, variantBindingsOf } from '#fig/node-change/index'
 
 import type { NodeChange, VariableConsumptionEntry } from '@open-pencil/kiwi/fig/codec'
 import { guidToString } from '@open-pencil/kiwi/fig/guid'
@@ -32,7 +32,14 @@ function chipFile() {
 }
 
 function records(graph: SceneGraph, node: SceneNode): NodeChange[] {
-  return sceneNodeToKiwi(node, { sessionID: 1, localID: 1 }, 0, { value: 2 }, graph, [])
+  return sceneNodeToKiwi(
+    node,
+    { sessionID: 1, localID: 1 },
+    0,
+    { value: 2 },
+    graph,
+    new FigBlobTable()
+  )
 }
 
 function variantEntry(record: NodeChange | undefined): VariableConsumptionEntry | undefined {

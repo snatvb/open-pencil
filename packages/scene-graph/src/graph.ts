@@ -22,7 +22,7 @@ import * as Instances from './instances'
 import { dropKeptTargets, noteDeletedNode } from './instances/kept-copies'
 import { LayoutWrites } from './layout/writes'
 import Matrix from './matrix'
-import { CONTAINER_TYPES, createDefaultNode } from './node-defaults'
+import { CONTAINER_TYPES, createDefaultNode, isSharedEmpty } from './node-defaults'
 import { updateNodePreview, type NodePreviewObserver } from './preview'
 import type { Color, Rect, Vector } from './primitives'
 import { SharedStyleIndex } from './shared-style-index'
@@ -58,6 +58,15 @@ type GraphScope =
   | 'derivedLayout'
   | 'componentDerived'
   | 'peerChanges'
+
+/**
+ * Adds a child to the end of a layer's children. A layer without children shares the empty list
+ * (`createDefaultNode`), which is frozen, so its first child starts a list of its own.
+ */
+function appendChildId(parent: SceneNode, id: string): void {
+  if (isSharedEmpty(parent.childIds)) parent.childIds = [id]
+  else parent.childIds.push(id)
+}
 
 export class SceneGraph {
   nodes = new Map<string, SceneNode>()
@@ -308,8 +317,8 @@ export class SceneGraph {
     Variables.addMode(this, collectionId, modeId, name, sourceMode)
   }
 
-  removeMode(collectionId: string, modeId: string): Variables.RemovedModeAssignments {
-    return Variables.removeMode(this, collectionId, modeId)
+  removeMode(collectionId: string, modeId: string): void {
+    Variables.removeMode(this, collectionId, modeId)
   }
 
   renameMode(collectionId: string, modeId: string, name: string): void {
@@ -511,7 +520,7 @@ export class SceneGraph {
     )
     const parent = this.nodes.get(parentId)
     this.willChangeNode(parent)
-    parent?.childIds.push(node.id)
+    if (parent) appendChildId(parent, node.id)
     return this.registerNode(node, parentId)
   }
   createNodeWithId(
@@ -526,7 +535,7 @@ export class SceneGraph {
     const parent = parentId ? this.nodes.get(parentId) : undefined
     if (parent && !parent.childIds.includes(id)) {
       this.willChangeNode(parent)
-      parent.childIds.push(id)
+      appendChildId(parent, id)
     }
     return this.registerNode(node, parentId)
   }
@@ -795,7 +804,7 @@ export class SceneGraph {
     }
 
     node.parentId = newParentId
-    newParent.childIds.push(nodeId)
+    appendChildId(newParent, nodeId)
 
     const before = pick(node, TRANSFORM_FIELDS)
     if (isTranslationOnly(oldParentWorld) && isTranslationOnly(newParentWorld)) {
@@ -874,8 +883,14 @@ export class SceneGraph {
   }
 
   /** `pad`, in canvas units, grows each shape's box, as Figma takes clicks just outside one. */
-  hitTestDeep(px: number, py: number, scopeId?: string, pad = 0): SceneNode | null {
-    return HitTest.hitTestDeep(this, px, py, scopeId, pad)
+  hitTestDeep(
+    px: number,
+    py: number,
+    scopeId?: string,
+    pad = 0,
+    drawn?: HitTest.DrawnPoint
+  ): SceneNode | null {
+    return HitTest.hitTestDeep(this, px, py, scopeId, pad, drawn)
   }
 
   hitTestSelectable(

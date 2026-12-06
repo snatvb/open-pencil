@@ -23,6 +23,21 @@ import { messageStores } from '#vue/i18n/messages'
 
 const RED = { r: 1, g: 0, b: 0, a: 1 }
 
+const editors: Editor[] = []
+
+/** An editor the file disposes after each test, so its font subscriptions end with the test. */
+function trackedEditor(options: Parameters<typeof createEditor>[0]): Editor {
+  const editor = createEditor(options)
+  editors.push(editor)
+  return editor
+}
+
+afterEach(() => {
+  for (const editor of editors.splice(0)) {
+    editor.dispose()
+  }
+})
+
 function expectDefined<T>(value: T | null | undefined, label: string): T {
   if (value === null || value === undefined) throw new Error(`Expected ${label}`)
   return value
@@ -34,7 +49,7 @@ function expectDefined<T>(value: T | null | undefined, label: string): T {
  */
 function setup() {
   const graph = new SceneGraph()
-  const editor = createEditor({ graph })
+  const editor = trackedEditor({ graph })
   const page = expectDefined(graph.getPages()[0], 'first page').id
   const theme = graph.createCollection('Theme')
   const light = theme.defaultModeId
@@ -119,6 +134,23 @@ describe('variable mode choices', () => {
   })
 })
 
+describe('a mode removed from its collection', () => {
+  // Figma keeps the layer's mode and resolves as if it set none, so the control shows Auto.
+  test('shows Auto with the mode the layer inherits, and Auto clears it', () => {
+    const { editor, graph, theme, light, outer, node } = setup()
+    const blue = expectDefined(graph.createMode(theme.id, 'Blue'), 'Blue')
+    setVariableMode(editor, [node(outer.id)], theme.id, blue)
+    graph.removeMode(theme.id, blue)
+
+    const [choice] = variableModeChoices(editor, [node(outer.id)])
+    expect(choice?.value).toBeNull()
+    expect(choice?.inherited).toEqual({ modeId: light, name: 'Light' })
+
+    setVariableMode(editor, [node(outer.id)], theme.id, null)
+    expect(node(outer.id).variableModes).toEqual({})
+  })
+})
+
 describe('library copies in variable mode choices', () => {
   function libraryCopies() {
     const context = setup()
@@ -177,6 +209,22 @@ describe('library copies in variable mode choices', () => {
     ])
   })
 
+  test('list the collections a layer that holds no others sets a mode in, so it can clear them', () => {
+    const { editor, graph, page, theme, empty, dark, node } = libraryCopies()
+    const rectangle = graph.createNode('RECTANGLE', page, {
+      variableModes: { [theme.id]: dark, [empty.id]: dark }
+    })
+    const targets = [node(rectangle.id)]
+    expect(variableModeChoices(editor, targets).map((c) => [c.collectionId, c.value])).toEqual([
+      [theme.id, dark],
+      [empty.id, dark]
+    ])
+    setVariableMode(editor, targets, empty.id, null)
+    expect(variableModeChoices(editor, [node(rectangle.id)]).map((c) => c.collectionId)).toEqual([
+      theme.id
+    ])
+  })
+
   test('name each applied mode from its own collection, numbering namesakes set together', () => {
     const { graph, theme, light, dark, empty } = libraryCopies()
     empty.modes = empty.modes.map((mode) => ({ ...mode, name: `${mode.name} copy` }))
@@ -195,20 +243,17 @@ describe('library copies in variable mode choices', () => {
     expect(appliedVariableModes(graph, { [density.id]: dark }, numbered)).toEqual([])
   })
 
-  test('list the collections a layer that holds no others sets a mode in, so it can clear them', () => {
-    const { editor, graph, page, theme, empty, dark, node } = libraryCopies()
-    const rectangle = graph.createNode('RECTANGLE', page, {
-      variableModes: { [theme.id]: dark, [empty.id]: dark }
-    })
-    const targets = [node(rectangle.id)]
-    expect(variableModeChoices(editor, targets).map((c) => [c.collectionId, c.value])).toEqual([
-      [theme.id, dark],
-      [empty.id, dark]
-    ])
-    setVariableMode(editor, targets, empty.id, null)
-    expect(variableModeChoices(editor, [node(rectangle.id)]).map((c) => c.collectionId)).toEqual([
-      theme.id
-    ])
+  test('list a deleted library copy where its variables are still bound', () => {
+    const { editor, graph, theme, outer, plain, node } = libraryCopies()
+    for (const id of theme.variableIds) {
+      const variable = graph.variables.get(id)
+      if (variable) variable.deleted = true
+    }
+    Object.assign(theme, { deleted: true, variableIds: [] })
+    const offered = (id: string) =>
+      variableModeChoices(editor, [node(id)]).map((c) => c.collectionId)
+    expect(offered(outer.id)).toEqual([theme.id])
+    expect(offered(plain.id)).toEqual([])
   })
 
   test('keep a local collection without variables', () => {
@@ -226,12 +271,19 @@ describe('variable mode labels in a mounted control', () => {
   let unmount: (() => void) | undefined
 
   /** `@nanostores/vue` follows a store only where `window` exists, as in the app. */
+  let windowDescriptor: PropertyDescriptor | undefined
+
   beforeAll(() => {
+    windowDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'window')
     Object.defineProperty(globalThis, 'window', { value: globalThis, configurable: true })
   })
 
   afterAll(() => {
-    Reflect.deleteProperty(globalThis, 'window')
+    if (windowDescriptor) {
+      Object.defineProperty(globalThis, 'window', windowDescriptor)
+    } else {
+      Reflect.deleteProperty(globalThis, 'window')
+    }
   })
 
   afterEach(() => {
@@ -279,7 +331,7 @@ describe('variable mode labels in a mounted control', () => {
 
   test('follow the language and the file’s collections', async () => {
     const { graph, page, theme } = setup()
-    const editor = createEditor({ graph, state: reactive(createDefaultEditorState(page)) })
+    const editor = trackedEditor({ graph, state: reactive(createDefaultEditorState(page)) })
     const copy = graph.createCollection('Theme')
     graph.createMode(copy.id, 'Dark')
     const { choices } = mountModes(editor)

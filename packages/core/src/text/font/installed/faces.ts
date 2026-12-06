@@ -3,9 +3,10 @@
  * the face a document's family and style ask for, whichever host lists the fonts.
  */
 
-import { uniq } from 'es-toolkit'
+import { sortBy, uniq } from 'es-toolkit'
 
 import {
+  type FontFaceStyle,
   type FontFamilyStyle,
   namesWeight,
   namesWidth,
@@ -14,10 +15,14 @@ import {
   styleSpelling
 } from '@open-pencil/scene-graph/font-style'
 
+import type { HostFontFamily } from '#core/text/font/catalog'
+import type { FamilyFace } from '#core/text/font/faces'
 import {
   fontAxes,
   fontFaceName,
+  fontFamilyNames,
   fontLegacyFaceName,
+  fontPostScriptName,
   fontTableView,
   namedInstances
 } from '#core/text/font/variation'
@@ -32,12 +37,29 @@ const NORMAL_WIDTH = 5
 const SELECTION_ITALIC = 1
 const SELECTION_OBLIQUE = 1 << 9
 const HEAD_MAC_STYLE = 44
+const MAC_STYLE_BOLD = 1
 const MAC_STYLE_ITALIC = 1 << 1
+
+/** A named instance of a variable font: its name, and its `wght` value or the face's weight. */
+export interface InstalledInstance {
+  name: string
+  /** The PostScript name the instance is known by, as `namedInstances` gives it. */
+  postscriptName: string
+  weight: number
+}
 
 /** A face an installed font draws, by the names and traits its font gives it. */
 export interface InstalledFaceTraits {
   family: string
+  /**
+   * The family's other names in the font, on other platforms and in other languages, which a
+   * document may name it by: macOS knows SF's system font as `.SF NS`, its Windows name being
+   * "System Font".
+   */
+  aliases: string[]
   style: string
+  /** The PostScript name the font gives the face, which design files name faces by. */
+  postscriptName: string | null
   /**
    * The family and style the face is listed under, where they name another family: Windows
    * lists a face beyond regular, bold, and italic as a family of its own, as "Segoe UI Semibold"
@@ -45,7 +67,7 @@ export interface InstalledFaceTraits {
    */
   listed: FontFamilyStyle | null
   /** A variable font's named instances, each a face of its own. */
-  instances: string[]
+  instances: InstalledInstance[]
   /** The weight the font's `OS/2` table gives, so Hiragino Sans' `W3` is 300. */
   weight: number
   italic: boolean
@@ -77,19 +99,55 @@ export function describeInstalledFace(data: ArrayBuffer): InstalledFaceTraits | 
   const selection = uint16At(os2, OS2_SELECTION, 0)
   const macStyle = uint16At(fontTableView(data, 'head'), HEAD_MAC_STYLE, 0)
   const weightAxis = fontAxes(data)?.find((axis) => axis.tag === 'wght')
+  // A font without an `OS/2` table, as old Mac fonts such as Courier are, gives its weight only
+  // by `head`'s bold bit, which is how the platform's font lists read it.
+  const weight = uint16At(os2, OS2_WEIGHT, (macStyle & MAC_STYLE_BOLD) !== 0 ? 700 : 400)
   return {
     family: names.family,
+    aliases: fontFamilyNames(data).filter((name) => !isFamily(name, names.family)),
     style: names.style,
+    postscriptName: fontPostScriptName(data),
     listed: legacy && legacy.family !== names.family ? legacy : null,
-    instances: namedInstances(data).map((instance) => instance.name),
-    weight: uint16At(os2, OS2_WEIGHT, 400),
+    instances: namedInstances(data).map((instance) => ({
+      name: instance.name,
+      postscriptName: instance.postscriptName,
+      weight: instance.variations.find(({ axis }) => axis === 'wght')?.value ?? weight
+    })),
+    weight,
+    // Some italic files set none of the italic bits and say so only by name: macOS'
+    // `SFNSMonoItalic.ttf` marks itself regular and names its faces "Light Italic" and so on.
     italic:
       (selection & (SELECTION_ITALIC | SELECTION_OBLIQUE)) !== 0 ||
-      (macStyle & MAC_STYLE_ITALIC) !== 0,
+      (macStyle & MAC_STYLE_ITALIC) !== 0 ||
+      parseFontStyle(names.style).italic,
     normalWidth:
       uint16At(os2, OS2_WIDTH, NORMAL_WIDTH) === NORMAL_WIDTH && !namesWidth(names.style),
     weightAxis: weightAxis ? [weightAxis.min, weightAxis.max] : null
   }
+}
+
+/**
+ * The drawable installed face a PostScript name names, as `loadInstalledFace` loads it, with
+ * the weight and slant it draws at: a face's own, or a variable font's named instance, which is
+ * italic where its face is; `null` when none is it.
+ */
+export function installedPostScriptFace<Handle>(
+  installed: readonly InstalledFace<Handle>[],
+  postscriptName: string
+): FontFaceStyle | null {
+  // A face whose outlines cannot be drawn leaves the name to a bundled face that can.
+  const faces = installed.filter((face) => face.drawable)
+  for (const face of faces) {
+    const instance = face.instances.find((named) => named.postscriptName === postscriptName)
+    if (instance) {
+      const italic = face.italic || parseFontStyle(instance.name).italic
+      return { family: face.family, style: instance.name, weight: instance.weight, italic }
+    }
+  }
+  const face = faces.find((candidate) => candidate.postscriptName === postscriptName)
+  return face
+    ? { family: face.family, style: face.style, weight: face.weight, italic: face.italic }
+    : null
 }
 
 /** The standard weight nearest to `weight`; a tie goes to the lighter one. */
@@ -98,7 +156,7 @@ function namedWeight(weight: number): number {
 }
 
 function ownNames(face: InstalledFaceTraits): string[] {
-  return [face.style, ...face.instances]
+  return [face.style, ...face.instances.map((instance) => instance.name)]
 }
 
 function listedNames(face: InstalledFaceTraits): string[] {
@@ -159,10 +217,14 @@ function isFamily(name: string, wanted: string): boolean {
   return styleSpelling(name) === styleSpelling(wanted)
 }
 
-/** The faces of `family`: those whose font names it, and those listed under it. */
+/**
+ * The faces of `family`: those whose font names it, those whose font gives it as another name
+ * of their family, and those listed under it.
+ */
 function familyFaces<Face extends InstalledFaceTraits>(faces: readonly Face[], family: string) {
   return {
     own: faces.filter((face) => isFamily(face.family, family)),
+    aliased: faces.filter((face) => face.aliases.some((alias) => isFamily(alias, family))),
     listed: faces.filter((face) => face.listed && isFamily(face.listed.family, family))
   }
 }
@@ -173,8 +235,10 @@ function familyNames(family: string): string[] {
 
 /**
  * The installed face for a family and style, the closest by `installedFaceRank`, in the order
- * the faces are given. A family listed apart, such as "Segoe UI Semibold", finds its faces by the names they are
- * listed under, its style among them ("Regular"). Names compare without case or spaces.
+ * the faces are given. Faces whose font names the family come first, then those whose font gives
+ * it as another name, as macOS names SF `.SF NS`. A family listed apart, such as "Segoe UI
+ * Semibold", finds its faces by the names they are listed under, its style among them
+ * ("Regular"). Names compare without case or spaces.
  */
 export function chooseInstalledFace<Face extends InstalledFaceTraits>(
   faces: readonly Face[],
@@ -182,8 +246,11 @@ export function chooseInstalledFace<Face extends InstalledFaceTraits>(
   style: string
 ): Face | undefined {
   for (const name of familyNames(family)) {
-    const { own, listed } = familyFaces(faces, name)
-    const found = closestFace(own, style, ownNames) ?? closestFace(listed, style, listedNames)
+    const { own, aliased, listed } = familyFaces(faces, name)
+    const found =
+      closestFace(own, style, ownNames) ??
+      closestFace(aliased, style, ownNames) ??
+      closestFace(listed, style, listedNames)
     if (found) return found
   }
   return undefined
@@ -195,8 +262,53 @@ export function hasOnlyUndrawableFaces(
   family: string
 ): boolean {
   const listed = familyNames(family).flatMap((name) => {
-    const { own, listed } = familyFaces(faces, name)
-    return [...own, ...listed]
+    const { own, aliased, listed } = familyFaces(faces, name)
+    return [...own, ...aliased, ...listed]
   })
   return listed.length > 0 && listed.every((face) => !face.drawable)
+}
+
+/**
+ * The faces an installed face lists, by its font's names: each named instance of a variable
+ * font at its weight, and the face's own style unless an instance has its name. An instance
+ * is italic when the face is or its name says so.
+ */
+export function installedFaceStyles(face: InstalledFaceTraits): FamilyFace[] {
+  const styles: FamilyFace[] = face.instances.map((instance) => ({
+    style: instance.name,
+    weight: instance.weight,
+    italic: face.italic || parseFontStyle(instance.name).italic
+  }))
+  const own = styleSpelling(face.style)
+  if (!styles.some((listed) => styleSpelling(listed.style) === own)) {
+    styles.push({ style: face.style, weight: face.weight, italic: face.italic })
+  }
+  return styles
+}
+
+/**
+ * The families installed faces list for the font picker, by the family each font names,
+ * sorted, with each style and slant once: an upright and an italic file may each name an
+ * instance "Bold". Families with a name that starts with a dot are the platform's own (macOS'
+ * `.SF NS`, whose Windows name is "System Font") and are left out, as its font menus leave them.
+ */
+export function installedFamilies(faces: readonly InstalledFaceTraits[]): HostFontFamily[] {
+  const families = new Map<string, { family: string; faces: FamilyFace[] }>()
+  for (const face of faces) {
+    if ([face.family, ...face.aliases].some((name) => name.startsWith('.'))) continue
+    const key = styleSpelling(face.family)
+    let family = families.get(key)
+    if (!family) {
+      family = { family: face.family, faces: [] }
+      families.set(key, family)
+    }
+    for (const style of installedFaceStyles(face)) {
+      const listed = family.faces.some(
+        (other) =>
+          styleSpelling(other.style) === styleSpelling(style.style) && other.italic === style.italic
+      )
+      if (!listed) family.faces.push(style)
+    }
+  }
+  return sortBy([...families.values()], [(family) => family.family])
 }

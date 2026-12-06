@@ -24,12 +24,14 @@ export const UNIT_TEST_GROUPS = {
   core: ['packages/core/tests'],
   dom: [
     'packages/emit/tests',
+    'packages/comark/tests',
     'packages/drawio/tests',
     'packages/mermaid/tests',
     'packages/html-engine/tests',
     'packages/design-jsx/tests',
     'packages/dom-css/tests',
-    'packages/pen/tests'
+    'packages/pen/tests',
+    'packages/sketch/tests'
   ],
   fig: ['packages/fig/tests', 'packages/kiwi/tests'],
   mcp: ['packages/mcp/tests'],

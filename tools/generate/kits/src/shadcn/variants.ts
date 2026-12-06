@@ -40,8 +40,17 @@ const state = (props: Props): KitState => (props.disabled === true ? 'Disabled' 
 const on = (props: Props, value: string, initial: string) =>
   (props[value] ?? props[initial]) === true ? 'On' : 'Off'
 
+/** Whether a field holds text, as it starts or as it is given: Filled, else its placeholder shows. */
+const filled = (props: Props) => ((props.value ?? props.defaultValue) ? 'On' : 'Off')
+
 /** A use the set draws no variant of: invalid, or composed with a child of its own. */
 const unlike = (props: Props) => props['aria-invalid'] === true || props.asChild === true
+
+/** How many thumbs a slider draws: one per value it holds or starts with. */
+function thumbs(props: Props): number {
+  const values = props.value ?? props.defaultValue
+  return Array.isArray(values) ? values.length : 1
+}
 
 function instance(of: string, variant: Record<string, string> | null): KitInstance | null {
   return variant ? { of, variant } : null
@@ -94,11 +103,12 @@ export const INSTANCES: KitInstances = {
   input: {
     Input: (props) =>
       oneOf(props, 'type', ['text', 'email', 'password', 'search'], 'text') && !unlike(props)
-        ? instance('Input', { State: state(props) })
+        ? instance('Input', { Filled: filled(props), State: state(props) })
         : null
   },
   textarea: {
-    Textarea: (props) => (unlike(props) ? null : instance('Textarea', { State: state(props) }))
+    Textarea: (props) =>
+      unlike(props) ? null : instance('Textarea', { Filled: filled(props), State: state(props) })
   },
   // A group's item is on as the group's value says, which its rendered `data-state` shows.
   'radio-group': {
@@ -139,6 +149,15 @@ export const INSTANCES: KitInstances = {
             }
           }
   },
+  // A horizontal slider with one thumb and a progress bar are the sets' variants, whatever value
+  // they hold, which their behaviours keep; a range, more thumbs, or a vertical one stays layers.
+  slider: {
+    Slider: (props) =>
+      unlike(props) || thumbs(props) !== 1 || props.orientation === 'vertical'
+        ? null
+        : instance('Slider', { State: state(props) })
+  },
+  progress: { Progress: () => instance('Progress', { Type: 'Default' }) },
   label: { Label: () => instance('Label', { Type: 'Default' }) },
   kbd: { Kbd: () => instance('Kbd', { Type: 'Default' }) },
   avatar: {

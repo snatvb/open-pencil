@@ -10,7 +10,7 @@ import {
 } from './component/dependencies'
 import { createVariantDependencies } from './component/variant-dependencies'
 import { createResourceResolver } from './resource-reference'
-import { shaderDependencies } from './shaders'
+import { shaderDependencies } from './shaders/definitions'
 import { styleDependencies } from './style-dependencies'
 
 export interface SceneDependencyClosure {

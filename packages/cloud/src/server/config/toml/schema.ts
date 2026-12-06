@@ -149,6 +149,7 @@ export const cloudDeploymentConfigSchema = v.strictObject({
       v.strictObject({
         enabled: v.optional(v.boolean(), false),
         sign_up: v.optional(v.boolean(), true),
+        listed: v.optional(v.boolean(), true),
         minimum_password_length: v.optional(
           v.pipe(v.number(), v.integer(), v.minValue(8), v.maxValue(128)),
           8
@@ -164,6 +165,7 @@ export const cloudDeploymentConfigSchema = v.strictObject({
       {
         enabled: false,
         sign_up: true,
+        listed: true,
         minimum_password_length: 8,
         maximum_password_length: 128,
         verification_link_lifetime_minutes: 60,
@@ -333,8 +335,23 @@ export const cloudDeploymentConfigSchema = v.strictObject({
    * Optional: lets people connect apps such as ChatGPT, Claude, or Grok to their account through
    * OAuth. Apps register themselves (RFC 7591), so anyone may register one; each grant still takes
    * the person's approval and reaches one workspace. Leave it out, or off, to accept no apps.
+   * `openai_apps_challenge` is the token OpenAI's platform gives to prove the server's domain when
+   * the app is submitted to ChatGPT's directory; the server answers it at
+   * `/.well-known/openai-apps-challenge`.
    */
-  oauth: v.optional(v.strictObject({ enabled: v.boolean() })),
+  oauth: v.optional(
+    v.pipe(
+      v.strictObject({
+        enabled: v.boolean(),
+        openai_apps_challenge: v.optional(v.pipe(v.string(), v.regex(/^\S+$/)))
+      }),
+      // The challenge is answered where apps connect, so a server that takes none never serves it.
+      v.check(
+        (oauth) => oauth.enabled || oauth.openai_apps_challenge === undefined,
+        '[oauth] openai_apps_challenge takes enabled = true'
+      )
+    )
+  ),
   /** Optional: reports server errors to PostHog error tracking. Leave it out to send nothing. */
   error_tracking: v.optional(
     v.strictObject({

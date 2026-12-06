@@ -67,6 +67,8 @@ Apps register themselves, so anyone can register one, but each connection takes 
 
 The table also opens the MCP endpoint at `/mcp`, which apps such as ChatGPT, Claude, and Grok connect to, and lets apps name a client ID metadata document instead of registering: the server then fetches that document from the app's address, refusing private, loopback, and link-local addresses and redirects.
 
+To list your server's app in ChatGPT's app directory, OpenAI checks that you control its domain with a token from its platform. Put the token in the table, beside `enabled = true`, as `openai_apps_challenge = "<token>"`, and the server answers it as plain text at `/.well-known/openai-apps-challenge`.
+
 ## Community Gallery
 
 Add a `[community]` table with a workspace's ID to make that workspace a public gallery:
@@ -85,6 +87,7 @@ Its data is served without signing in:
 - `GET /api/community` lists its documents, most recently changed first, each with its named versions and the path of its thumbnail.
 - `GET /api/community/<document>/document` downloads a document as it is now, or with `?version=<version>` as one of its named versions; other history stays private.
 - `GET /api/community/thumbnails/<document>/<revision>` is the thumbnail the document's saved file carries. The address changes with each save. It is cached for five minutes, like the list, so a document taken down or moved out of the gallery stops showing soon after.
+- `GET /api/community/libraries` lists the libraries its documents publish, each at its newest revision, and `GET /api/community/libraries/<library>` downloads one, with `?revisionId=<revision>` an earlier revision. Any workspace can use them read-only. A library leaves the gallery with its document.
 
 Name a version for each state you want people to be able to open later, such as a release.
 

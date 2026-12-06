@@ -39,6 +39,21 @@ function marked(graph: SceneGraph, sources: LayerSources, attribute: string): Ma
   return found
 }
 
+/**
+ * Whether a layer is in an element the page marks as an instance, before any component: the
+ * instance's component owns the properties marked in it, and the instance overrides them.
+ */
+function inMarkedInstance(graph: SceneGraph, sources: LayerSources, node: SceneNode): boolean {
+  const parentOf = (layer: SceneNode) =>
+    layer.parentId ? graph.getNode(layer.parentId) : undefined
+  for (let parent = parentOf(node); parent; parent = parentOf(parent)) {
+    if (parent.type === 'COMPONENT') return false
+    const element = sources.get(parent.id)
+    if (element && Object.hasOwn(element.attrs, COMPONENT_ATTRIBUTES.instance)) return true
+  }
+  return false
+}
+
 function bindProperty(
   graph: SceneGraph,
   node: SceneNode,
@@ -67,12 +82,29 @@ function bindProperty(
   })
 }
 
-/** The text layer an element's text is: its own layer, or the only one in its box. */
+/** The blocks a field draws its text in, which may keep a box of their own for their style. */
+const FIELD_TEXT_BLOCKS = new Set(['::value', '::placeholder'])
+
+/** The name a field's bound text takes, whether a variant draws its value or its placeholder. */
+const FIELD_TEXT = '::value'
+
+/**
+ * The text layer an element's text is: its own layer, or the only one in its box, or in the
+ * block a field draws its value or placeholder in, as a disabled textarea's faded text is. A
+ * field's text is named the same in every variant, an empty field's placeholder included, so
+ * its variants draw one layer the export follows.
+ */
 function textLayer(graph: SceneGraph, node: SceneNode): SceneNode {
   if (node.type === 'TEXT') return node
-  const texts = graph.getChildren(node.id).filter((child) => child.type === 'TEXT')
+  const children = graph.getChildren(node.id)
+  const block =
+    children.length === 1 && FIELD_TEXT_BLOCKS.has(children[0].name) ? children[0] : null
+  const texts = graph.getChildren(block?.id ?? node.id).filter((child) => child.type === 'TEXT')
   if (texts.length !== 1) throw new Error(`${node.name} needs one text layer to bind its text`)
-  return texts[0]
+  const [text] = texts
+  for (const layer of block ? [block, text] : [text])
+    if (FIELD_TEXT_BLOCKS.has(layer.name)) graph.updateNode(layer.id, { name: FIELD_TEXT })
+  return text
 }
 
 function bindSlot(graph: SceneGraph, node: SceneNode, name: string): void {
@@ -204,15 +236,17 @@ export function createMarkedComponents(
   }
   for (const set of sets) createSet(graph, set)
 
-  for (const { node, name } of marked(graph, sources, COMPONENT_ATTRIBUTES.text)) {
+  const own = (attribute: string) =>
+    marked(graph, sources, attribute).filter(({ node }) => !inMarkedInstance(graph, sources, node))
+  for (const { node, name } of own(COMPONENT_ATTRIBUTES.text)) {
     const layer = textLayer(graph, node)
     bindProperty(graph, layer, { name, type: 'TEXT', defaultValue: layer.text }, 'TEXT')
   }
-  for (const { node, name } of marked(graph, sources, COMPONENT_ATTRIBUTES.visible)) {
+  for (const { node, name } of own(COMPONENT_ATTRIBUTES.visible)) {
     const defaultValue = String(node.visible)
     bindProperty(graph, node, { name, type: 'BOOLEAN', defaultValue }, 'VISIBLE')
   }
-  for (const { node, name } of marked(graph, sources, COMPONENT_ATTRIBUTES.slot)) {
+  for (const { node, name } of own(COMPONENT_ATTRIBUTES.slot)) {
     bindSlot(graph, node, name)
   }
   // A group control's items are instances of the control they each are, made once the parts

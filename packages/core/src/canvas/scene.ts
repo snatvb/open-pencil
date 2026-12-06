@@ -2,6 +2,7 @@ import type { Canvas } from '@open-pencil/canvaskit'
 import { type SceneNode, type SceneGraph, type Fill } from '@open-pencil/scene-graph'
 import { getNodeLocalMatrix } from '@open-pencil/scene-graph/coordinate'
 import { intersectVisualBounds, type VisualBounds } from '@open-pencil/scene-graph/geometry'
+import { paintOrder } from '@open-pencil/scene-graph/layout'
 import { asMaskShape, isVisibleMask } from '@open-pencil/scene-graph/masks'
 import Matrix, { type Mat3 } from '@open-pencil/scene-graph/matrix'
 import { clipsChildren, isLayerContainer } from '@open-pencil/scene-graph/node-defaults'
@@ -16,7 +17,17 @@ import { beginLayerBlur, blurredContent, endLayerBlur, layerBlurFilter } from '.
 import { renderBooleanOperation } from './boolean'
 import { renderLeafWithEffects } from './effects'
 import { drawVectorMultiStyleFills, paintFills } from './fills/paint'
-import { applyLayerMotion, heldBackByMotion, layerMotionOffset } from './layer-motion'
+import { drawLayerAt } from './images/sampling'
+import {
+  animatedNode,
+  applyLayerMotion,
+  heldBackByMotion,
+  holdsMovingLayer,
+  layerMotionOffset,
+  layerMotionMatrix,
+  turnsOrScales,
+  withStrokeTrim
+} from './layer-motion'
 import { drawLayoutGrids } from './layout-grids'
 import { renderMaskedChildIds } from './masks'
 import { withNoiseEffects } from './noise/render'
@@ -27,6 +38,7 @@ import {
   subtreeVisualRectInParent,
   visibleLayerBlur
 } from './renderer/visual-bounds'
+import { drawShaderEffectFrame } from './shader-effect'
 import { isolatesInnerShadows, renderLayerShadows } from './shadows/render'
 import {
   isPathTextWithStrokeGeometry,
@@ -42,9 +54,11 @@ import {
   renderText
 } from './text/draw/text'
 import { stickyPlaceholderNode } from './text/placeholder'
+import { withTextStagger } from './text/stagger'
 import { beginTexture, endTexture, visibleTexture } from './texture/render'
 
-function drawVisibleFills(
+/** Draws each visible fill a layer has, its shader and blend mode set, with `draw`. */
+export function drawVisibleFills(
   r: SkiaRenderer,
   node: SceneNode,
   graph: SceneGraph,
@@ -73,6 +87,30 @@ function childFrame(
   if (frame) return Matrix.multiply(frame, getNodeLocalMatrix(projected))
   if (!hasNodeTransform(projected)) return null
   return Matrix.multiply(Matrix.translated(parentAbsX, parentAbsY), getNodeLocalMatrix(projected))
+}
+
+/**
+ * The frame a layer's children are placed in as a presentation or a playing timeline draws them:
+ * moved, turned and scaled with the layer, so they are culled where they land. A layer that is only
+ * moved and has no transform of its own or above it keeps the cheaper `absX`/`absY` placement.
+ */
+function animatedChildFrame(
+  frame: Mat3 | null,
+  node: SceneNode,
+  parentAbsX: number,
+  parentAbsY: number,
+  overlays: RenderOverlays
+): Mat3 | null {
+  const motion = layerMotionMatrix(node, overlays)
+  const projected = projectedNode(node, overlays.rotationPreview)
+  if (!motion || (!frame && !hasNodeTransform(projected) && !turnsOrScales(node, overlays)))
+    return childFrame(frame, node, parentAbsX, parentAbsY, overlays.rotationPreview)
+  return Matrix.multiply(
+    frame ?? Matrix.translated(parentAbsX, parentAbsY),
+    Matrix.translated(projected.x, projected.y),
+    motion,
+    getNodeLocalMatrix(projected, { x: 0, y: 0 })
+  )
 }
 
 /** The node's world matrix from its frame, or from its absolute position when it has none. */
@@ -178,7 +216,12 @@ function renderMaskNodeContent(
     r.opacityPaint.setImageFilter(null)
   }
   applyNodeTransforms(canvas, node, overlays)
-  renderNodeContent(r, canvas, graph, asMaskShape(node), {})
+  // A mask's strokes trim and its text's pieces move as they do where it is drawn.
+  withStrokeTrim(r, node, overlays, () =>
+    withTextStagger(r, canvas, node, overlays, () =>
+      renderNodeContent(r, canvas, graph, asMaskShape(node), {})
+    )
+  )
   // A group or frame used as a mask masks with what its layers draw, as in Figma.
   renderChildren(
     r,
@@ -188,7 +231,7 @@ function renderMaskNodeContent(
     overlays,
     absX + node.x,
     absY + node.y,
-    childFrame(frame, node, absX, absY, overlays.rotationPreview)
+    animatedChildFrame(frame, node, absX, absY, overlays)
   )
   if (layered) canvas.restore()
   canvas.restore()
@@ -198,7 +241,7 @@ function renderChildIds(
   r: SkiaRenderer,
   canvas: Canvas,
   graph: SceneGraph,
-  childIds: string[],
+  childIds: readonly string[],
   overlays: RenderOverlays,
   absX: number,
   absY: number,
@@ -215,14 +258,27 @@ function renderChildIds(
     (childId) => r.renderNode(canvas, graph, childId, overlays, absX, absY, frame),
     (childId) => {
       const child = graph.getNode(childId)
-      if (child) renderMaskNodeContent(r, canvas, graph, child, overlays, absX, absY, frame)
+      if (child)
+        renderMaskNodeContent(
+          r,
+          canvas,
+          graph,
+          animatedNode(child, overlays),
+          overlays,
+          absX,
+          absY,
+          frame
+        )
     },
-    (childId) => {
-      const child = graph.getNode(childId)
-      return child
-        ? subtreeVisualRectInParent(r.renderedBounds, graph, child, overlays.rotationPreview)
-        : null
-    }
+    // A playing timeline may move the mask or what it masks past their stored bounds.
+    overlays.motion?.size || overlays.layerMotion?.size
+      ? undefined
+      : (childId) => {
+          const child = graph.getNode(childId)
+          return child
+            ? subtreeVisualRectInParent(r.renderedBounds, graph, child, overlays.rotationPreview)
+            : null
+        }
   )
 }
 
@@ -240,10 +296,10 @@ function renderChildren(
   if (clipsChildren(node) && node.childIds.length > 0) {
     canvas.save()
     r.clipNodeShape(canvas, node)
-    renderChildIds(r, canvas, graph, node.childIds, overlays, absX, absY, frame)
+    renderChildIds(r, canvas, graph, paintOrder(node), overlays, absX, absY, frame)
     canvas.restore()
   } else {
-    renderChildIds(r, canvas, graph, node.childIds, overlays, absX, absY, frame)
+    renderChildIds(r, canvas, graph, paintOrder(node), overlays, absX, absY, frame)
   }
 }
 export function renderNodeSelf(
@@ -361,13 +417,22 @@ export function renderNode(
 ): void {
   const found = graph.getNode(nodeId)
   if (!found || !drawsNode(graph, found, overlays)) return
-  const node = stickyPlaceholderNode(graph, found, r.stickyPlaceholder) ?? found
+  const node = animatedNode(
+    stickyPlaceholderNode(graph, found, r.stickyPlaceholder) ?? found,
+    overlays
+  )
   r.drawCounts.nodes++
   const moved = layerMotionOffset(node, overlays) // culled and placed where a presentation draws it
   const absX = parentAbsX + node.x + moved.x
   const absY = parentAbsY + node.y + moved.y
 
-  if (isCulled(r, graph, node, absX, absY, frame, overlays.rotationPreview)) {
+  // A layer a timeline turns or scales may reach past its box, and one holding a layer a timeline
+  // moves may reach past its stored subtree, so neither is culled by them.
+  if (
+    !turnsOrScales(node, overlays) &&
+    !holdsMovingLayer(graph, node, overlays) &&
+    isCulled(r, graph, node, absX, absY, frame, overlays.rotationPreview)
+  ) {
     r.drawCounts.culled++
     return
   }
@@ -395,26 +460,26 @@ export function renderNode(
       try {
         applyNodeTransforms(canvas, node, overlays)
         renderLayerShadows(r, canvas, graph, node, 'behind')
+        // A Shader effect's frame stands in for the layer, with its shadows still behind it.
+        if (drawShaderEffectFrame(r, canvas, graph, node)) return
         // A frame or group's texture roughens what it and its children draw, not its shadows, and
         // its noise grains the roughened result and its inner shadows, as in Figma. A shape does
         // both itself.
         const container = isLayerContainer(node)
         const texture = container ? visibleTexture(node) : undefined
+        const drawnFrame = animatedChildFrame(frame, node, parentAbsX, parentAbsY, overlays)
         const drawContent = () => {
           const textureSaves = texture ? beginTexture(r, canvas, node, texture) : 0
           try {
-            renderNodeContent(r, canvas, graph, node, overlays)
-            drawLayoutGrids(r, canvas, node)
-            renderChildren(
-              r,
-              canvas,
-              graph,
-              node,
-              overlays,
-              absX,
-              absY,
-              childFrame(frame, node, parentAbsX, parentAbsY, overlays.rotationPreview)
+            drawLayerAt(r, node, drawnFrame, () =>
+              withStrokeTrim(r, node, overlays, () =>
+                withTextStagger(r, canvas, node, overlays, () =>
+                  renderNodeContent(r, canvas, graph, node, overlays)
+                )
+              )
             )
+            drawLayoutGrids(r, canvas, node)
+            renderChildren(r, canvas, graph, node, overlays, absX, absY, drawnFrame)
           } finally {
             endTexture(canvas, textureSaves)
           }
@@ -458,7 +523,10 @@ export function renderShape(
   graph: SceneGraph
 ): void {
   const effects = shapeEffects(node)
-  if (r.viewportImageRendering || effects.length === 0) {
+  // A layer drawn as a timeline animates it is a copy with other fields at each moment, which a
+  // picture recorded for the layer would not show.
+  const standIn = graph.getNode(node.id) !== node
+  if (r.viewportImageRendering || effects.length === 0 || standIn) {
     r.renderShapeUncached(canvas, node, graph)
     return
   }

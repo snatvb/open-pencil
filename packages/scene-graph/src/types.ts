@@ -3,6 +3,8 @@
 import type { ExportFormatId } from './export-format'
 import type { CanvasGuide } from './guides'
 import type { InstanceOverrideState } from './instances/overrides'
+import type { MotionPreset } from './motion/presets'
+import type { KeyframeTrack, MotionTimeline } from './motion/types'
 import type { Color, Matrix, Rect, Vector } from './primitives'
 import type { ShapeWithTextType } from './shape-with-text/kinds'
 import type { LayerAnimation, SlideSettings } from './slides/types'
@@ -66,7 +68,8 @@ export interface NodeChangeObserver {
 export type ColorProfile = 'srgb' | 'display-p3'
 
 /** What a document is for, as Figma keeps design files, FigJam boards and Slides decks apart. */
-export type DocumentKind = 'design' | 'board' | 'slides'
+export const DOCUMENT_KINDS = ['design', 'board', 'slides'] as const
+export type DocumentKind = (typeof DOCUMENT_KINDS)[number]
 
 export interface FigmaSourcePayload {
   rawSize: Vector | null
@@ -157,6 +160,11 @@ export type NodeType =
   | 'SLIDE_ROW'
   | 'SLIDE_GRID'
   /**
+   * A Markdown document on the canvas, drawn as generated sublayers, one per block, each keeping
+   * the Markdown it was written as in its `specBlock` plugin data (`generated/spec.ts`).
+   */
+  | 'SPEC'
+  /**
    * A Figma shader's definition on the internal page, which a shader paint names: its library key,
    * version and property definitions. OpenPencil keeps it for Figma and never draws it.
    */
@@ -210,6 +218,17 @@ export interface LibraryAssetRef {
   version?: string
 }
 
+/**
+ * The Figma shader a paint or effect applies: its definition, by the Figma ID of the definition's
+ * node in the file or by its library key and version, and the values set on its properties, as
+ * `.fig` writes them. OpenPencil keeps them for Figma and draws none.
+ */
+export interface FigmaShaderFields {
+  customEffectId?: string
+  customEffectAssetRef?: LibraryAssetRef
+  componentPropAssignments?: unknown[]
+}
+
 /** Figma's adjustments of an image paint, each from -1 to 1; 0 leaves the image as it is. */
 export interface ImageFilters {
   exposure?: number
@@ -221,7 +240,7 @@ export interface ImageFilters {
   shadows?: number
 }
 
-export interface Fill {
+export interface Fill extends FigmaShaderFields {
   type: FillType
   color: Color
   opacity: number
@@ -250,9 +269,6 @@ export interface Fill {
   noiseType?: NoiseType
   density?: number
   noiseSize?: Vector
-  customEffectId?: string
-  customEffectAssetRef?: LibraryAssetRef
-  componentPropAssignments?: unknown[]
 }
 
 export type StrokeCap =
@@ -353,7 +369,20 @@ export interface TextureEffectParams {
   seed?: number
 }
 
-export interface Effect {
+/**
+ * A Shader effect draws the layer through a shader that changes what it is given, such as a blur
+ * or a ripple: `image` is the frame it last drew, which the layer's shader entry of that image
+ * names with its preset (`OPEN_PENCIL_PLUGIN_DATA.shader`), as a shader fill's image does.
+ */
+export interface ShaderEffectParams {
+  image: string
+}
+
+/**
+ * An effect. A `SHADER` effect is OpenPencil's, its frame in `shader`, or Figma's, which names its
+ * shader with the `FigmaShaderFields` and draws the layer as it is.
+ */
+export interface Effect extends FigmaShaderFields {
   type:
     | 'DROP_SHADOW'
     | 'INNER_SHADOW'
@@ -363,6 +392,7 @@ export interface Effect {
     | 'GLASS'
     | 'NOISE'
     | 'TEXTURE'
+    | 'SHADER'
   color: Color
   offset: Vector
   radius: number
@@ -378,6 +408,8 @@ export interface Effect {
   noise?: NoiseEffectParams
   /** Set on a `TEXTURE` effect, and only there. */
   texture?: TextureEffectParams
+  /** Set on a `SHADER` effect, and only there. */
+  shader?: ShaderEffectParams
 }
 
 export type ConstraintType = 'MIN' | 'CENTER' | 'MAX' | 'STRETCH' | 'SCALE'
@@ -439,8 +471,11 @@ export type TextDecorationStyle = 'SOLID' | 'DOTTED' | 'WAVY'
 export type LeadingTrim = 'NONE' | 'CAP_HEIGHT'
 export type TextDirection = 'AUTO' | 'LTR' | 'RTL'
 export type LayoutDirection = 'AUTO' | 'LTR' | 'RTL'
-/** Whether a paragraph is an item of a numbered list, a bulleted list, or no list. */
-export type TextListType = 'NONE' | 'ORDERED' | 'UNORDERED'
+/**
+ * Whether a paragraph is an item of a numbered list, a bulleted list, a checklist, or no list.
+ * A checklist item is drawn after a box that `checked` ticks, as Figma stores `CHECKLIST` lines.
+ */
+export type TextListType = 'NONE' | 'ORDERED' | 'UNORDERED' | 'CHECKLIST'
 
 /** How one paragraph of a text node (a line ending at a newline) sits in a list. */
 /** Spacing a text sets for all its paragraphs and a paragraph can set for itself. */
@@ -450,6 +485,8 @@ export interface TextParagraphStyle {
   listType: TextListType
   /** Nesting level: 1–5 for list items; kept but not drawn for plain paragraphs. */
   indentation: number
+  /** Whether a checklist item's box is ticked; other paragraphs leave it out. */
+  checked?: boolean
   /** This paragraph's own spacing, in place of the text's; absent ones follow the text. */
   listSpacing?: number
   paragraphSpacing?: number
@@ -971,6 +1008,15 @@ export interface SceneNode {
   slide: SlideSettings | null
   /** How the layer comes onto or leaves the slide it is on while presenting; null for none. */
   animation: LayerAnimation | null
+  /**
+   * The layer's keyframe tracks by the address of what each animates, such as `opacity`,
+   * `motion/translationX` or `fills/0/color` (`@open-pencil/scene-graph/motion`).
+   */
+  keyframeTracks: Record<string, KeyframeTrack>
+  /** How the frame's timeline plays when it set its own; null plays the defaults. */
+  timeline: MotionTimeline | null
+  /** Figma motion presets the layer applies, played after its own tracks. */
+  motionPresets: MotionPreset[]
   /** The height a shape with text was given; it grows past it to fit its label. 0 is unset. */
   shapeUserHeight: number
   /**
@@ -1029,6 +1075,12 @@ export interface SceneNode {
   pluginRelaunchData: PluginRelaunchDataEntry[]
 
   internalOnly: boolean
+  /**
+   * Where a main component sat before it was deleted while instances still used it: the page and
+   * layers above it, outermost first, as Figma's "Restore main component" reads them. Such a
+   * component waits on the internal page; any other layer has none.
+   */
+  deletedFrom: string[]
 
   flipX: boolean
   flipY: boolean
