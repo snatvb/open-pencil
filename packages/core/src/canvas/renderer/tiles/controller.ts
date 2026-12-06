@@ -24,7 +24,8 @@ import {
   estimateTileCost,
   recordTilePictures,
   renderTile,
-  tileJobResult
+  tileJobResult,
+  type TileRecordingProgress
 } from './render'
 import {
   emptyTileSchedulerMetrics,
@@ -126,6 +127,7 @@ export class TiledSceneController {
   /** The tile bytes of the last frame's viewport, which a change of memory resizes the cache to. */
   private viewportBytes = 0
   private readonly pictureCache = new RenderChunkPictureCache()
+  private readonly recordingProgress: TileRecordingProgress = new WeakMap()
   private readonly tileCache = new TileImageCache()
   private readonly surfacePool = new TileSurfacePool()
   private readonly scheduler: TileScheduler
@@ -532,6 +534,7 @@ export class TiledSceneController {
       graph,
       index,
       this.pictureCache,
+      this.recordingProgress,
       job.key,
       { now: this.now, remainingMs },
       (chunk) => {
