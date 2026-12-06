@@ -40,7 +40,7 @@ import {
   drawTextOwnPaints,
   hasOverflowPathTextPaint,
   renderText,
-  withSavedBaselineOnCanvasPixels
+  withSavedBaselineOnDevicePixels
 } from './text/draw/text'
 import { stickyPlaceholderNode } from './text/placeholder'
 import { beginTexture, endTexture, visibleTexture } from './texture/render'
@@ -458,7 +458,7 @@ export function renderShape(
   node: SceneNode,
   graph: SceneGraph
 ): void {
-  withSavedBaselineOnCanvasPixels(r, canvas, node, () => {
+  withSavedBaselineOnDevicePixels(r, canvas, node, () => {
     if (r.viewportImageRendering || shapeEffects(node).length === 0) {
       r.renderShapeUncached(canvas, node, graph)
       return

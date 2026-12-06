@@ -10,7 +10,7 @@ import {
 import { expectDefined } from '@open-pencil/test-support/assert'
 
 import { SkiaRenderer } from '#core/canvas/renderer/skia'
-import { withSavedBaselineOnCanvasPixels } from '#core/canvas/text/draw/text'
+import { withSavedBaselineOnDevicePixels } from '#core/canvas/text/draw/text'
 import { getCanvasKit } from '#core/canvaskit'
 
 let ck: Awaited<ReturnType<typeof getCanvasKit>>
@@ -261,7 +261,7 @@ describe('saved glyph baselines on whole canvas pixels', () => {
       canvas.translate(0, 0.5)
       canvas.rotate(degrees, 0, 0)
       const before = canvas.getTotalMatrix()
-      withSavedBaselineOnCanvasPixels(renderer, canvas, node, () => {
+      withSavedBaselineOnDevicePixels(renderer, canvas, node, () => {
         expect(canvas.getTotalMatrix()).toEqual(before)
       })
     } finally {
@@ -286,7 +286,7 @@ describe('saved glyph baselines on whole canvas pixels', () => {
       const canvas = surface.getCanvas()
       canvas.translate(0, 0.5)
       const before = canvas.getTotalMatrix()
-      withSavedBaselineOnCanvasPixels(renderer, canvas, node, () => {
+      withSavedBaselineOnDevicePixels(renderer, canvas, node, () => {
         expect(canvas.getTotalMatrix()).toEqual(before)
       })
       expect(rotationReads).toBe(0)

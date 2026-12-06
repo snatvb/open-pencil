@@ -6,7 +6,7 @@ import type { SkiaRenderer } from '#core/canvas/renderer/skia'
 import { withTextParagraph } from '#core/canvas/text'
 import {
   canDrawSavedText,
-  canvasPixelBaselineOffset,
+  devicePixelBaselineOffset,
   drawDerivedText,
   drawsSavedText,
   hasRotatedDerivedGlyphs
@@ -153,11 +153,11 @@ function savedBaselineOffset(r: SkiaRenderer, canvas: Canvas, node: SceneNode): 
   if (!first || !drawsOnlySavedGlyphs(r, node) || hasRotatedDerivedGlyphs(node)) {
     return 0
   }
-  return canvasPixelBaselineOffset(canvas, first.y)
+  return devicePixelBaselineOffset(canvas, first.y)
 }
 
 /** Moves the whole layer, so its saved strokes, emoji, and effects stay on its snapped glyphs. */
-export function withSavedBaselineOnCanvasPixels(
+export function withSavedBaselineOnDevicePixels(
   r: SkiaRenderer,
   canvas: Canvas,
   node: SceneNode,
