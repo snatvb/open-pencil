@@ -117,6 +117,61 @@ describe('layers a mode switch sets aside', () => {
     expect(layerNamed(graph, chip.id, 'Badge').opacity).toBe(0.3)
   })
 
+  test('redoing a detach drops the set-aside layers again, and undoing it once more brings them back', () => {
+    const { editor, graph, collection, compact, roomy, chip } = withOwnLayers()
+    const badgeId = layerNamed(graph, chip.id, 'Badge').id
+    editor.updateNodeWithUndo(badgeId, { opacity: 0.3 })
+    showMode(editor, collection.id, roomy)
+    const keptBefore = keptNodeCount(graph)
+
+    editor.select([chip.id])
+    editor.detachInstance()
+    editor.undo.undo()
+    expect(keptNodeCount(graph)).toBe(keptBefore)
+    editor.undo.redo()
+    expect(chip.type).toBe('FRAME')
+    expect(keptNodeCount(graph)).toBe(0)
+    editor.undo.undo()
+    showMode(editor, collection.id, compact)
+
+    expect(layerNamed(graph, chip.id, 'Badge').id).toBe(badgeId)
+    expect(layerNamed(graph, chip.id, 'Badge').opacity).toBe(0.3)
+  })
+
+  test('a delete undone, redone, and undone again brings back the layers a mode switch set aside', () => {
+    const { editor, graph, collection, compact, roomy, chip } = withOwnLayers()
+    const badgeId = layerNamed(graph, chip.id, 'Badge').id
+    editor.updateNodeWithUndo(badgeId, { opacity: 0.3 })
+    showMode(editor, collection.id, roomy)
+
+    editor.select([chip.id])
+    editor.deleteSelected()
+    editor.undo.undo()
+    editor.undo.redo()
+    expect(graph.getNode(chip.id)).toBeUndefined()
+    editor.undo.undo()
+    showMode(editor, collection.id, compact)
+
+    expect(layerNamed(graph, chip.id, 'Badge').id).toBe(badgeId)
+    expect(layerNamed(graph, chip.id, 'Badge').opacity).toBe(0.3)
+  })
+
+  test('a variant chosen while layers are set aside, undone and redone, keeps them', () => {
+    const { editor, graph, collection, compact, roomy, chip } = withOwnLayers()
+    const badgeId = layerNamed(graph, chip.id, 'Badge').id
+    editor.updateNodeWithUndo(badgeId, { opacity: 0.3 })
+    showMode(editor, collection.id, roomy)
+
+    editor.switchInstanceVariant(chip.id, 'Scale', 'tight')
+    editor.undo.undo()
+    editor.undo.redo()
+    editor.undo.undo()
+    showMode(editor, collection.id, compact)
+
+    expect(layerNamed(graph, chip.id, 'Badge').id).toBe(badgeId)
+    expect(layerNamed(graph, chip.id, 'Badge').opacity).toBe(0.3)
+  })
+
   test('undoing a delete brings back the layers a mode switch set aside', () => {
     const { editor, graph, collection, compact, roomy, chip } = withOwnLayers()
     const badgeId = layerNamed(graph, chip.id, 'Badge').id

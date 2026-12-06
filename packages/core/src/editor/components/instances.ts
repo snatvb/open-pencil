@@ -1,6 +1,14 @@
+import { uniq } from 'es-toolkit'
+
 import type { SceneNode } from '@open-pencil/scene-graph'
 import { getAxisAlignedWorldBounds, getWorldMatrix } from '@open-pencil/scene-graph/coordinate'
-import { canCreateInstance } from '@open-pencil/scene-graph/instances'
+import {
+  canCreateInstance,
+  forgetKeptCopiesIn,
+  keepCopiesAgain,
+  keptCopiesWithin,
+  subtreeIds
+} from '@open-pencil/scene-graph/instances'
 import Matrix from '@open-pencil/scene-graph/matrix'
 import type { Vector } from '@open-pencil/scene-graph/primitives'
 
@@ -51,7 +59,20 @@ function alignInstanceWorldBounds(
   })
 }
 
+function handleDroppedKeptCopiesReplay(ctx: EditorContext): void {
+  ctx.handleUndoChange('dropped-kept-copies', (change, side) => {
+    if (side === 'before') {
+      keepCopiesAgain(ctx.graph, structuredClone(change.copies))
+      return
+    }
+    for (const parentId of uniq(change.copies.map((copy) => copy.parentId))) {
+      forgetKeptCopiesIn(ctx.graph, parentId)
+    }
+  })
+}
+
 export function createComponentInstanceActions(ctx: EditorContext) {
+  handleDroppedKeptCopiesReplay(ctx)
   function createInstance(
     componentId: string,
     x?: number,
@@ -91,10 +112,19 @@ export function createComponentInstanceActions(ctx: EditorContext) {
   function detachInstance(selectedNode: SceneNode | undefined) {
     if (selectedNode?.type !== 'INSTANCE') return
 
-    recordEdit(ctx, { label: 'Detach instance', selection: 'keep' }, () => {
-      // Detaching rewrites the instance in place, so it is reported first to be recorded.
-      ctx.graph.willChangeNode(ctx.graph.getNode(selectedNode.id))
-      ctx.graph.detachInstance(selectedNode.id)
+    const label = 'Detach instance'
+    const dropped = structuredClone(
+      keptCopiesWithin(ctx.graph, subtreeIds(ctx.graph, selectedNode))
+    )
+    ctx.undo.runBatch(label, () => {
+      recordEdit(ctx, { label, selection: 'keep' }, () => {
+        // Detaching rewrites the instance in place, so it is reported first to be recorded.
+        ctx.graph.willChangeNode(ctx.graph.getNode(selectedNode.id))
+        ctx.graph.detachInstance(selectedNode.id)
+      })
+      if (dropped.length > 0) {
+        ctx.undo.push({ label, changes: [{ kind: 'dropped-kept-copies', copies: dropped }] })
+      }
     })
     ctx.setSelectedIds(new Set([selectedNode.id]))
     ctx.requestRender()
