@@ -117,11 +117,7 @@ export function createComponentInstanceActions(ctx: EditorContext) {
       keptCopiesWithin(ctx.graph, subtreeIds(ctx.graph, selectedNode))
     )
     ctx.undo.runBatch(label, () => {
-      recordEdit(ctx, { label, selection: 'keep' }, () => {
-        // Detaching rewrites the instance in place, so it is reported first to be recorded.
-        ctx.graph.willChangeNode(ctx.graph.getNode(selectedNode.id))
-        ctx.graph.detachInstance(selectedNode.id)
-      })
+      recordEdit(ctx, { label, selection: 'keep' }, () => ctx.graph.detachInstance(selectedNode.id))
       if (dropped.length > 0) {
         ctx.undo.push({ label, changes: [{ kind: 'dropped-kept-copies', copies: dropped }] })
       }
