@@ -4,13 +4,7 @@ import { textVerticalOffset } from '@open-pencil/scene-graph/text'
 
 import type { SkiaRenderer } from '#core/canvas/renderer/skia'
 import { withTextParagraph } from '#core/canvas/text'
-import {
-  canDrawSavedText,
-  devicePixelBaselineOffset,
-  drawDerivedText,
-  drawsSavedText,
-  hasRotatedDerivedGlyphs
-} from '#core/canvas/text/derived'
+import { canDrawSavedText, drawDerivedText, drawsSavedText } from '#core/canvas/text/derived'
 import { drawLaidOutEmoji, drawSavedEmoji } from '#core/canvas/text/emoji'
 import type { ParagraphBuildOptions } from '#core/canvas/text/paint'
 import { DEFAULT_FONT_SIZE } from '#core/constants'
@@ -146,35 +140,6 @@ function drawsSaved(r: SkiaRenderer, node: SceneNode): boolean {
 /** Whether every fill of the text draws its saved glyphs, on its path or for want of its fonts. */
 export function drawsOnlySavedGlyphs(r: SkiaRenderer, node: SceneNode): boolean {
   return (node.derivedTextGlyphs?.length ?? 0) > 0 && drawsSaved(r, node) && drawsSavedText(node)
-}
-
-function savedBaselineOffset(r: SkiaRenderer, canvas: Canvas, node: SceneNode): number {
-  const first = node.derivedTextGlyphs?.[0]
-  if (!first || hasRotatedDerivedGlyphs(node) || !drawsOnlySavedGlyphs(r, node)) {
-    return 0
-  }
-  return devicePixelBaselineOffset(canvas, first.y)
-}
-
-/** Moves the whole layer, so its saved strokes, emoji, and effects stay on its snapped glyphs. */
-export function withSavedBaselineOnDevicePixels(
-  r: SkiaRenderer,
-  canvas: Canvas,
-  node: SceneNode,
-  draw: () => void
-): void {
-  const offset = node.type === 'TEXT' ? savedBaselineOffset(r, canvas, node) : 0
-  if (offset === 0) {
-    draw()
-    return
-  }
-  canvas.save()
-  try {
-    canvas.translate(0, offset)
-    draw()
-  } finally {
-    canvas.restore()
-  }
 }
 
 /** Whether a fill of the text draws its saved glyphs, while another may lay it out live. */

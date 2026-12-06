@@ -39,8 +39,7 @@ import {
   drawTextEmoji,
   drawTextOwnPaints,
   hasOverflowPathTextPaint,
-  renderText,
-  withSavedBaselineOnDevicePixels
+  renderText
 } from './text/draw/text'
 import { stickyPlaceholderNode } from './text/placeholder'
 import { beginTexture, endTexture, visibleTexture } from './texture/render'
@@ -458,15 +457,15 @@ export function renderShape(
   node: SceneNode,
   graph: SceneGraph
 ): void {
-  withSavedBaselineOnDevicePixels(r, canvas, node, () => {
-    if (r.viewportImageRendering || shapeEffects(node).length === 0) {
-      r.renderShapeUncached(canvas, node, graph)
-      return
-    }
-    drawShapeThroughNodePicture(r, canvas, node, (target) =>
-      r.renderShapeUncached(target, node, graph)
-    )
-  })
+  const effects = shapeEffects(node)
+  if (r.viewportImageRendering || effects.length === 0) {
+    r.renderShapeUncached(canvas, node, graph)
+    return
+  }
+
+  drawShapeThroughNodePicture(r, canvas, node, (target) =>
+    r.renderShapeUncached(target, node, graph)
+  )
 }
 
 /** Draws a shape with its own effects: Figma puts inner shadows over fills and under strokes. */
