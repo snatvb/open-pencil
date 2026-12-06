@@ -59,6 +59,7 @@ export {
   keptCopiesWithin,
   keptNode,
   keptNodeCount,
+  observeDroppedKeptCopies,
   subtreeIds,
   takeKeptCopy,
   updateNodeOrKept,

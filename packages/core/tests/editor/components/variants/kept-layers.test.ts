@@ -138,6 +138,50 @@ describe('layers a mode switch sets aside', () => {
     expect(layerNamed(graph, chip.id, 'Badge').opacity).toBe(0.3)
   })
 
+  test('a script’s detach undone, redone, and undone again brings back the set-aside layers', () => {
+    const { editor, graph, collection, compact, roomy, chip } = withOwnLayers()
+    const badgeId = layerNamed(graph, chip.id, 'Badge').id
+    editor.updateNodeWithUndo(badgeId, { opacity: 0.3 })
+    showMode(editor, collection.id, roomy)
+    const keptBefore = keptNodeCount(graph)
+
+    editor.recordEdit({ label: 'Script' }, () => {
+      expectDefined(new FigmaAPI(graph).getNodeById(chip.id)).detachInstance()
+    })
+    expect(keptNodeCount(graph)).toBe(0)
+    editor.undo.undo()
+    expect(keptNodeCount(graph)).toBe(keptBefore)
+    editor.undo.redo()
+    expect(keptNodeCount(graph)).toBe(0)
+    editor.undo.undo()
+    showMode(editor, collection.id, compact)
+
+    expect(chip.type).toBe('INSTANCE')
+    expect(layerNamed(graph, chip.id, 'Badge').id).toBe(badgeId)
+    expect(layerNamed(graph, chip.id, 'Badge').opacity).toBe(0.3)
+  })
+
+  test('a script that fails after a detach gives the set-aside layers back', () => {
+    const { editor, graph, collection, compact, roomy, chip } = withOwnLayers()
+    const badgeId = layerNamed(graph, chip.id, 'Badge').id
+    editor.updateNodeWithUndo(badgeId, { opacity: 0.3 })
+    showMode(editor, collection.id, roomy)
+    const keptBefore = keptNodeCount(graph)
+
+    expect(() =>
+      editor.recordEdit({ label: 'Script' }, () => {
+        expectDefined(new FigmaAPI(graph).getNodeById(chip.id)).detachInstance()
+        throw new Error('Script failed')
+      })
+    ).toThrow('Script failed')
+    expect(keptNodeCount(graph)).toBe(keptBefore)
+    showMode(editor, collection.id, compact)
+
+    expect(chip.type).toBe('INSTANCE')
+    expect(layerNamed(graph, chip.id, 'Badge').id).toBe(badgeId)
+    expect(layerNamed(graph, chip.id, 'Badge').opacity).toBe(0.3)
+  })
+
   test('a delete undone, redone, and undone again brings back the layers a mode switch set aside', () => {
     const { editor, graph, collection, compact, roomy, chip } = withOwnLayers()
     const badgeId = layerNamed(graph, chip.id, 'Badge').id

@@ -5,9 +5,7 @@ import { getAxisAlignedWorldBounds, getWorldMatrix } from '@open-pencil/scene-gr
 import {
   canCreateInstance,
   forgetKeptCopiesIn,
-  keepCopiesAgain,
-  keptCopiesWithin,
-  subtreeIds
+  keepCopiesAgain
 } from '@open-pencil/scene-graph/instances'
 import Matrix from '@open-pencil/scene-graph/matrix'
 import type { Vector } from '@open-pencil/scene-graph/primitives'
@@ -112,16 +110,9 @@ export function createComponentInstanceActions(ctx: EditorContext) {
   function detachInstance(selectedNode: SceneNode | undefined) {
     if (selectedNode?.type !== 'INSTANCE') return
 
-    const label = 'Detach instance'
-    const dropped = structuredClone(
-      keptCopiesWithin(ctx.graph, subtreeIds(ctx.graph, selectedNode))
+    recordEdit(ctx, { label: 'Detach instance', selection: 'keep' }, () =>
+      ctx.graph.detachInstance(selectedNode.id)
     )
-    ctx.undo.runBatch(label, () => {
-      recordEdit(ctx, { label, selection: 'keep' }, () => ctx.graph.detachInstance(selectedNode.id))
-      if (dropped.length > 0) {
-        ctx.undo.push({ label, changes: [{ kind: 'dropped-kept-copies', copies: dropped }] })
-      }
-    })
     ctx.setSelectedIds(new Set([selectedNode.id]))
     ctx.requestRender()
   }

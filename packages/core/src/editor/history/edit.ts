@@ -1,4 +1,11 @@
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
+import {
+  keepCopiesAgain,
+  keptNode,
+  observeDroppedKeptCopies,
+  type KeptCopy
+} from '@open-pencil/scene-graph/instances'
+import { appendAll } from '@open-pencil/std/arrays'
 
 import {
   captureDocumentChange,
@@ -65,6 +72,45 @@ function foldsIntoOuterEdit(options: RecordEditOptions): boolean {
   return !options.joinStep && !options.onRecorded && options.push !== false && !options.ownStep
 }
 
+function collectDroppedKeptCopies(graph: SceneGraph) {
+  const dropped: KeptCopy[] = []
+  let waitingOutside = false
+  const stopWaits = graph.observeNodeChanges({
+    before: () => undefined,
+    created: () => undefined,
+    pause: () => {
+      waitingOutside = true
+    },
+    resume: () => {
+      waitingOutside = false
+    }
+  })
+  const stopDrops = observeDroppedKeptCopies(graph, (copies) => {
+    if (!waitingOutside) {
+      appendAll(dropped, copies)
+    }
+  })
+  return {
+    dropped,
+    stop: () => {
+      stopDrops()
+      stopWaits()
+    }
+  }
+}
+
+function withDroppedKeptCopies(
+  graph: SceneGraph,
+  entry: EditorUndoEntry,
+  dropped: KeptCopy[]
+): EditorUndoEntry {
+  const copies = dropped.filter((copy) => !copy.nodes.some((node) => keptNode(graph, node.id)))
+  if (copies.length === 0) {
+    return entry
+  }
+  return { ...entry, changes: [{ kind: 'dropped-kept-copies', copies }, ...entry.changes] }
+}
+
 function begin(ctx: EditorContext, options: RecordEditOptions) {
   const pageId = options.pageId ?? ctx.state.currentPageId
   const requested = options.selection ?? 'clear'
@@ -73,16 +119,25 @@ function begin(ctx: EditorContext, options: RecordEditOptions) {
     typeof requested === 'string' ? [...ctx.state.selectedIds] : [...requested.before]
   const graph = ctx.graph
   const finish = captureDocumentChange(graph, pageId)
+  const { dropped, stop: stopDropped } = collectDroppedKeptCopies(graph)
   const selection = (): SelectionChange =>
     policy === 'restore' ? { before: selectedBefore, after: [...ctx.state.selectedIds] } : policy
   /** Ends the edit; true when it left no step, rolled back or changing nothing. */
   return (failed: boolean): boolean => {
-    const change = finish()
+    let change: DocumentChange
+    try {
+      change = finish()
+    } finally {
+      stopDropped()
+    }
     // An edit that ends after the editor replaced its document, as one awaiting a download can,
     // changed that document, not the one open now: no step of it enters the history, and a
     // failure is rolled back in the document it changed.
     if (ctx.graph !== graph) {
       if (failed && !isEmptyDocumentChange(change)) applyDocumentChange(graph, change, 'before')
+      if (failed) {
+        keepCopiesAgain(graph, dropped)
+      }
       options.onRecorded?.(emptyDocumentChange(pageId))
       return true
     }
@@ -96,6 +151,7 @@ function begin(ctx: EditorContext, options: RecordEditOptions) {
       if (!isEmptyDocumentChange(change)) {
         restoreDocumentChange(ctx, change, 'before', selection())
       }
+      keepCopiesAgain(graph, dropped)
       options.onRecorded?.(emptyDocumentChange(pageId))
       return true
     }
@@ -107,7 +163,11 @@ function begin(ctx: EditorContext, options: RecordEditOptions) {
     // An edit that changed nothing, such as a read-only script, leaves no empty step behind.
     if (!isEmptyDocumentChange(change)) {
       // The step holds the change and the selection ids, nothing of this edit's scope.
-      const entry = documentStep(options.label, change, selection(), options.coalesceKey)
+      const entry = withDroppedKeptCopies(
+        graph,
+        documentStep(options.label, change, selection(), options.coalesceKey),
+        dropped
+      )
       if (options.joinStep) ctx.undo.extendLastStep(entry)
       else if (options.ownStep) ctx.undo.pushStep(entry)
       else ctx.undo.push(entry)

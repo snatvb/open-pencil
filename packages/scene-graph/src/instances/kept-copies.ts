@@ -22,7 +22,10 @@ interface KeptCopies {
   deleting: string[]
 }
 
+type DroppedKeptCopiesListener = (copies: KeptCopy[]) => void
+
 const keptCopiesByGraph = new WeakMap<SceneGraph, KeptCopies>()
+const droppedListeners = new WeakMap<SceneGraph, Set<DroppedKeptCopiesListener>>()
 
 function storeOf(graph: SceneGraph): KeptCopies {
   const known = keptCopiesByGraph.get(graph)
@@ -208,8 +211,36 @@ export function subtreeIds(graph: SceneGraph, node: SceneNode): string[] {
   return [node.id, ...graph.getChildren(node.id).flatMap((child) => subtreeIds(graph, child))]
 }
 
+export function observeDroppedKeptCopies(
+  graph: SceneGraph,
+  listener: DroppedKeptCopiesListener
+): () => void {
+  const listeners = droppedListeners.get(graph) ?? new Set()
+  droppedListeners.set(graph, listeners)
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
+  }
+}
+
+function reportDropped(graph: SceneGraph, nodeIds: string[]): void {
+  const listeners = droppedListeners.get(graph)
+  if (!listeners?.size) {
+    return
+  }
+  const dropped = keptCopiesWithin(graph, nodeIds)
+  if (dropped.length === 0) {
+    return
+  }
+  for (const listener of listeners) {
+    listener(structuredClone(dropped))
+  }
+}
+
 export function forgetKeptCopiesWithin(graph: SceneGraph, nodeIds: Iterable<string>): void {
-  for (const id of nodeIds) {
+  const ids = [...nodeIds]
+  reportDropped(graph, ids)
+  for (const id of ids) {
     forgetKeptCopiesIn(graph, id)
   }
 }
