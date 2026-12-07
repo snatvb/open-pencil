@@ -37,6 +37,7 @@ import {
   syncBindingFields
 } from './protection'
 import { followComponentLayers, type KeepsBoundVariant } from './swap'
+import { modesOfSwappedInstance } from './swapped-modes'
 import {
   applySyncedStrokeLines,
   cloneChildrenWithMapping,
@@ -340,13 +341,18 @@ export function swapInstanceComponent(
   if (instance.parentId && !canCreateInstance(graph, componentId, instance.parentId)) return
 
   const previousComponent = namedAfter(graph, instance, component)
+  const replaced = instanceMainComponent(graph, instance)
   adoptTemplateOverrides(graph, instance)
   const nested = recordNestedSwap(graph, instance, componentId, authored)
   const source = sourceInTargetCoordinates(component, instance.componentScale)
   const own = ownSyncedProps(graph, instance, source)
+  const modes = own.kept('variableModes')
+    ? modesOfSwappedInstance(graph, instance, replaced, source)
+    : {}
   const updates: Partial<SceneNode> = {
     componentId,
     ...own.updates,
+    ...modes,
     ...(nested ? {} : withSavedComponent(instance, savedComponentAfterSwap(instance, authored)))
   }
   if (!authored) {
