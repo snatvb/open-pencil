@@ -24,6 +24,10 @@ export interface ModeScope {
   readonly expandedComponent?: NodeChange
 }
 
+export interface SavedSizeUse {
+  readonly pinsSize: boolean
+}
+
 const NO_MODES: ModesByCollection = new Map()
 const NO_CLAIMS: readonly ModeClaim[] = []
 const extractedModes = new WeakMap<object, ModeLayer>()
@@ -225,7 +229,7 @@ export function createModeScopes(index: InterpreterIndex) {
       occurrence: InstanceOccurrence,
       source: NodeChange,
       scope: ModeScope,
-      pinsSize: boolean
+      { pinsSize }: SavedSizeUse
     ): void {
       if (source.type !== 'INSTANCE' || !source.size) {
         return
