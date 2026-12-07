@@ -13,7 +13,11 @@ import {
   RenderChunkPictureCache
 } from '#core/canvas/renderer/chunks'
 import { type TileKey, tileWorldBounds } from '#core/canvas/renderer/tiles'
-import { recordTilePictures, tileChunks } from '#core/canvas/renderer/tiles/render'
+import {
+  recordTilePictures,
+  tileChunks,
+  type TileRecordingProgress
+} from '#core/canvas/renderer/tiles/render'
 
 const LAYERS_PER_ROW = 20
 const ROWS = 10
@@ -75,6 +79,7 @@ function countingPictureCache() {
 function recordUntilComplete(
   scene: ReturnType<typeof crowdedTile>,
   pictures: ReturnType<typeof countingPictureCache>,
+  progress: TileRecordingProgress,
   betweenFrames: (frame: number) => void = () => undefined
 ) {
   const recorded: RenderChunk[] = []
@@ -86,6 +91,7 @@ function recordUntilComplete(
       scene.graph,
       scene.index,
       pictures.cache,
+      progress,
       scene.key,
       { now: () => pictures.counts.ticks, remainingMs: RECORDINGS_PER_FRAME },
       (chunk) => recorded.push(chunk)
@@ -113,7 +119,7 @@ describe('recording a tile over several frames', () => {
     const chunkCount = tileChunks(scene.index, scene.key).length
     expect(chunkCount).toBe(LAYER_COUNT)
 
-    const { recorded, frames } = recordUntilComplete(scene, pictures)
+    const { recorded, frames } = recordUntilComplete(scene, pictures, new WeakMap())
 
     expect(frames).toBeGreaterThan(LAYER_COUNT / (RECORDINGS_PER_FRAME + 1))
     expect(uniq(recorded.map((chunk) => chunk.id))).toHaveLength(chunkCount)
@@ -126,7 +132,7 @@ describe('recording a tile over several frames', () => {
     const pictures = countingPictureCache()
     const [first] = tileChunks(scene.index, scene.key)
 
-    const { recorded } = recordUntilComplete(scene, pictures, (frame) => {
+    const { recorded } = recordUntilComplete(scene, pictures, new WeakMap(), (frame) => {
       if (frame === 2) {
         pictures.cache.invalidate(first.id)
       }
@@ -142,7 +148,7 @@ describe('recording a tile over several frames', () => {
     const bounds = tileWorldBounds(scene.key)
     let addedId = ''
 
-    const { recorded, frames } = recordUntilComplete(scene, pictures, (frame) => {
+    const { recorded, frames } = recordUntilComplete(scene, pictures, new WeakMap(), (frame) => {
       if (frame !== 2) {
         return
       }

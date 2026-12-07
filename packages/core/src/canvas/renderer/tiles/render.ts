@@ -303,7 +303,7 @@ export function estimateTileCost(
   return costs.estimate(key, chunks.length)
 }
 
-const recordingProgress = new WeakMap<readonly RenderChunk[], number>()
+export type TileRecordingProgress = WeakMap<readonly RenderChunk[], number>
 
 /**
  * Recording a chunk's picture is the dear part of a tile, so a tile whose chunks are not all
@@ -316,13 +316,14 @@ export function recordTilePictures(
   graph: SceneGraph,
   index: RenderChunkIndex,
   pictureCache: RenderChunkPictureCache,
+  progress: TileRecordingProgress,
   key: TileKey,
   budget: { now: () => number; remainingMs: number },
   onRecorded: (chunk: RenderChunk) => void
 ): boolean {
   const deadline = budget.now() + budget.remainingMs
   const chunks = tileChunks(index, key)
-  const start = recordingProgress.get(chunks) ?? 0
+  const start = progress.get(chunks) ?? 0
   let recorded = 0
   // Pictures record at the tile's detail, so their image previews suit its level.
   const previousDetail = renderer.images.detailScale
@@ -334,7 +335,7 @@ export function recordTilePictures(
       if (chunk.kind === 'subtree' && !chunk.interruptible) continue
       if (pictureCache.has(renderer, chunk)) continue
       if (recorded > 0 && budget.now() >= deadline) {
-        recordingProgress.set(chunks, position)
+        progress.set(chunks, position)
         return false
       }
       pictureCache.get(renderer, graph, chunk)
@@ -344,6 +345,6 @@ export function recordTilePictures(
   } finally {
     renderer.images.detailScale = previousDetail
   }
-  recordingProgress.delete(chunks)
+  progress.delete(chunks)
   return true
 }
