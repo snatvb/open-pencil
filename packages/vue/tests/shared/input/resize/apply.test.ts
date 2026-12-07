@@ -3,9 +3,10 @@ import { describe, expect, test } from 'bun:test'
 import { createEditor } from '@open-pencil/core'
 import type { SceneNode } from '@open-pencil/scene-graph'
 import { getWorldMatrix } from '@open-pencil/scene-graph/coordinate'
-import { hasInstanceOverride } from '@open-pencil/scene-graph/instances'
+import { hasInstanceOverride, keptNode } from '@open-pencil/scene-graph/instances'
 import Matrix from '@open-pencil/scene-graph/matrix'
 import { createResizeSnapshot } from '@open-pencil/scene-graph/resize'
+import { expectDefined } from '@open-pencil/test-support/assert'
 
 import {
   applyResize,
@@ -365,5 +366,67 @@ describe('resizing a turned layer', () => {
       flipY: false
     })
     editor.dispose()
+  })
+})
+
+function restoredBadge() {
+  const editor = createEditor()
+  const { graph } = editor
+  const page = editor.state.currentPageId
+  const collection = graph.createCollection('Density')
+  const compact = collection.defaultModeId
+  const roomy = expectDefined(graph.createMode(collection.id, 'Roomy'))
+  const scale = graph.createVariable('Scale', 'STRING', collection.id, 'tight')
+  scale.valuesByMode[roomy] = 'loose'
+  const set = graph.createNode('COMPONENT_SET', page, {
+    componentPropertyDefinitions: [
+      { id: 'prop:scale', name: 'Scale', type: 'VARIANT', defaultValue: 'tight' }
+    ]
+  })
+  const tight = graph.createNode('COMPONENT', set.id, {
+    componentPropertyValues: { Scale: 'tight' }
+  })
+  graph.createNode('COMPONENT', set.id, { componentPropertyValues: { Scale: 'loose' } })
+  graph.createNode('RECTANGLE', tight.id, { name: 'Badge', width: 4, height: 4 })
+  const frame = graph.createNode('FRAME', page)
+  const chip = expectDefined(
+    graph.createInstance(tight.id, frame.id, { variantBindings: { 'prop:scale': scale.id } })
+  )
+  const badgeId = expectDefined(graph.getChildren(chip.id)[0]).id
+  const setMode = (modeId: string) =>
+    editor.updateNodeWithUndo(frame.id, { variableModes: { [collection.id]: modeId } })
+  editor.updateNodeWithUndo(badgeId, { opacity: 0.3 })
+  setMode(roomy)
+  const sourceWhileAside = structuredClone(keptNode(graph, badgeId)?.source)
+  setMode(compact)
+  return { editor, badge: expectDefined(graph.getNode(badgeId)), sourceWhileAside }
+}
+
+describe('resizing a layer a mode switch brought back', () => {
+  test('a cancelled drag leaves the layer set aside again as it was', () => {
+    const { editor, badge, sourceWhileAside } = restoredBadge()
+    try {
+      const resize = drag(badge)
+      applyResize(resize, badge.width + 10, 2, false, editor, true)
+      cancelResizePreview(resize, editor)
+      editor.undo.undo()
+      expect(keptNode(editor.graph, badge.id)?.source).toEqual(expectDefined(sourceWhileAside))
+    } finally {
+      editor.dispose()
+    }
+  })
+
+  test('undoing a committed drag and the switch leaves the layer set aside as it was', () => {
+    const { editor, badge, sourceWhileAside } = restoredBadge()
+    try {
+      const resize = drag(badge)
+      applyResize(resize, badge.width + 10, 2, false, editor, true)
+      commitResizePreview(resize, editor)
+      editor.undo.undo()
+      editor.undo.undo()
+      expect(keptNode(editor.graph, badge.id)?.source).toEqual(expectDefined(sourceWhileAside))
+    } finally {
+      editor.dispose()
+    }
   })
 })

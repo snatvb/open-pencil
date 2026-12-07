@@ -1,11 +1,10 @@
-import { uniq } from 'es-toolkit'
-
 import type { SceneNode } from '@open-pencil/scene-graph'
 import { getAxisAlignedWorldBounds, getWorldMatrix } from '@open-pencil/scene-graph/coordinate'
 import {
   canCreateInstance,
-  forgetKeptCopiesIn,
-  keepCopiesAgain
+  forgetKeptLayers,
+  keepCopiesAgain,
+  stopKeepingCopies
 } from '@open-pencil/scene-graph/instances'
 import Matrix from '@open-pencil/scene-graph/matrix'
 import type { Vector } from '@open-pencil/scene-graph/primitives'
@@ -57,20 +56,25 @@ function alignInstanceWorldBounds(
   })
 }
 
-function handleDroppedKeptCopiesReplay(ctx: EditorContext): void {
+function handleKeptCopiesReplay(ctx: EditorContext): void {
   ctx.handleUndoChange('dropped-kept-copies', (change, side) => {
     if (side === 'before') {
-      keepCopiesAgain(ctx.graph, structuredClone(change.copies))
-      return
+      keepCopiesAgain(ctx.graph, change.copies)
+    } else {
+      forgetKeptLayers(ctx.graph, change.copies)
     }
-    for (const parentId of uniq(change.copies.map((copy) => copy.parentId))) {
-      forgetKeptCopiesIn(ctx.graph, parentId)
+  })
+  ctx.handleUndoChange('kept-copies', (change, side) => {
+    if (side === change.keptOn) {
+      keepCopiesAgain(ctx.graph, change.copies)
+    } else {
+      stopKeepingCopies(ctx.graph, change.copies)
     }
   })
 }
 
 export function createComponentInstanceActions(ctx: EditorContext) {
-  handleDroppedKeptCopiesReplay(ctx)
+  handleKeptCopiesReplay(ctx)
   function createInstance(
     componentId: string,
     x?: number,

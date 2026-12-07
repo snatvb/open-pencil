@@ -79,6 +79,12 @@ export interface DroppedKeptCopiesUndoChange {
   copies: KeptCopy[]
 }
 
+export interface KeptCopiesUndoChange {
+  kind: 'kept-copies'
+  copies: KeptCopy[]
+  keptOn: UndoSide
+}
+
 /**
  * Every kind of change an undo step holds. Each is plain data that `structuredClone` copies and
  * no closure, live layer, or graph is held by, so a history can be stored and replayed into a
@@ -87,6 +93,7 @@ export interface DroppedKeptCopiesUndoChange {
 export type UndoChange =
   | DocumentUndoChange
   | DroppedKeptCopiesUndoChange
+  | KeptCopiesUndoChange
   | PathSessionUndoChange
   | PenPathUndoChange
   | SlideViewUndoChange
@@ -140,6 +147,9 @@ export function createUndoReplay(getContext: () => EditorContext) {
         return
       case 'dropped-kept-copies':
         handlers['dropped-kept-copies']?.(change, side)
+        return
+      case 'kept-copies':
+        handlers['kept-copies']?.(change, side)
     }
   }
 

@@ -3,7 +3,7 @@ import { isEqual } from 'es-toolkit/predicate'
 import { appendAll } from '@open-pencil/std/arrays'
 
 import { reapplyComponentPropertyAssignments } from '../components/properties'
-import { copyDerivedGlyphs, markCopySource } from '../copy'
+import { copyDerivedGlyphs, copyWrittenInPlace, markCopySource } from '../copy'
 import { TEXT_SHAPING_FIELDS } from '../fields/text'
 import type { SceneGraph } from '../graph'
 import { resizedChildRect } from '../resize'
@@ -195,7 +195,7 @@ function restoreKeptCopy(
     return undefined
   }
   for (const node of nodes) {
-    const { id, type, parentId, childIds: _childIds, ...props } = node
+    const { id, type, parentId, childIds: _childIds, ...props } = copyWrittenInPlace(node)
     graph.createNodeWithId(
       id,
       type,

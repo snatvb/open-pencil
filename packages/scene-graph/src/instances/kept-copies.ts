@@ -1,7 +1,9 @@
+import { partition } from 'es-toolkit/array'
 import { omitBy } from 'es-toolkit/object'
 import { isUndefined } from 'es-toolkit/predicate'
 
 import { appendAll } from '@open-pencil/std/arrays'
+import { randomHex } from '@open-pencil/std/random'
 
 import type { SceneGraph } from '../graph'
 import type { SceneNode } from '../types'
@@ -9,6 +11,7 @@ import { DEFAULT_HISTORY_LIMIT } from '../undo'
 import { cloneInstanceOverrideState, type InstanceOverrideState } from './overrides'
 
 export interface KeptCopy {
+  token: string
   parentId: string
   layerId: string
   nodes: SceneNode[]
@@ -18,14 +21,32 @@ export interface KeptCopy {
 interface KeptCopies {
   byParent: Map<string, Map<string, KeptCopy>>
   nodes: Map<string, SceneNode>
+  copyOfNode: Map<string, KeptCopy>
   deletions: string[][]
   deleting: string[]
 }
 
-type DroppedKeptCopiesListener = (copies: KeptCopy[]) => void
+export interface KeptCopyMove {
+  kind: 'dropped' | 'listed' | 'unlisted'
+  copy: KeptCopy
+}
+
+type KeptCopiesObserver = (move: KeptCopyMove) => void
 
 const keptCopiesByGraph = new WeakMap<SceneGraph, KeptCopies>()
-const droppedListeners = new WeakMap<SceneGraph, Set<DroppedKeptCopiesListener>>()
+const observersByGraph = new WeakMap<SceneGraph, Set<KeptCopiesObserver>>()
+
+function reportMoves(
+  graph: SceneGraph,
+  kind: KeptCopyMove['kind'],
+  copies: readonly KeptCopy[]
+): void {
+  for (const copy of copies) {
+    for (const observer of observersByGraph.get(graph) ?? []) {
+      observer({ kind, copy })
+    }
+  }
+}
 
 function storeOf(graph: SceneGraph): KeptCopies {
   const known = keptCopiesByGraph.get(graph)
@@ -35,6 +56,7 @@ function storeOf(graph: SceneGraph): KeptCopies {
   const store: KeptCopies = {
     byParent: new Map(),
     nodes: new Map(),
+    copyOfNode: new Map(),
     deletions: [],
     deleting: []
   }
@@ -50,13 +72,33 @@ export function keptNodeCount(graph: SceneGraph): number {
   return keptCopiesByGraph.get(graph)?.nodes.size ?? 0
 }
 
+function listedAt(graph: SceneGraph, parentId: string, layerId: string): KeptCopy | undefined {
+  return keptCopiesByGraph.get(graph)?.byParent.get(parentId)?.get(layerId)
+}
+
+function replaceKeptNode(store: KeptCopies, node: SceneNode, updated: SceneNode): void {
+  const copy = store.copyOfNode.get(node.id)
+  store.nodes.set(node.id, updated)
+  if (!copy) {
+    return
+  }
+  const replaced = { ...copy, nodes: copy.nodes.map((each) => (each === node ? updated : each)) }
+  store.byParent.get(copy.parentId)?.set(copy.layerId, replaced)
+  for (const each of replaced.nodes) {
+    if (store.copyOfNode.get(each.id) === copy) {
+      store.copyOfNode.set(each.id, replaced)
+    }
+  }
+}
+
 export function updateNodeOrKept(graph: SceneGraph, id: string, changes: Partial<SceneNode>): void {
-  const kept = graph.nodes.has(id) ? undefined : keptNode(graph, id)
-  if (!kept) {
+  const store = graph.nodes.has(id) ? undefined : keptCopiesByGraph.get(graph)
+  const kept = store?.nodes.get(id)
+  if (!store || !kept) {
     graph.updateNode(id, changes)
     return
   }
-  Object.assign(kept, omitBy(changes, isUndefined))
+  replaceKeptNode(store, kept, { ...kept, ...omitBy(changes, isUndefined) })
 }
 
 function list(graph: SceneGraph, kept: KeptCopy): void {
@@ -66,6 +108,7 @@ function list(graph: SceneGraph, kept: KeptCopy): void {
   byLayer.set(kept.layerId, kept)
   for (const node of kept.nodes) {
     store.nodes.set(node.id, node)
+    store.copyOfNode.set(node.id, kept)
   }
 }
 
@@ -79,6 +122,7 @@ function unlist(graph: SceneGraph, kept: KeptCopy): SceneNode[] {
   const unlisted = kept.nodes.filter((node) => store.nodes.get(node.id) === node)
   for (const node of unlisted) {
     store.nodes.delete(node.id)
+    store.copyOfNode.delete(node.id)
   }
   return unlisted
 }
@@ -99,6 +143,12 @@ function forgetDormantOverrides(graph: SceneGraph, kept: KeptCopy, gone: SceneNo
   }
 }
 
+function releaseReported(graph: SceneGraph, kept: KeptCopy): void {
+  const ids = kept.nodes.map((node) => node.id)
+  reportCopiesWithin(graph, 'unlisted', [kept], ids)
+  release(graph, kept)
+}
+
 function release(graph: SceneGraph, kept: KeptCopy): void {
   const gone = unlist(graph, kept)
   for (const node of gone) {
@@ -117,11 +167,13 @@ export function keepCopy(
   if (!parentId) {
     return
   }
-  const replaced = keptCopiesByGraph.get(graph)?.byParent.get(parentId)?.get(layerId)
+  const replaced = listedAt(graph, parentId, layerId)
   if (replaced) {
-    release(graph, replaced)
+    releaseReported(graph, replaced)
   }
-  list(graph, { parentId, layerId, nodes, ownerIds })
+  const kept = { token: randomHex(8), parentId, layerId, nodes, ownerIds }
+  list(graph, kept)
+  reportMoves(graph, 'listed', [kept])
 }
 
 export function takeKeptCopy(
@@ -129,15 +181,16 @@ export function takeKeptCopy(
   parentId: string,
   layerId: string
 ): SceneNode[] | undefined {
-  const kept = keptCopiesByGraph.get(graph)?.byParent.get(parentId)?.get(layerId)
+  const kept = listedAt(graph, parentId, layerId)
   if (!kept) {
     return undefined
   }
   if (kept.nodes.some((node) => graph.nodes.has(node.id))) {
-    release(graph, kept)
+    releaseReported(graph, kept)
     return undefined
   }
   unlist(graph, kept)
+  reportMoves(graph, 'unlisted', [kept])
   return kept.nodes
 }
 
@@ -211,45 +264,77 @@ export function subtreeIds(graph: SceneGraph, node: SceneNode): string[] {
   return [node.id, ...graph.getChildren(node.id).flatMap((child) => subtreeIds(graph, child))]
 }
 
-export function observeDroppedKeptCopies(
-  graph: SceneGraph,
-  listener: DroppedKeptCopiesListener
-): () => void {
-  const listeners = droppedListeners.get(graph) ?? new Set()
-  droppedListeners.set(graph, listeners)
-  listeners.add(listener)
+export function observeKeptCopies(graph: SceneGraph, observer: KeptCopiesObserver): () => void {
+  const observers = observersByGraph.get(graph) ?? new Set()
+  observersByGraph.set(graph, observers)
+  observers.add(observer)
   return () => {
-    listeners.delete(listener)
+    observers.delete(observer)
   }
 }
 
-function reportDropped(graph: SceneGraph, nodeIds: string[]): void {
-  const listeners = droppedListeners.get(graph)
-  if (!listeners?.size) {
+function reportCopiesWithin(
+  graph: SceneGraph,
+  kind: KeptCopyMove['kind'],
+  outer: KeptCopy[],
+  nodeIds: string[]
+): void {
+  if (!observersByGraph.get(graph)?.size) {
     return
   }
-  const dropped = keptCopiesWithin(graph, nodeIds)
-  if (dropped.length === 0) {
-    return
-  }
-  for (const listener of listeners) {
-    listener(structuredClone(dropped))
-  }
+  reportMoves(graph, kind, [...outer, ...keptCopiesWithin(graph, nodeIds)])
 }
 
 export function forgetKeptCopiesWithin(graph: SceneGraph, nodeIds: Iterable<string>): void {
   const ids = [...nodeIds]
-  reportDropped(graph, ids)
+  reportCopiesWithin(graph, 'dropped', [], ids)
   for (const id of ids) {
     forgetKeptCopiesIn(graph, id)
   }
 }
 
+function listedCopy(graph: SceneGraph, copy: KeptCopy): KeptCopy | undefined {
+  const listed = listedAt(graph, copy.parentId, copy.layerId)
+  return listed?.token === copy.token ? listed : undefined
+}
+
+function hasParent(graph: SceneGraph, kept: KeptCopy): boolean {
+  return graph.nodes.has(kept.parentId) || !!keptNode(graph, kept.parentId)
+}
+
+function keepAgain(graph: SceneGraph, kept: KeptCopy): void {
+  const free = !listedAt(graph, kept.parentId, kept.layerId)
+  if (free && !kept.nodes.some((node) => graph.nodes.has(node.id))) {
+    list(graph, kept)
+    reportMoves(graph, 'listed', [kept])
+  }
+}
+
 export function keepCopiesAgain(graph: SceneGraph, copies: readonly KeptCopy[]): void {
-  for (const kept of copies) {
-    const parentKnown = graph.nodes.has(kept.parentId) || !!keptNode(graph, kept.parentId)
-    if (parentKnown && !kept.nodes.some((node) => graph.nodes.has(node.id))) {
-      list(graph, kept)
+  let [ready, waiting] = partition(copies, (kept) => hasParent(graph, kept))
+  while (ready.length > 0) {
+    for (const kept of ready) {
+      keepAgain(graph, kept)
+    }
+    ;[ready, waiting] = partition(waiting, (kept) => hasParent(graph, kept))
+  }
+}
+
+export function stopKeepingCopies(graph: SceneGraph, copies: readonly KeptCopy[]): void {
+  for (const copy of copies) {
+    const listed = listedCopy(graph, copy)
+    if (listed) {
+      unlist(graph, listed)
+      reportMoves(graph, 'unlisted', [listed])
+    }
+  }
+}
+
+export function forgetKeptLayers(graph: SceneGraph, copies: readonly KeptCopy[]): void {
+  for (const copy of copies) {
+    const listed = listedAt(graph, copy.parentId, copy.layerId)
+    if (listed) {
+      release(graph, listed)
     }
   }
 }
@@ -273,6 +358,7 @@ function copyStore(store: KeptCopies): KeptCopies {
   return {
     byParent: new Map([...store.byParent].map(([id, byLayer]) => [id, new Map(byLayer)])),
     nodes: new Map(store.nodes),
+    copyOfNode: new Map(store.copyOfNode),
     deletions: store.deletions.map((deletion) => [...deletion]),
     deleting: [...store.deleting]
   }

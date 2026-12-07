@@ -281,6 +281,16 @@ export function copyConnectorEndpoint(endpoint: ConnectorEndpoint): ConnectorEnd
   return { ...endpoint, position: { ...endpoint.position } }
 }
 
+export function copyWrittenInPlace(node: SceneNode): SceneNode {
+  const { source, instanceOverrides } = node
+  return {
+    ...node,
+    childIds: [...node.childIds],
+    source: { ...source, fig: { ...source.fig, rawNodeFields: { ...source.fig.rawNodeFields } } },
+    instanceOverrides: cloneInstanceOverrideState(instanceOverrides)
+  }
+}
+
 function copyArcData(a: ArcData): ArcData {
   return { startingAngle: a.startingAngle, endingAngle: a.endingAngle, innerRadius: a.innerRadius }
 }

@@ -8,8 +8,13 @@ import {
   keepCopiesAgain,
   keepCopy,
   keptCopiesWithin,
+  keptNode,
   keptNodeCount,
-  takeKeptCopy
+  observeKeptCopies,
+  stopKeepingCopies,
+  takeKeptCopy,
+  updateNodeOrKept,
+  type KeptCopy
 } from '@open-pencil/scene-graph/instances'
 import { setInstanceOverride } from '@open-pencil/scene-graph/instances/overrides'
 import { DEFAULT_HISTORY_LIMIT } from '@open-pencil/scene-graph/undo'
@@ -174,5 +179,57 @@ describe('kept copies', () => {
     const [first, ...rest] = copies
     expect(takeKeptCopy(graph, present(first).instance.id, 'layer')).toBeUndefined()
     expect(keptNodeCount(graph)).toBe(rest.length)
+  })
+})
+
+function listedCopies(graph: SceneGraph) {
+  const listed: KeptCopy[] = []
+  const stop = observeKeptCopies(graph, (move) => {
+    if (move.kind === 'listed') {
+      listed.push(move.copy)
+    }
+  })
+  return { listed, stop }
+}
+
+describe('kept copies an undo step recorded', () => {
+  test('are listed again inside the copy that holds them, whatever order they come in', () => {
+    const { graph, instance, copy, inner } = instanceWithCopy()
+    setAside(graph, instance, inner, 'dot')
+    setAside(graph, instance, copy, 'layer')
+    const found = keptCopiesWithin(graph, [instance.id])
+
+    forgetKeptCopiesIn(graph, instance.id)
+    keepCopiesAgain(graph, found.toReversed())
+
+    expect(keptNodeCount(graph)).toBe(2)
+  })
+
+  test('are not listed over another copy of the same layer, nor stop it', () => {
+    const { graph, instance, copy } = instanceWithCopy()
+    const { listed, stop } = listedCopies(graph)
+    setAside(graph, instance, copy, 'layer')
+    takeKeptCopy(graph, instance.id, 'layer')
+    const other = graph.createNode('FRAME', instance.id, { name: 'Badge' })
+    setAside(graph, instance, other, 'layer')
+    stop()
+
+    keepCopiesAgain(graph, [present(listed[0])])
+    expect(keptNode(graph, copy.id)).toBeUndefined()
+    stopKeepingCopies(graph, [present(listed[0])])
+
+    expect(takeKeptCopy(graph, instance.id, 'layer')?.[0]?.id).toBe(other.id)
+  })
+
+  test('stay as recorded when a kept layer changes', () => {
+    const { graph, instance, copy } = instanceWithCopy()
+    const { listed, stop } = listedCopies(graph)
+    setAside(graph, instance, copy, 'layer')
+    stop()
+
+    updateNodeOrKept(graph, copy.id, { opacity: 0.5 })
+
+    expect(keptNode(graph, copy.id)?.opacity).toBe(0.5)
+    expect(present(listed[0]).nodes[0]?.opacity).toBe(1)
   })
 })

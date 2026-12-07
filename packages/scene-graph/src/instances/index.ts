@@ -51,17 +51,20 @@ export { canCreateInstance, createsComponentCycle, cycleSafeParent } from './cyc
 export { detachInstance } from './detach'
 export {
   dropKeptTargets,
+  forgetKeptLayers,
   forgetKeptCopiesIn,
   keepCopiesAgain,
   keepCopy,
   keptCopiesWithin,
   keptNode,
   keptNodeCount,
-  observeDroppedKeptCopies,
+  observeKeptCopies,
+  stopKeepingCopies,
   subtreeIds,
   takeKeptCopy,
   updateNodeOrKept,
-  type KeptCopy
+  type KeptCopy,
+  type KeptCopyMove
 } from './kept-copies'
 export { keepUsedMainComponents, unusedKeptComponents, usedMainComponents } from './deleted'
 export { findInstanceAncestor, instanceMainComponent } from './main-component'

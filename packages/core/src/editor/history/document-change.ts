@@ -12,7 +12,7 @@ import type {
 } from '@open-pencil/scene-graph'
 import type { TouchedCheckpoint } from '@open-pencil/scene-graph/checkpoint'
 import { withLiveComments } from '@open-pencil/scene-graph/comments'
-import { cloneInstanceOverrideState } from '@open-pencil/scene-graph/instances/overrides'
+import { copyWrittenInPlace } from '@open-pencil/scene-graph/copy'
 import {
   createSceneMutationImpact,
   recordSceneMutations
@@ -152,21 +152,6 @@ function withCommentsOf(root: SceneNode, live: SceneNode): SceneNode {
   }
 }
 
-/**
- * A copy that keeps the layer's values as they are now. Values are replaced, never written into
- * (`materialize-instance.ts` in `@open-pencil/fig`), so sharing them is safe; the graph edits
- * child lists, source metadata, and override maps in place, so those are copied.
- */
-function captureNode(node: SceneNode): SceneNode {
-  const { source, instanceOverrides } = node
-  return {
-    ...node,
-    childIds: [...node.childIds],
-    source: { ...source, fig: { ...source.fig, rawNodeFields: { ...source.fig.rawNodeFields } } },
-    instanceOverrides: cloneInstanceOverrideState(instanceOverrides)
-  }
-}
-
 /** A copy of `node` that leaves out the fields a new layer of its type starts with. */
 function storeLayer(node: SceneNode): StoredLayer {
   const defaults = createDefaultNode(() => node.id, node.type)
@@ -283,7 +268,7 @@ export function captureDocumentChange(graph: SceneGraph, pageId: string): () => 
     for (const layer of lineage(graph.nodes, node.id)) {
       if (captured.has(layer.id) || created.has(layer.id)) return
       if (layer !== node && layer.type === 'CANVAS') return
-      captured.set(layer.id, captureNode(layer))
+      captured.set(layer.id, copyWrittenInPlace(layer))
     }
   }
 
@@ -293,7 +278,7 @@ export function captureDocumentChange(graph: SceneGraph, pageId: string): () => 
     },
     before: (node) => {
       if (!elsewhere) copyLineage(node)
-      else if (!layersAtPause.has(node.id)) layersAtPause.set(node.id, captureNode(node))
+      else if (!layersAtPause.has(node.id)) layersAtPause.set(node.id, copyWrittenInPlace(node))
     },
     beforeRecord: (kind, id) => {
       if (kind === 'variable') {
@@ -321,7 +306,7 @@ export function captureDocumentChange(graph: SceneGraph, pageId: string): () => 
         const atPause = layersAtPause.get(id)
         // A layer removed meanwhile is no longer the edit's to put back.
         if (!node) captured.delete(id)
-        else if (!own.has(id)) captured.set(id, captureNode(node))
+        else if (!own.has(id)) captured.set(id, copyWrittenInPlace(node))
         else if (atPause) captured.set(id, adoptChanges(baseline, atPause, node))
       }
       layersAtPause.clear()
