@@ -128,4 +128,29 @@ describe('variant lookup', () => {
     expect(defaultVariant(graph, set)?.name).toBe('Lower left')
     expect(createVariantLookup(graph)(set, { Size: 'Small' })?.name).toBe('Lower left')
   })
+
+  test('finds the default variant in a diagonal of overlapping rows', () => {
+    const graph = new SceneGraph()
+    const set = graph.createNode('COMPONENT_SET', graph.getPages()[0].id, {
+      name: 'Button',
+      componentPropertyDefinitions: [
+        { id: 'size', name: 'Size', type: 'VARIANT', defaultValue: '', variantOptions: ['A', 'B'] }
+      ]
+    })
+    const place = (name: string, size: string, x: number, y: number) =>
+      graph.createNode('COMPONENT', set.id, {
+        name,
+        x,
+        y,
+        width: 50,
+        height: 50,
+        componentPropertyValues: { Size: size }
+      })
+    place('A1', 'A', 100, 0)
+    place('B', 'B', 50, 40)
+    place('A2', 'A', 0, 80)
+
+    expect(defaultVariant(graph, set)?.name).toBe('A2')
+    expect(createVariantLookup(graph)(set, { Size: 'A' })?.name).toBe('A2')
+  })
 })
