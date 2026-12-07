@@ -51,7 +51,6 @@ export function renderSceneToCanvas(
     SkiaRenderer,
     | 'worldViewport'
     | 'viewportImageRendering'
-    | 'halfFloatLayers'
     | 'renderNode'
     | 'nodePaths'
     | 'editingTextId'
@@ -67,12 +66,9 @@ export function renderSceneToCanvas(
   r.nodePaths.releaseUncached()
   const prevViewport = r.worldViewport
   const previewMode = r.viewportImageRendering
-  const halfFloatLayers = r.halfFloatLayers
   const colorSpace = r.documentColorSpace
   r.useDocumentColorSpace(graph.documentColorSpace)
   r.viewportImageRendering = false
-  // Skia's CPU raster rounds each faded 8-bit layer, and nested faded groups add that up to a level.
-  r.halfFloatLayers = true
   r.worldViewport = { x: -1e9, y: -1e9, w: 2e9, h: 2e9 }
   try {
     withoutTextEdit(r, () => {
@@ -84,7 +80,6 @@ export function renderSceneToCanvas(
   } finally {
     r.worldViewport = prevViewport
     r.viewportImageRendering = previewMode
-    r.halfFloatLayers = halfFloatLayers
     r.useDocumentColorSpace(colorSpace)
   }
 }

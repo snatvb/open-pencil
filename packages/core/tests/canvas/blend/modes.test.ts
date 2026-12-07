@@ -390,7 +390,6 @@ function createRenderer(overrides: Partial<SkiaRenderer> = {}) {
       setShader: mock(() => undefined)
     },
     getCachedBlur: mock(() => null),
-    compositingLayerFlags: mock(() => 0),
     applyFill: mock(() => true),
     makeRRect: mock(() => new Float32Array(12)),
     renderShape: mock(() => undefined),

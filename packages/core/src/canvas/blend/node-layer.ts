@@ -1,6 +1,7 @@
 import type { Canvas } from '@open-pencil/canvaskit'
 import type { BlendMode, SceneGraph, SceneNode, VectorNetwork } from '@open-pencil/scene-graph'
 
+import { precisionLayerFlags } from '#core/canvas/renderer/precision'
 import type { SkiaRenderer } from '#core/canvas/renderer/skia'
 import { backdropReach } from '#core/canvas/renderer/visual-bounds'
 
@@ -120,19 +121,12 @@ function saveNodeLayer(
   r.backdropFreeLayers.push(node.blendMode === 'PASS_THROUGH' && !fades)
   if (fades) {
     const reach = backdropReach(graph, node, true)
-    saveLayerOverBackdrop(
-      r,
-      canvas,
-      r.opacityPaint,
-      opacity,
-      bounds,
-      reach,
-      r.compositingLayerFlags()
-    )
+    saveLayerOverBackdrop(r, canvas, r.opacityPaint, opacity, bounds, reach)
     return
   }
   r.opacityPaint.setAlphaf(opacity)
-  saveBlendedLayer(r, canvas, r.opacityPaint, node.blendMode, bounds, r.compositingLayerFlags())
+  const flags = opacity < 1 ? precisionLayerFlags(r) : 0
+  saveBlendedLayer(r, canvas, r.opacityPaint, node.blendMode, bounds, flags)
 }
 
 export function withNodeLayer(

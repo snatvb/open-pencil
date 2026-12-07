@@ -1,7 +1,14 @@
-import type { BlendMode as SkBlendMode, Canvas, CanvasKit, Paint } from '@open-pencil/canvaskit'
+import type {
+  BlendMode as SkBlendMode,
+  Canvas,
+  CanvasKit,
+  Paint,
+  SaveLayerFlag
+} from '@open-pencil/canvaskit'
 import type { BlendMode } from '@open-pencil/scene-graph'
 import type { Vector } from '@open-pencil/scene-graph/primitives'
 
+import { precisionLayerFlags } from '#core/canvas/renderer/precision'
 import { compiledBlender, keptBlender } from '#core/canvas/renderer/shaders'
 import type { SkiaRenderer } from '#core/canvas/renderer/skia'
 import { defineBlender, type NoUniforms, type SkslProgram } from '#core/canvas/sksl'
@@ -112,7 +119,7 @@ export function saveBlendedLayer(
   paint: Paint,
   mode: BlendMode | undefined,
   bounds: Float32Array | null,
-  flags = 0
+  flags: SaveLayerFlag = 0
 ): void {
   setPaintBlendMode(r, paint, mode)
   canvas.save()
@@ -128,8 +135,7 @@ export function saveLayerOverBackdrop(
   paint: Paint,
   opacity: number,
   bounds: Float32Array | null,
-  backdropReach = 0,
-  flags = 0
+  backdropReach = 0
 ): void {
   paint.setAlphaf(opacity)
   // Mixed back by opacity rather than source-over, which would count a translucent backdrop twice.
@@ -139,7 +145,12 @@ export function saveLayerOverBackdrop(
   if (layerBounds) {
     clipToLayerBounds(r, canvas, layerBounds)
   }
-  canvas.saveLayer(paint, layerBounds, null, r.ck.SaveLayerInitWithPrevious | flags)
+  canvas.saveLayer(
+    paint,
+    layerBounds,
+    null,
+    r.ck.SaveLayerInitWithPrevious | precisionLayerFlags(r)
+  )
 }
 
 function grownBounds(r: SkiaRenderer, bounds: Float32Array, by: number): Float32Array {

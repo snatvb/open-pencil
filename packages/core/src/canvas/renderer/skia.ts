@@ -64,7 +64,6 @@ import type {
   MaskFilter,
   Paint,
   Path,
-  SaveLayerFlag,
   Surface,
   TextureSource,
   TypefaceFontProvider
@@ -405,10 +404,6 @@ export class SkiaRenderer {
     this.surface = surface
     this.profiler = new RenderProfiler(ck, gl ?? null)
     initializeRendererPaints(this)
-  }
-
-  compositingLayerFlags(): SaveLayerFlag {
-    return this.halfFloatLayers ? this.ck.SaveLayerF16ColorType : 0
   }
 
   getFontProvider(): TypefaceFontProvider | null {
