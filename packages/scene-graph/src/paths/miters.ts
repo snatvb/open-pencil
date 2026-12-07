@@ -1,12 +1,17 @@
 import type { Vector } from '../primitives'
-import type { StrokeJoin, VectorNetwork, VectorSegment } from '../types'
-import { leavingDirection, segmentsByVertex } from './network'
+import type { StrokeJoin, VectorNetwork } from '../types'
+import { sideLeavingDirection, walkLoop, type LoopStep } from './loop'
+import { joinedSegmentPairs, leavingDirection } from './network'
+
+interface Corner {
+  vertex: number
+  a: Vector
+  b: Vector
+}
 
 /**
  * How far past half the stroke the sharpest mitered corner reaches, as a multiple: a corner of
  * angle θ mitres out to 1/sin(θ/2), unless that passes the miter limit and it bevels instead.
- * Any two segment ends at a vertex can be a corner: a region's loop, a region stroke, or an open
- * chain can turn between any pair of them at a junction, not only between neighbours.
  */
 export function miterRatio(
   network: VectorNetwork,
@@ -14,61 +19,56 @@ export function miterRatio(
   limit = 4
 ): number {
   let ratio = 1
-  for (const [vertex, indices] of segmentsByVertex(network.segments)) {
+  for (const { vertex, a, b } of strokeCorners(network)) {
     if ((network.vertices[vertex].strokeJoin ?? join ?? 'MITER') !== 'MITER') {
       continue
     }
-    const miter = sharpestMiterAt(network, vertex, indices, limit)
-    ratio = Math.max(ratio, miter)
+    const miter = miterOf(a, b)
+    if (miter <= limit) {
+      ratio = Math.max(ratio, miter)
+    }
   }
   return ratio
 }
 
-function sharpestMiterAt(
-  network: VectorNetwork,
-  vertex: number,
-  indices: number[],
-  limit: number
-): number {
-  if (indices.length === 2 && !indices.some((index) => isSelfLoop(network.segments[index]))) {
-    const miter = miterOf(
-      leavingDirection(network, indices[0], vertex),
-      leavingDirection(network, indices[1], vertex)
-    )
-    return miter <= limit ? miter : 1
+/**
+ * The corners a stroke joins: the pairs {@link joinedSegmentPairs} names, and each turn a region's
+ * loop takes from one segment into the next. Open runs stop at a junction of three or more
+ * segments and take caps there, so only a loop passing through one turns at it.
+ */
+function* strokeCorners(network: VectorNetwork): Generator<Corner> {
+  for (const [vertex, first, second] of joinedSegmentPairs(network)) {
+    const a = leavingDirection(network, first, vertex)
+    const b = leavingDirection(network, second, vertex)
+    yield { vertex, a, b }
   }
-  const ends = endDirections(network, vertex, indices)
-  let sharpest = 1
-  for (let first = 0; first < ends.length; first++) {
-    for (let second = first + 1; second < ends.length; second++) {
-      const miter = miterOf(ends[first], ends[second])
-      if (miter <= limit) {
-        sharpest = Math.max(sharpest, miter)
-      }
+  for (const region of network.regions) {
+    for (const loop of region.loops) {
+      yield* loopCorners(network, loop)
     }
   }
-  return sharpest
 }
 
-function isSelfLoop(segment: VectorSegment): boolean {
-  return segment.start === segment.end
-}
-
-function endDirections(network: VectorNetwork, vertex: number, indices: number[]): Vector[] {
-  const ends: Vector[] = []
-  for (const index of indices) {
-    ends.push(leavingDirection(network, index, vertex))
-    const segment = network.segments[index]
-    if (isSelfLoop(segment)) {
-      ends.push(selfLoopClosingDirection(segment))
+function* loopCorners(network: VectorNetwork, loop: number[]): Generator<Corner> {
+  const { runs, closed } = walkLoop(loop, network.segments)
+  for (const { steps } of runs) {
+    for (let position = 1; position < steps.length; position++) {
+      yield turnBetween(network, steps[position - 1], steps[position])
     }
   }
-  return ends.filter((direction) => direction.x !== 0 || direction.y !== 0)
+  if (closed) {
+    const { steps } = runs[0]
+    yield turnBetween(network, steps[steps.length - 1], steps[0])
+  }
 }
 
-function selfLoopClosingDirection(segment: VectorSegment): Vector {
-  const { tangentEnd, tangentStart } = segment
-  return tangentEnd.x !== 0 || tangentEnd.y !== 0 ? tangentEnd : tangentStart
+function turnBetween(network: VectorNetwork, arriving: LoopStep, leaving: LoopStep): Corner {
+  const segment = network.segments[leaving.index]
+  return {
+    vertex: leaving.forward ? segment.start : segment.end,
+    a: sideLeavingDirection(network, arriving.index, arriving.forward ? 'end' : 'start'),
+    b: sideLeavingDirection(network, leaving.index, leaving.forward ? 'start' : 'end')
+  }
 }
 
 function miterOf(a: Vector, b: Vector): number {

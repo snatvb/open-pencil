@@ -1,5 +1,6 @@
 import type { Vector } from '../primitives'
 import type { VectorNetwork, VectorRegion, VectorSegment, VectorVertex } from '../types'
+import { sideLeavingDirection, walkLoop } from './loop'
 import type { PathSink } from './sink'
 
 export function addSegmentDirected(
@@ -34,28 +35,16 @@ export function addLoopToPath(
   segments: VectorSegment[],
   vertices: VectorVertex[]
 ): void {
-  if (loop.length === 0) return
-  const first = segments[loop[0]]
-  const second = loop.length > 1 ? segments[loop[1]] : null
-  const secondMeetsStart = second?.start === first.start || second?.end === first.start
-  const secondMeetsEnd = second?.start === first.end || second?.end === first.end
-  const start = !second || secondMeetsEnd || !secondMeetsStart ? first.start : first.end
-  let current = start
-  let broken = false
-  path.moveTo(vertices[start].x, vertices[start].y)
-  for (const index of loop) {
-    const segment = segments[index]
-    const connected = segment.start === current || segment.end === current
-    const forward = segment.start === current || !connected
-    if (!connected) {
-      broken = true
-      const from = vertices[segment.start]
-      path.moveTo(from.x, from.y)
+  const { runs, closed } = walkLoop(loop, segments)
+  for (const run of runs) {
+    path.moveTo(vertices[run.start].x, vertices[run.start].y)
+    for (const { index, forward } of run.steps) {
+      addSegmentDirected(path, segments[index], vertices, forward)
     }
-    addSegmentDirected(path, segment, vertices, forward)
-    current = forward ? segment.end : segment.start
   }
-  if (!broken && current === start) path.close()
+  if (closed) {
+    path.close()
+  }
 }
 
 /** A region's loops, one after another: the outline its fill rule fills. */
@@ -298,16 +287,43 @@ export function leavingDirection(
   index: number,
   vertex: number
 ): Vector {
-  const segment = network.segments[index]
-  const atStart = segment.start === vertex
-  const handle = atStart ? segment.tangentStart : segment.tangentEnd
-  if (handle.x !== 0 || handle.y !== 0) return handle
-  const from = network.vertices[vertex]
-  const to = network.vertices[atStart ? segment.end : segment.start]
-  const farHandle = atStart ? segment.tangentEnd : segment.tangentStart
-  const control = { x: to.x + farHandle.x - from.x, y: to.y + farHandle.y - from.y }
-  if (control.x !== 0 || control.y !== 0) return control
-  return { x: to.x - from.x, y: to.y - from.y }
+  return sideLeavingDirection(
+    network,
+    index,
+    network.segments[index].start === vertex ? 'start' : 'end'
+  )
+}
+
+/**
+ * The pairs of segments a stroke may join at each vertex: the two at a vertex exactly two meet at,
+ * and with several regions, also each two region edges next to each other around a vertex,
+ * which region strokes join where the gap between them is unfilled, open segments aside.
+ */
+export function joinedSegmentPairs(
+  network: VectorNetwork
+): [vertex: number, a: number, b: number][] {
+  const pairs: [number, number, number][] = []
+  for (const [vertex, indices] of segmentsByVertex(network.segments)) {
+    if (indices.length === 2) pairs.push([vertex, indices[0], indices[1]])
+  }
+  if (network.regions.length < 2) return pairs
+  const bounding = new Set(network.regions.flatMap((region) => region.loops.flat()))
+  const edges = segmentsByVertex(
+    network.segments,
+    (index) => bounding.has(index) && network.segments[index].start !== network.segments[index].end
+  )
+  for (const [vertex, indices] of edges) {
+    if (indices.length < 2) continue
+    const angle = (index: number) => {
+      const direction = leavingDirection(network, index, vertex)
+      return Math.atan2(direction.y, direction.x)
+    }
+    const around = indices.toSorted((a, b) => angle(a) - angle(b))
+    for (const [position, index] of around.entries()) {
+      pairs.push([vertex, index, around[(position + 1) % around.length]])
+    }
+  }
+  return pairs
 }
 
 /**

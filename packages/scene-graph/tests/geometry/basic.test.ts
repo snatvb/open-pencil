@@ -107,4 +107,21 @@ describe('strokeOverflow at a junction of regions', () => {
       strokeOverflow([outside], 'NONE', oneRegion, { strokeJoin: 'MITER', strokeMiterLimit: 4 })
     ).toBeCloseTo(miterAtTheTip, 6)
   })
+
+  test('stays at half the weight where open lines meet, as their runs take caps there', () => {
+    const openY = {
+      vertices: [
+        { x: 0, y: 0 },
+        { x: 100, y: 0 },
+        { x: 100, y: 20 },
+        { x: -50, y: -50 }
+      ],
+      segments: [line(0, 1), line(0, 2), line(0, 3)],
+      regions: []
+    }
+    const centred = { ...outside, align: 'CENTER' as const }
+    expect(
+      strokeOverflow([centred], 'NONE', openY, { strokeJoin: 'MITER', strokeMiterLimit: 4 })
+    ).toBe(10)
+  })
 })
