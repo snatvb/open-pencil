@@ -21,7 +21,7 @@ import {
 import { usesDetachedDerivedLayout } from './layout/derived'
 import { applyEffectiveGeneratedTextLayout } from './layout/effective-generated-text'
 import { derivedMainAxisFitsParent } from './layout/fills-parent'
-import { insertFlowBox, setFlexFlow, setFlowEdges } from './layout/flow-edges'
+import { insertFlowBox, mayShrinkPastPadding, setFlexFlow, setFlowEdges } from './layout/flow-edges'
 import { buildGridTree, createGridChildNode } from './layout/grid'
 import { configureChildAsLeaf } from './layout/leaf'
 import { sizeAutoResizingText } from './layout/text/auto-resize'
@@ -55,7 +55,12 @@ import {
   connectorSublayers,
   layoutConnector
 } from '@open-pencil/scene-graph/connectors'
-import { heldHugAxes, inLayoutFlow, layoutSizing } from '@open-pencil/scene-graph/layout'
+import {
+  heldHugAxes,
+  inLayoutFlow,
+  layoutSizing,
+  layoutSizingInParent
+} from '@open-pencil/scene-graph/layout'
 import type { Size } from '@open-pencil/scene-graph/primitives'
 
 import {
@@ -393,7 +398,8 @@ function buildFlexTree(
   if (heldAxes.includes('height')) root.style.height = frame.height
 
   configureFlexContainer(root, frame, direction)
-  insertFlexChildren(root, frame, graph, direction, sizeAlone)
+  const takesPadding = mayShrinkPastPadding(root, frame, () => false)
+  insertFlexChildren(root, frame, graph, direction, sizeAlone, takesPadding)
 
   return root
 }
@@ -403,9 +409,10 @@ function insertFlexChildren(
   parent: SceneNode,
   graph: SceneGraph,
   direction: 'LTR' | 'RTL',
-  sizeAlone: SizeAlone
+  sizeAlone: SizeAlone,
+  takesPadding: boolean
 ): void {
-  const box = insertFlowBox(parentNode, parent)
+  const box = insertFlowBox(parentNode, parent, takesPadding)
   const flow: LayoutNode[] = []
   const sizedAcross = once(() => parentSizedAcross(graph, parent))
   for (const listed of graph.getChildren(parent.id)) {
@@ -595,5 +602,13 @@ function configureChildAsAutoLayout(
   if (heldAxes.includes('width') && widthSizing === 'HUG') item.style.width = child.width
   if (heldAxes.includes('height') && heightSizing === 'HUG') item.style.height = child.height
 
-  insertFlexChildren(item, child, graph, direction, sizeAlone)
+  const takesPadding =
+    child.shrinksPastPadding &&
+    mayShrinkPastPadding(
+      item,
+      child,
+      (axis) =>
+        layoutSizingInParent(parent, child, axis === 'width' ? 'HORIZONTAL' : 'VERTICAL') === 'FILL'
+    )
+  insertFlexChildren(item, child, graph, direction, sizeAlone, takesPadding)
 }
