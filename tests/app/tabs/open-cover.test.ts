@@ -229,6 +229,25 @@ describe('cover from the shown canvas', () => {
     expect(counted.steps).toBe(20)
   })
 
+  test('gives the cover from tiles that come with the last wait', async () => {
+    const { document, renderer, pageId } = openedDocument({ drawn: false })
+    const { wait, counted } = steppedWait((step) => {
+      if (step === 20) drawTiles(renderer, document.graph)
+    })
+
+    expect(await coverFromShownTiles(document, renderer, pageId, wait)).toBeInstanceOf(Uint8Array)
+    expect(counted.steps).toBe(20)
+  })
+
+  test('composes the cover while the shown level is still filling in', async () => {
+    const { document, renderer, pageId } = openedDocument({ drawn: true })
+    renderer.tiledSceneCovered = false
+    const { wait, counted } = steppedWait()
+
+    expect(await coverFromShownTiles(document, renderer, pageId, wait)).toBeInstanceOf(Uint8Array)
+    expect(counted.steps).toBe(0)
+  })
+
   test('gives none at once while the document has unsaved changes', async () => {
     const { document, renderer, pageId, edit } = openedDocument({ drawn: true })
     edit()
