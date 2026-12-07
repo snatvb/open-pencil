@@ -45,7 +45,7 @@ export function readyPageTiles(
   graph: SceneGraph,
   pageId: string
 ): ReadyPageTiles | null {
-  const [index, cache] = renderer.tiledScene.settledPageTiles(pageId)
+  const [index, cache] = renderer.tiledScene.content.settledPageTiles(pageId)
   const ready = index && renderer.pageId === pageId
   return ready && !awaitsRedraw(renderer, graph) ? { index, cache, pageId } : null
 }

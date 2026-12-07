@@ -137,7 +137,7 @@ export class TiledSceneController {
   private readonly surfacePool = new TileSurfacePool()
   private readonly scheduler: TileScheduler
   private readonly costs = new TileCostModel()
-  private readonly content: TilePageContent
+  readonly content: TilePageContent
 
   constructor(options: TiledSceneControllerOptions = {}) {
     this.now = options.now ?? rendererNow
@@ -361,10 +361,6 @@ export class TiledSceneController {
     const whole = this.committedLevel === level || this.panLevel === level
     const presented = whole ? visible : visible.map(({ key }) => ({ key, tile: null }))
     return resolveVisible(this.tileCache, presented, pageId, level, content)
-  }
-
-  settledPageTiles(pageId: string): readonly [RenderChunkIndex | null, TileImageCache] {
-    return [this.hasPendingWork() ? null : this.content.indexFor(pageId), this.tileCache]
   }
 
   invalidate(): void {

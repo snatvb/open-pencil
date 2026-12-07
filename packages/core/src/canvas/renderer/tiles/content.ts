@@ -117,6 +117,10 @@ export class TilePageContent {
     return this.pendingInvalidations.length > 0 || this.pendingStructure.length > 0
   }
 
+  settledPageTiles(pageId: string): readonly [RenderChunkIndex | null, TileImageCache] {
+    return [this.hasPendingWork() ? null : this.indexFor(pageId), this.tileCache]
+  }
+
   /**
    * Brings the index up to the frame: applies the recorded changes to the page it was built
    * for, and builds it for `pageId` when there is none. Each reset drops every tile: when the
