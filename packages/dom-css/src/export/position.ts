@@ -12,7 +12,6 @@ type Axis = keyof typeof AXES
 
 const POSITIONED = new Set(['relative', 'absolute', 'fixed', 'sticky'])
 
-/** Whether a `position` value makes an element the containing block of what it places. */
 export function isPositioned(position: unknown): boolean {
   return typeof position === 'string' && POSITIONED.has(position)
 }

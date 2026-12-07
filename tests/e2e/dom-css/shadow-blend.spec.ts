@@ -37,6 +37,20 @@ function sharpShadowOver(blendMode: BlendMode): { graph: SceneGraph; frameId: st
   return { graph, frameId: frame.id }
 }
 
+function insideTranslucentFrame({ graph, frameId }: { graph: SceneGraph; frameId: string }): {
+  graph: SceneGraph
+  frameId: string
+} {
+  const wrapper = graph.createNode('FRAME', graph.getPages()[0].id, {
+    width: 120,
+    height: 60,
+    opacity: 0.999,
+    fills: []
+  })
+  graph.reparentNode(frameId, wrapper.id)
+  return { graph, frameId: wrapper.id }
+}
+
 const NEIGHBOUR = { r: 0.2, g: 0.8, b: 0.2, a: 1 }
 
 function shadowUnderLaterSibling(): { graph: SceneGraph; frameId: string } {
@@ -139,17 +153,26 @@ async function pixelOf(
 
 const byte = (channel: number) => Math.round(channel * 255)
 
+function expectMultiplied(pixel: number[]): void {
+  const multiplied = [
+    byte(BACKDROP.r * SHADOW.r),
+    byte(BACKDROP.g * SHADOW.g),
+    byte(BACKDROP.b * SHADOW.b)
+  ]
+  pixel.forEach((channel, index) => {
+    expect(Math.abs(channel - (multiplied[index] ?? 0))).toBeLessThanOrEqual(2)
+  })
+}
+
 test.describe('blended shadows in DOM/CSS export, as the canvas blends them', () => {
   test('a multiply shadow darkens the backdrop instead of covering it', async ({ page }) => {
-    const multiplied = [
-      byte(BACKDROP.r * SHADOW.r),
-      byte(BACKDROP.g * SHADOW.g),
-      byte(BACKDROP.b * SHADOW.b)
-    ]
-    const pixel = await pixelOf(page, sharpShadowOver('MULTIPLY'))
-    pixel.forEach((channel, index) => {
-      expect(Math.abs(channel - (multiplied[index] ?? 0))).toBeLessThanOrEqual(2)
-    })
+    expectMultiplied(await pixelOf(page, sharpShadowOver('MULTIPLY')))
+  })
+
+  test('a multiply shadow inside a translucent frame still darkens the fill under it there', async ({
+    page
+  }) => {
+    expectMultiplied(await pixelOf(page, insideTranslucentFrame(sharpShadowOver('MULTIPLY'))))
   })
 
   test('a normal shadow still covers the backdrop', async ({ page }) => {

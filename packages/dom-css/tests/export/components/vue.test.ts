@@ -567,6 +567,7 @@ describe('generated Vue components with a blended shadow on a part', () => {
       createSSRApp({ render: () => h(component, {}, { extra: () => h('b', 'Custom') }) })
     )
     expect(filled).toMatch(/data-open-pencil-shadow[\s\S]*<b>Custom<\/b>/)
+    expect(filled).toContain('class="badge__extra-shadow"')
   })
 })
 

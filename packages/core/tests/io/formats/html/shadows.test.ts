@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
+import { SHADOW_CARRIER_ATTRIBUTE } from '@open-pencil/dom-css/export'
 import { SceneGraph, type SceneNode } from '@open-pencil/scene-graph'
 
 import { renderNodesToHTML } from '#core/io/formats/html'
@@ -79,5 +80,35 @@ describe('blended drop shadows through HTML and back', () => {
     expect(second?.shape).toEqual(first?.shape)
     expect(third?.shape).toEqual(first?.shape)
     expect(third?.html).toBe(second?.html)
+  })
+})
+
+const CARRIER = `<div aria-hidden="true" ${SHADOW_CARRIER_ATTRIBUTE}="drop" style="position:absolute;inset:0;box-shadow:0 2px 4px #00000080;mix-blend-mode:multiply"></div>`
+
+describe('blended drop shadows in components a page marks', () => {
+  test.each<[string, string, number]>([
+    [
+      'a plain component',
+      '<div data-op-component="Card" style="position:relative;width:40px;height:20px;background:white"><span>x</span></div>',
+      0
+    ],
+    [
+      'a carrier in the component',
+      `<div data-op-component="Card" style="position:relative;width:40px;height:20px;background:white">${CARRIER}<span>x</span></div>`,
+      1
+    ],
+    [
+      'a carrier in a child of the component',
+      `<div data-op-component="Card" style="padding:4px"><div style="position:relative;width:40px;height:20px;background:white">${CARRIER}</div></div>`,
+      1
+    ]
+  ])('import %s as one component with the blended shadow', async (_, html, blended) => {
+    const { graph } = await readHTMLDocument(html, { components: true })
+    const nodes = [...graph.getAllNodes()]
+    expect(nodes.filter((node) => node.type === 'COMPONENT')).toHaveLength(1)
+    const multiplied = nodes.filter((node) =>
+      node.effects.some((effect) => effect.blendMode === 'MULTIPLY')
+    )
+    expect(multiplied).toHaveLength(blended)
   })
 })

@@ -1,6 +1,6 @@
 import { elementPath } from '#dom-css/behaviours/states/layers'
 import type { StateElement } from '#dom-css/behaviours/states/types'
-import { isShadowCarrier } from '#dom-css/export/shadows'
+import { isShadowCarrier } from '#dom-css/shadow-carrier'
 
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { behaviourOwner, findLayerByPath } from '@open-pencil/scene-graph/behaviours'

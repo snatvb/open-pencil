@@ -1,10 +1,18 @@
+import { omit } from 'es-toolkit'
+
 import type { Effect } from '@open-pencil/scene-graph'
 import { blurRadiusForSigma } from '@open-pencil/scene-graph/blur'
-import { blendModeFromCSS, parseCSSShadows } from '@open-pencil/scene-graph/css'
+import {
+  blendModeFromCSS,
+  dimension,
+  parseCSSNumber,
+  parseCSSShadows
+} from '@open-pencil/scene-graph/css'
 
-import { isShadowCarrier } from '../export/shadows'
-import type { DesignDocument, DesignElement, DesignNode } from '../types'
+import { isShadowCarrier, shadowCarriersOf } from '../shadow-carrier'
+import type { DesignDocument, DesignElement, DesignNode, DesignStyleDeclaration } from '../types'
 import { mergedStyle, pickStyle } from './css-values'
+import { hiddenByVisibility } from './flow'
 
 export type CarriedShadows = Map<DesignElement, Effect[]>
 
@@ -20,37 +28,99 @@ export function cssShadows(value: string | undefined): Effect[] {
   }))
 }
 
-function carriedShadows(carrier: DesignElement): Effect[] {
-  const style = mergedStyle(carrier)
-  const blendMode = blendModeFromCSS(pickStyle(style, 'mix-blend-mode') ?? 'normal')
-  return cssShadows(pickStyle(style, 'box-shadow')).map((effect) =>
-    blendMode ? { ...effect, blendMode } : effect
-  )
+export function carrierOpacity(carrier: DesignElement): number {
+  const value = pickStyle(mergedStyle(carrier), 'opacity')
+  const percentage = value ? dimension(value.trim()) : null
+  if (percentage?.unit === '%') {
+    return percentage.number / 100
+  }
+  return parseCSSNumber(value) ?? 1
 }
 
-export function foldShadowCarriers(document: DesignDocument): {
+export function asCarrierDraws(carrier: DesignElement): (effect: Effect) => Effect {
+  const blendMode = blendModeFromCSS(pickStyle(mergedStyle(carrier), 'mix-blend-mode') ?? 'normal')
+  const opacity = carrierOpacity(carrier)
+  return (effect) => ({
+    ...effect,
+    color: { ...effect.color, a: effect.color.a * opacity },
+    ...(blendMode && { blendMode })
+  })
+}
+
+function carriedShadows(carrier: DesignElement): Effect[] {
+  return cssShadows(pickStyle(mergedStyle(carrier), 'box-shadow')).map(asCarrierDraws(carrier))
+}
+
+function isDrawn(carrier: DesignElement): boolean {
+  const style = mergedStyle(carrier)
+  const display = pickStyle(style, 'display')
+  const boxless = display === 'none' || display === 'contents'
+  return !boxless && !hiddenByVisibility(style) && carrierOpacity(carrier) !== 0
+}
+
+function showsInHiddenHost(host: DesignElement, carrier: DesignElement): boolean {
+  const shown = pickStyle(mergedStyle(carrier), 'visibility')?.trim() === 'visible'
+  return shown && hiddenByVisibility(mergedStyle(host))
+}
+
+function foldedShadowCarriersOf(host: DesignElement): DesignElement[] {
+  return shadowCarriersOf(host).filter((carrier) => !showsInHiddenHost(host, carrier))
+}
+
+export function drawnShadowCarriersOf(element: DesignElement): DesignElement[] {
+  return foldedShadowCarriersOf(element).filter(isDrawn)
+}
+
+const CARRIER_DRAWS = ['box-shadow', 'mix-blend-mode', 'opacity']
+
+export interface FoldedShadowCarriers {
   document: DesignDocument
   carried: CarriedShadows
-} {
+  originalOf: (element: DesignElement) => DesignElement
+}
+
+export function foldShadowCarriers(document: DesignDocument): FoldedShadowCarriers {
   const carried: CarriedShadows = new Map()
+  const originals = new Map<DesignElement, DesignElement>()
+  const standAlone = (carrier: DesignElement): DesignElement => {
+    const withoutDraws = (style: DesignStyleDeclaration | undefined) =>
+      style && omit(style, CARRIER_DRAWS)
+    const shown: DesignElement = {
+      ...carrier,
+      inlineStyle: withoutDraws(carrier.inlineStyle),
+      computedStyle: withoutDraws(carrier.computedStyle)
+    }
+    originals.set(shown, carrier)
+    carried.set(shown, carriedShadows(carrier))
+    return shown
+  }
   const fold = (node: DesignNode): DesignNode => {
     if (node.type === 'text') {
       return node
     }
-    const carriers = node.children.filter(
-      (child): child is DesignElement => child.type === 'element' && isShadowCarrier(child)
-    )
-    const children = node.children.filter((child) => !isShadowCarrier(child)).map(fold)
+    if (isShadowCarrier(node)) {
+      return standAlone(node)
+    }
+    const carriers = foldedShadowCarriersOf(node)
+    const children = node.children
+      .filter((child) => child.type !== 'element' || !carriers.includes(child))
+      .map(fold)
     const unchanged =
       carriers.length === 0 && children.every((child, index) => child === node.children[index])
     if (unchanged) {
       return node
     }
     const folded: DesignElement = { ...node, children }
-    if (carriers.length > 0) {
-      carried.set(folded, carriers.flatMap(carriedShadows))
+    originals.set(folded, node)
+    const drawn = carriers.filter(isDrawn)
+    if (drawn.length > 0) {
+      carried.set(folded, drawn.flatMap(carriedShadows))
     }
     return folded
   }
-  return { document: { ...document, children: document.children.map(fold) }, carried }
+  return {
+    document: { ...document, children: document.children.map(fold) },
+    carried,
+    originalOf: (element) => originals.get(element) ?? element
+  }
 }
