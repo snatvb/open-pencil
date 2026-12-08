@@ -44,7 +44,11 @@ import {
   type InstanceSyncContext
 } from './copies'
 import { INSTANCE_SYNC_FIELD_OWNERS, INSTANCE_SYNC_FIELDS } from './fields'
-import { followSourceVariant, showsBoundVariant, sourceWithEffectiveComponent } from './main-component'
+import {
+  followSourceVariant,
+  showsBoundVariant,
+  sourceWithEffectiveComponent
+} from './main-component'
 import { matchFallbackChildren, matchLinkedChildren } from './matching'
 import {
   copiedComponentLayerId,
