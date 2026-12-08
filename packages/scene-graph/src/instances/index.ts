@@ -48,15 +48,14 @@ import {
 import { followComponentLayers, type KeepsBoundVariant } from './swap'
 import { modesOfSwappedInstance } from './swapped-modes'
 import {
-  applySyncedModes,
   applySyncedStrokeLines,
   cloneChildrenWithMapping,
   copyProp,
   sourceInTargetCoordinates,
   syncChildren,
-  updateSyncedProps,
-  withSyncedStyleBindings
+  updateSyncedProps
 } from './sync'
+import { applySyncedModes, withSyncedStyleBindings } from './synced-bindings'
 
 export { canCreateInstance, createsComponentCycle, cycleSafeParent } from './cycles'
 export { detachInstance } from './detach'
