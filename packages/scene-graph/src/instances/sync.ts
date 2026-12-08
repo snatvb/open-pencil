@@ -62,6 +62,7 @@ import {
   NOTHING_PROTECTED,
   syncBindingFields
 } from './protection'
+import { sourceWithEffectiveModes } from './swapped-modes'
 import { followVectorGeometry } from './vector-geometry'
 
 function setSceneProp<K extends keyof SceneNode>(
@@ -429,9 +430,13 @@ export function syncCopy(
   const componentScale =
     (compChild.componentScale * instParent.componentScale) / compParent.componentScale
   const effectiveSource =
-    linkedLayerId === undefined
-      ? sourceWithEffectiveComponent(graph, compChild, instChild)
-      : compChild
+    linkedLayerId !== undefined
+      ? compChild
+      : sourceWithEffectiveModes(
+          graph,
+          sourceWithEffectiveComponent(graph, compChild, instChild),
+          instChild
+        )
   const source = sourceInTargetCoordinates(effectiveSource, componentScale)
   // Which properties a layer serves is the component's to say; a slot or exposed layer
   // created on the component becomes one in every instance.
