@@ -22,6 +22,7 @@ import {
 } from './overrides'
 import { bindingProtection, NOTHING_PROTECTED } from './protection'
 import { shownLayerId } from './shown-layer'
+import { swapSourceKeepingModes } from './swapped-modes'
 import {
   cloneChildInCoordinates,
   cloneChildrenWithMapping,
@@ -519,8 +520,12 @@ function followCopy(swap: Swap, match: MatchedCopy): void {
     isSwappedCopy(swap, copy) ||
     (showsBoundVariant(swap.graph, layer, copy) && swap.keepsBoundVariant(copy, layer, protection))
   const replaced = previous !== layer
+  const source = swapSourceKeepingModes(swap.owners, copy, previous, {
+    layer,
+    protectedField: protection
+  })
   const linkedLayerId = linkCopy(swap, copy, layer, swapped)
-  syncCopy(swap.graph, match, protection, linkedLayerId)
+  syncCopy(swap.graph, { ...match, compChild: source.layer }, source.protectedField, linkedLayerId)
   if (replaced) {
     followReplacedLayerFields(swap.graph, copy, layer)
   }
