@@ -328,7 +328,11 @@ function recordOwnerAssignments(
 }
 
 /** Whether a raw claim actually carries the scene value its kind maps to. */
-function claimApplies(field: OverrideField, value: unknown, target: SceneNode): boolean {
+function claimApplies(
+  field: OverrideField,
+  value: unknown,
+  target: Pick<SceneNode, 'textStyleId'>
+): boolean {
   if (field.kind === 'text')
     return typeof value === 'object' && value !== null && 'characters' in value
   // A text style claim names the style the layer took, or clears the component's; one that
@@ -411,29 +415,50 @@ function recordPropertyClaims(
       const targetOccurrence = resolveOccurrencePath(ownerOccurrence, claim.path)
       const target = nodes.get(targetOccurrence)
       if (!target) throw new Error('Unmaterialized property claim target')
-      for (const raw of Object.keys(OVERRIDE_FIELDS) as RawOverrideField[]) {
-        if (!(raw in claim.properties)) continue
-        const field = OVERRIDE_FIELDS[raw]
-        if (!claimApplies(field, claim.properties[raw], target)) continue
-        for (const scene of field.scene) {
-          const value = target[scene]
-          setInstanceOverride(
-            owner.instanceOverrides,
-            owner.id,
-            target.id,
-            scene,
-            structuredClone(value)
-          )
-        }
-        if (field.kind === 'paint')
-          recordPaintBindingClaims(owner, target, field.scene[0], claim.properties[raw])
-        if (raw === 'effects') recordEffectBindingClaims(owner, target, claim.properties[raw])
-      }
-      recordVariableBindingClaims(graph, owner, target, claim.properties)
-      recordVariableModeClaims(owner, target, claim.properties)
-      if (claim.declaredBy === ownerOccurrence.sourceId && setsVariantBindings(claim.properties)) {
-        setInstanceOverride(owner.instanceOverrides, owner.id, target.id, 'variantBindings')
-      }
+      recordOverrideClaim(graph, owner, target, claim.properties, {
+        declaresBindings: claim.declaredBy === ownerOccurrence.sourceId
+      })
     }
+  }
+}
+
+export function claimedOverrideFields(
+  properties: NodeChange,
+  target: Pick<SceneNode, 'textStyleId'>
+): RawOverrideField[] {
+  return (Object.keys(OVERRIDE_FIELDS) as RawOverrideField[]).filter(
+    (raw) => raw in properties && claimApplies(OVERRIDE_FIELDS[raw], properties[raw], target)
+  )
+}
+
+export function recordOverrideClaim(
+  graph: SceneGraph,
+  owner: SceneNode,
+  target: SceneNode,
+  properties: NodeChange,
+  { declaresBindings }: { declaresBindings: boolean }
+): void {
+  for (const raw of claimedOverrideFields(properties, target)) {
+    const field = OVERRIDE_FIELDS[raw]
+    for (const scene of field.scene) {
+      setInstanceOverride(
+        owner.instanceOverrides,
+        owner.id,
+        target.id,
+        scene,
+        structuredClone(target[scene])
+      )
+    }
+    if (field.kind === 'paint') {
+      recordPaintBindingClaims(owner, target, field.scene[0], properties[raw])
+    }
+    if (raw === 'effects') {
+      recordEffectBindingClaims(owner, target, properties[raw])
+    }
+  }
+  recordVariableBindingClaims(graph, owner, target, properties)
+  recordVariableModeClaims(owner, target, properties)
+  if (declaresBindings && setsVariantBindings(properties)) {
+    setInstanceOverride(owner.instanceOverrides, owner.id, target.id, 'variantBindings')
   }
 }

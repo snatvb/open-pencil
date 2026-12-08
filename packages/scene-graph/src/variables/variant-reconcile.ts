@@ -199,13 +199,17 @@ export function walkBoundVariants(
 
 const KEEPS_VALUES: ResolvedValuesUpdate = () => false
 
-export function showBoundVariants(graph: SceneGraph, nodes: Iterable<SceneNode>): string[] {
+export function showBoundVariants(
+  graph: SceneGraph,
+  nodes: Iterable<SceneNode>,
+  options: ReconcileOptions = {}
+): string[] {
   const bound = [...nodes].filter(hasVariantBindings)
   if (bound.length === 0) {
     return []
   }
   const changed: string[] = []
-  const walk = { ...createVariantWalk(graph), followsSavedLayout: true }
+  const walk = { ...createVariantWalk(graph, options), followsSavedLayout: true }
   walkBoundVariants(graph, boundInstancesFirst(graph, bound), walk, KEEPS_VALUES, changed)
   return changed
 }

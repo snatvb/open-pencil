@@ -22,7 +22,12 @@ import {
   mapInstanceSourceChildren,
   type MaterializedComponentOccurrence
 } from '../instance-overrides/source-children'
-import { derivedSymbolDataOf, type DerivedSymbolOverride } from '../instance-overrides/types'
+import {
+  derivedSymbolDataOf,
+  symbolOverridesOf,
+  type DerivedSymbolOverride,
+  type SymbolOverride
+} from '../instance-overrides/types'
 import { nodeChangeToProps } from '../node-change'
 import { generatedFrameCodec } from '../node-change/generated/codecs'
 import {
@@ -321,11 +326,16 @@ function materializeReaderInto(
   /** The sizes Figma derived for this pass's instance layers, as materialized. */
   const derivedSizes = new Map<string, { width: number; height: number }>()
   const placedGeometry = new Map<string, readonly DerivedSymbolOverride[]>()
+  const placedOverrides = new Map<string, readonly SymbolOverride[]>()
   const rememberDerivedSizes = (nodes: ReadonlyMap<InstanceOccurrence, SceneNode>): void => {
     for (const [occurrence, node] of nodes) {
       const derived = derivedSymbolDataOf(occurrence.properties)
       if (node.type === 'INSTANCE' && derived.length > 0) {
         placedGeometry.set(node.id, derived)
+      }
+      const overrides = symbolOverridesOf(occurrence.properties)
+      if (node.type === 'INSTANCE' && overrides.length > 0) {
+        placedOverrides.set(node.id, overrides)
       }
       if (occurrence.derivedSize) {
         savedSizeNodes.add(node.id)
@@ -527,10 +537,18 @@ function materializeReaderInto(
   linkComponentPropertyValues(graph, sources, materialized, state.definitionTypes)
   graph.preserveSourceMetadataDuring(() => {
     resolveVariantPropertyValues(graph, materialized)
-    const shown = showDocumentVariantBindings(graph, materialized, isNew, {
-      sizes: savedSizeNodes,
-      placed: placedGeometry
-    })
+    const shown = showDocumentVariantBindings(
+      graph,
+      materialized,
+      isNew,
+      { sizes: savedSizeNodes, placed: placedGeometry },
+      {
+        byOwner: placedOverrides,
+        derived: placedGeometry,
+        blobs,
+        componentOf: (sourceId) => componentIds.get(sourceId) ?? sources.get(sourceId)
+      }
+    )
     applyDocumentLayoutBindings(graph, savedSizeNodes, shown, layoutScales)
     applyDocumentTextStyleBindings(graph, shown)
     applyDocumentPaintBindings(graph, shown)

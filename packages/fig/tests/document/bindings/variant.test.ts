@@ -1,21 +1,34 @@
-import { expect, test } from 'bun:test'
+import { describe, expect, test } from 'bun:test'
 
 import {
   boundBadgeRecords,
+  COMPACT,
   COMPACT_PANEL,
+  DENSITY,
   LARGE_DOT,
   LARGE_DOT_DIGIT,
   PANEL,
   PANEL_BADGE,
+  ROOMY,
   ROOMY_PANEL,
   SMALL_DOT
 } from '#fig-tests/helpers/bound-variants'
+import {
+  symbolDataOf,
+  symbolOverridesOf,
+  type DerivedSymbolOverride,
+  type SymbolData,
+  type SymbolOverride
+} from '#fig/instance-overrides/types'
 
 import { materializeDocument } from '@open-pencil/fig'
 import type { GUID } from '@open-pencil/kiwi/fig'
+import type { NodeChange } from '@open-pencil/kiwi/fig/codec'
 import { guidToString } from '@open-pencil/kiwi/fig/guid'
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
+import { reconcileVariableBindings } from '@open-pencil/scene-graph/variables'
 import { expectDefined } from '@open-pencil/test-support/assert'
+import { guid } from '@open-pencil/test-support/fig/guid'
 
 function imported() {
   const { graph, sources } = materializeDocument(boundBadgeRecords())
@@ -84,4 +97,128 @@ test('a variant chosen after opening shows its own geometry, not the saved one',
   graph.swapInstanceComponent(badge.id, layer(LARGE_DOT).id)
 
   expect([digit().width, digit().height]).toEqual([10, 20])
+})
+
+const SMALL_DOT_DIGIT = guid(31)
+
+function withPanelOverride(
+  panel: GUID,
+  override: SymbolOverride,
+  derivedSymbolData: DerivedSymbolOverride[]
+): NodeChange[] {
+  return boundBadgeRecords().map((record) => {
+    if (!record.guid || guidToString(record.guid) !== guidToString(panel)) {
+      return record
+    }
+    const symbolData: SymbolData = {
+      ...expectDefined(symbolDataOf(record)),
+      symbolOverrides: [...symbolOverridesOf(record), override]
+    }
+    return { ...record, symbolData, derivedSymbolData } as NodeChange
+  })
+}
+
+function importedWith(
+  panel: GUID,
+  override: SymbolOverride,
+  derivedSymbolData: DerivedSymbolOverride[] = []
+) {
+  const records = withPanelOverride(panel, override, derivedSymbolData)
+  const { graph, sources } = materializeDocument(records, [], {
+    onUnresolvedProperty: () => undefined
+  })
+  const layer = (id: GUID): SceneNode =>
+    expectDefined(graph.getNode(expectDefined(sources.get(guidToString(id)))))
+  const digit = () => digitOf(graph, badgeOf(graph, layer(panel)))
+  return { graph, layer, digit }
+}
+
+const textOverride = (path: GUID[], characters: string) => ({
+  guidPath: { guids: path },
+  textData: { characters }
+})
+
+describe('overrides addressed into the variant a binding picks', () => {
+  test('apply to the layers of that variant', () => {
+    const { digit } = importedWith(ROOMY_PANEL, textOverride([PANEL_BADGE, LARGE_DOT_DIGIT], '42'))
+
+    expect([digit().text, digit().fontSize]).toEqual(['42', 20])
+  })
+
+  test('are kept by the instance that declares them', () => {
+    const { layer, digit } = importedWith(
+      ROOMY_PANEL,
+      textOverride([PANEL_BADGE, LARGE_DOT_DIGIT], '42')
+    )
+
+    expect(layer(ROOMY_PANEL).instanceOverrides.descendants.get(digit().id)?.get('text')).toBe('42')
+  })
+
+  test('come back when a mode switch shows that variant again', () => {
+    const { graph, layer, digit } = importedWith(
+      ROOMY_PANEL,
+      textOverride([PANEL_BADGE, LARGE_DOT_DIGIT], '42')
+    )
+    const host = expectDefined(graph.getNode(expectDefined(layer(ROOMY_PANEL).parentId)))
+    const density = guidToString(DENSITY)
+    graph.updateNode(host.id, { variableModes: { [density]: guidToString(COMPACT) } })
+    reconcileVariableBindings(graph)
+    expect(digit().fontSize).toBe(12)
+
+    graph.updateNode(host.id, { variableModes: { [density]: guidToString(ROOMY) } })
+    reconcileVariableBindings(graph)
+    expect([digit().text, digit().fontSize]).toEqual(['42', 20])
+  })
+
+  test('leave an instance whose binding keeps its saved variant as the file reads it', () => {
+    const { digit } = importedWith(COMPACT_PANEL, textOverride([PANEL_BADGE, SMALL_DOT_DIGIT], '7'))
+
+    expect([digit().text, digit().fontSize]).toEqual(['7', 12])
+  })
+
+  test('leave the size of a layer to the size the file derived for it', () => {
+    const { digit } = importedWith(ROOMY_PANEL, {
+      ...textOverride([PANEL_BADGE, LARGE_DOT_DIGIT], '42'),
+      size: { x: 50, y: 50 }
+    })
+
+    expect([digit().text, digit().width, digit().height]).toEqual(['42', 10, 20])
+  })
+
+  test('give a layer the size the file derived for it over a size they claim', () => {
+    const path = [PANEL_BADGE, LARGE_DOT_DIGIT]
+    const { digit } = importedWith(
+      ROOMY_PANEL,
+      { ...textOverride(path, '42'), size: { x: 50, y: 50 } },
+      [{ guidPath: { guids: path }, size: { x: 17, y: 21 } }]
+    )
+
+    expect([digit().text, digit().width, digit().height]).toEqual(['42', 17, 21])
+  })
+
+  test('give a text that sizes to its lines the box the file saved for its lines', () => {
+    const path = [PANEL_BADGE, LARGE_DOT_DIGIT]
+    const { digit } = importedWith(
+      ROOMY_PANEL,
+      { ...textOverride(path, '42'), textAutoResize: 'WIDTH_AND_HEIGHT' },
+      [{ guidPath: { guids: path }, derivedTextData: { layoutSize: { x: 33, y: 24 } } }]
+    )
+
+    expect(digit().derivedLayout).toEqual({ width: 33, height: 24 })
+  })
+
+  test('also hide a layer of that variant', () => {
+    const { digit } = importedWith(ROOMY_PANEL, {
+      guidPath: { guids: [PANEL_BADGE, LARGE_DOT_DIGIT] },
+      visible: false
+    })
+
+    expect(digit().visible).toBe(false)
+  })
+})
+
+test('an override addressed into the saved variant follows its layer into the variant picked', () => {
+  const { digit } = importedWith(ROOMY_PANEL, textOverride([PANEL_BADGE, SMALL_DOT_DIGIT], '7'))
+
+  expect([digit().text, digit().fontSize]).toEqual(['7', 20])
 })

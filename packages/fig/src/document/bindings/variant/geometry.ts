@@ -5,15 +5,22 @@ import { instanceExportAddress } from '#fig/node-change/instance/geometry'
 import type { GUID } from '@open-pencil/kiwi/fig'
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 
-type DerivedByPath = Map<string, DerivedSymbolOverride>
+export type DerivedByPath = Map<string, DerivedSymbolOverride>
 
 export interface SavedGeometry {
   sizes: Set<string>
   placed: ReadonlyMap<string, readonly DerivedSymbolOverride[]>
 }
 
-const pathKey = (path: readonly GUID[]) =>
+export const pathKey = (path: readonly GUID[]) =>
   path.map((guid) => `${guid.sessionID}:${guid.localID}`).join('/')
+
+export function layerGuidResolver(graph: SceneGraph): (id: string) => GUID | undefined {
+  return (id) => {
+    const layer = graph.getNode(id)
+    return parseGuidOrNull(layer?.overrideKey ?? '') ?? parseGuidOrNull(id) ?? undefined
+  }
+}
 
 function placedRoot(graph: SceneGraph, node: SceneNode): SceneNode | undefined {
   let root: SceneNode | undefined
@@ -26,7 +33,7 @@ function placedRoot(graph: SceneGraph, node: SceneNode): SceneNode | undefined {
   return root
 }
 
-function derivedByPath(derived: readonly DerivedSymbolOverride[]): DerivedByPath {
+export function derivedByPath(derived: readonly DerivedSymbolOverride[]): DerivedByPath {
   const entries: DerivedByPath = new Map()
   for (const entry of derived) {
     const path = entry.guidPath?.guids
@@ -52,10 +59,7 @@ export function applySavedGeometryOfSwitched(
   saved: SavedGeometry
 ): void {
   const byRoot = new Map<string, DerivedByPath>()
-  const resolveGuid = (id: string) => {
-    const layer = graph.getNode(id)
-    return parseGuidOrNull(layer?.overrideKey ?? '') ?? parseGuidOrNull(id) ?? undefined
-  }
+  const resolveGuid = layerGuidResolver(graph)
   const visited = new Set<string>()
   const visit = (root: SceneNode, entries: DerivedByPath, node: SceneNode): void => {
     if (visited.has(node.id)) {
