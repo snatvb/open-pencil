@@ -427,3 +427,29 @@ test('a swapped nested instance keeps the auto layout version of the component i
 
   expect(must(graph.getNode(copy.id), 'swapped').shrinksPastPadding).toBe(false)
 })
+
+test('swapping the outer instance gives its nested row the auto layout version of the new row', () => {
+  const graph = new SceneGraph()
+  const page = graph.getPages()[0].id
+  const legacy = graph.createNode('COMPONENT', page, {
+    layoutMode: 'HORIZONTAL',
+    shrinksPastPadding: true
+  })
+  const current = graph.createNode('COMPONENT', page, { layoutMode: 'HORIZONTAL' })
+  const first = graph.createNode('COMPONENT', page, { name: 'First' })
+  const second = graph.createNode('COMPONENT', page, { name: 'Second' })
+  graph.updateNode(must(graph.createInstance(legacy.id, first.id), 'legacy row').id, {
+    name: 'Row'
+  })
+  graph.updateNode(must(graph.createInstance(current.id, second.id), 'current row').id, {
+    name: 'Row'
+  })
+  const instance = must(graph.createInstance(first.id, page), 'instance')
+  const row = () => must(graph.getChildren(instance.id)[0], 'row')
+  expect(row().shrinksPastPadding).toBe(true)
+
+  graph.swapInstanceComponent(instance.id, second.id)
+
+  expect(instanceMainComponent(graph, row())?.id).toBe(current.id)
+  expect(row().shrinksPastPadding).toBe(false)
+})
