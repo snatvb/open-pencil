@@ -299,11 +299,18 @@ export interface MatchedCopy {
   instChild: SceneNode
 }
 
+export interface CopyRelink {
+  linkedLayerId?: string
+  keepModes?: (source: SceneNode) => SceneNode
+}
+
+const SOURCE_MODES = (source: SceneNode) => source
+
 export function syncCopy(
   graph: SceneGraph,
   { compParent, instParent, compChild, instChild }: MatchedCopy,
   protectedField: (field: string) => boolean,
-  linkedLayerId?: string
+  { linkedLayerId, keepModes = SOURCE_MODES }: CopyRelink = {}
 ): boolean {
   const driven = propertyDrivenFields(graph, instChild, compChild)
   const kept =
@@ -320,7 +327,7 @@ export function syncCopy(
           sourceWithEffectiveComponent(graph, compChild, instChild),
           instChild
         )
-  const source = sourceInTargetCoordinates(effectiveSource, componentScale)
+  const source = sourceInTargetCoordinates(keepModes(effectiveSource), componentScale)
   // Which properties a layer serves is the component's to say; a slot or exposed layer
   // created on the component becomes one in every instance.
   const updates: Partial<SceneNode> = {}
