@@ -8,11 +8,17 @@ import type {
 } from '@open-pencil/scene-graph'
 import { withLiveComments } from '@open-pencil/scene-graph/comments'
 import { keptNode, updateNodeOrKept } from '@open-pencil/scene-graph/instances'
+import {
+  OPEN_PENCIL_PLUGIN_DATA,
+  readPluginData,
+  withPluginData
+} from '@open-pencil/scene-graph/plugin-data'
 
 import type { EditorContext } from '#core/editor/types'
 import { computeAllLayouts } from '#core/layout'
 import { restoredHuggedSize } from '#core/layout/apply'
 import { reconcileVariableLayouts } from '#core/layout/variables'
+import { restoredLintIgnores } from '#core/lint/ignores'
 
 import type { FieldChanges } from './diff'
 import {
@@ -230,6 +236,28 @@ function restoredPluginData(states: FieldStates, side: Side): unknown {
   return [...restoredEntries(live, before, after, side, 1).values()]
 }
 
+function lintIgnoresIn(pluginData: readonly PluginDataEntry[] | undefined) {
+  return readPluginData(pluginData, OPEN_PENCIL_PLUGIN_DATA.lintIgnores) ?? []
+}
+
+function withPeersLintIgnores(
+  pluginData: PluginDataEntry[],
+  root: SceneNode,
+  fields: NonNullable<LayerUpdate['fields']>,
+  side: Side
+): PluginDataEntry[] {
+  const ignores = restoredLintIgnores(
+    {
+      live: lintIgnoresIn(root.pluginData),
+      before: lintIgnoresIn(fields.before.pluginData),
+      after: lintIgnoresIn(fields.after.pluginData)
+    },
+    side
+  )
+  const stored = ignores.length > 0 ? ignores : undefined
+  return withPluginData(pluginData, OPEN_PENCIL_PLUGIN_DATA.lintIgnores, stored)
+}
+
 function restoreLayer(graph: SceneGraph, update: LayerUpdate, side: Side): void {
   const live = graph.getNode(update.id)
   const node = live ?? keptNode(graph, update.id)
@@ -251,8 +279,12 @@ function restoreLayer(graph: SceneGraph, update: LayerUpdate, side: Side): void 
     }
   }
   if (node.id === graph.rootId) {
-    if (changes.pluginData)
+    if (changes.pluginData) {
       changes.pluginData = withLiveComments(changes.pluginData, node.pluginData)
+    }
+    if (changes.pluginData && update.fields) {
+      changes.pluginData = withPeersLintIgnores(changes.pluginData, node, update.fields, side)
+    }
     if (changes.source) {
       changes.source.editedFields = markedLike(changes.source.editedFields, node)
     }
