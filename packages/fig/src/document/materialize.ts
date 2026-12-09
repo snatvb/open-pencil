@@ -323,6 +323,7 @@ function materializeReaderInto(
   const { graph, sources, components, savedSizeNodes, componentIds } = state
   const existingNodeIds = new Set(graph.nodes.keys())
   const layoutScales = new Map<string, number>()
+  const savedPlacements = new Set<string>()
   /** The sizes Figma derived for this pass's instance layers, as materialized. */
   const derivedSizes = new Map<string, { width: number; height: number }>()
   const placedGeometry = new Map<string, readonly DerivedSymbolOverride[]>()
@@ -339,6 +340,9 @@ function materializeReaderInto(
       }
       if (occurrence.derivedSize) {
         savedSizeNodes.add(node.id)
+        if (occurrence.derivedPosition) {
+          savedPlacements.add(node.id)
+        }
         derivedSizes.set(node.id, { width: node.width, height: node.height })
       }
       if (occurrence.layoutScale !== undefined) layoutScales.set(node.id, occurrence.layoutScale)
@@ -549,7 +553,12 @@ function materializeReaderInto(
         componentOf: (sourceId) => componentIds.get(sourceId) ?? sources.get(sourceId)
       }
     )
-    applyDocumentLayoutBindings(graph, savedSizeNodes, shown, layoutScales)
+    applyDocumentLayoutBindings(
+      graph,
+      { sizes: savedSizeNodes, placements: savedPlacements },
+      shown,
+      layoutScales
+    )
     applyDocumentTextStyleBindings(graph, shown)
     applyDocumentPaintBindings(graph, shown)
     applyDocumentEffectBindings(graph, shown)
