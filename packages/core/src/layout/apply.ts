@@ -177,7 +177,7 @@ function constrainChildren(
     )
     const resized = child.width !== size.width || child.height !== size.height
     if (resized && child.layoutMode !== 'NONE') {
-      markResizedByLayout(graph, child.id)
+      markResizedByLayout(graph, child.id, size)
       computeLayout(graph, child.id)
     }
   }
@@ -316,7 +316,7 @@ function updateChildFromLayout(
   )
   const resized = child.width !== width || child.height !== height
   if (resized && !keepsSaved && child.layoutMode !== 'NONE') {
-    markResizedByLayout(graph, child.id)
+    markResizedByLayout(graph, child.id, { width, height })
   }
 }
 

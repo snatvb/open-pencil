@@ -4,6 +4,7 @@ import {
   TEXT_LAYOUT_FIELDS,
   TEXT_SHAPING_FIELDS
 } from '@open-pencil/scene-graph/fields'
+import type { Size } from '@open-pencil/scene-graph/primitives'
 
 /**
  * Edits that make saved geometry stale: layout fields, visibility, text shaped or laid out again,
@@ -24,11 +25,9 @@ function hasEditedLayout(node: SceneNode): boolean {
 
 /** The layers in each .fig frame's flow when layout first saw them, as its page opened. */
 const savedFlows = new WeakMap<SceneGraph, Map<string, readonly string[]>>()
-/**
- * Frames whose saved geometry no longer fits them: their flow, or a flow inside it, lost or gained
- * a layer, or the layout around them resized them; kept until reload.
- */
+/** Frames whose flow, or a flow inside it, lost or gained a layer since; kept until reload. */
 const restructured = new WeakMap<SceneGraph, Set<string>>()
+const sizesBeforeResize = new WeakMap<SceneGraph, Map<string, Size>>()
 /** Frames that last laid out without their saved geometry, for the frames around them. */
 const reflowed = new WeakMap<SceneGraph, Set<string>>()
 
@@ -125,8 +124,24 @@ export function markFlowChanged(graph: SceneGraph, parentId: string): void {
   graphState(restructured, graph, () => new Set<string>()).add(parentId)
 }
 
-export function markResizedByLayout(graph: SceneGraph, frameId: string): void {
-  graphState(restructured, graph, () => new Set<string>()).add(frameId)
+export function markResizedByLayout(graph: SceneGraph, frameId: string, before: Size): void {
+  const sizes = graphState(sizesBeforeResize, graph, () => new Map<string, Size>())
+  if (!sizes.has(frameId)) {
+    sizes.set(frameId, before)
+  }
+}
+
+function resizedByLayout(graph: SceneGraph, frame: SceneNode): boolean {
+  const sizes = graphState(sizesBeforeResize, graph, () => new Map<string, Size>())
+  const before = sizes.get(frame.id)
+  if (!before) {
+    return false
+  }
+  if (before.width === frame.width && before.height === frame.height) {
+    sizes.delete(frame.id)
+    return false
+  }
+  return true
 }
 
 /**
@@ -152,7 +167,7 @@ export function keepsSavedLayout(graph: SceneGraph, frame: SceneNode): boolean {
   const keeps = !flowEdited(graph, frame, last)
   if (keeps) last.delete(frame.id)
   else last.add(frame.id)
-  return keeps
+  return keeps && !resizedByLayout(graph, frame)
 }
 
 export function usesDetachedDerivedLayout(graph: SceneGraph, child: SceneNode): boolean {
