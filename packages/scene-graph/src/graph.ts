@@ -20,6 +20,7 @@ import * as HitTest from './hit-test'
 import { generateId } from './ids'
 import * as Instances from './instances'
 import { dropKeptTargets, noteDeletedNode } from './instances/kept-copies'
+import { layoutVersionChanges } from './layout/version'
 import { LayoutWrites } from './layout/writes'
 import Matrix from './matrix'
 import { CONTAINER_TYPES, createDefaultNode, isSharedEmpty } from './node-defaults'
@@ -696,13 +697,15 @@ export class SceneGraph {
 
   /**
    * `changes` with what they also set: a size from outside layout on a generated frame, strokes
-   * and the layer's line fields kept in agreement (`strokeLineChanges`), and the name of a text
-   * layer that follows its text (`textName`).
+   * and the layer's line fields kept in agreement (`strokeLineChanges`), the layout version a
+   * frame drops with its auto layout (`layoutVersionChanges`), and the name of a text layer that
+   * follows its text (`textName`).
    */
   private impliedChanges(node: SceneNode, changes: Partial<SceneNode>): Partial<SceneNode> {
     const sized = this.isApplyingLayout ? changes : withGeneratedFrameSize(node, changes)
     const implied = {
       ...strokeLineChanges(node, sized),
+      ...layoutVersionChanges(node, sized),
       ...this.textName(textNameChanges(node, sized), node.parentId)
     }
     return isEmptyObject(implied) ? sized : { ...sized, ...implied }
