@@ -68,6 +68,7 @@ export {
   type PaintBindingList
 } from './fields'
 import { appendAll } from '@open-pencil/std/arrays'
+export { isSizeField, sizeFollowingLockedRatio, type SizeField } from './size'
 
 /** New declarations belong to the outermost occurrence, bounded by a component definition. */
 export function variableBindingOwner(graph: SceneGraph, node: SceneNode): SceneNode {

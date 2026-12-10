@@ -15,7 +15,6 @@ import {
 } from '@open-pencil/scene-graph/resize'
 
 const SIZE_FIELD_NAMES = ['width', 'height'] as const
-const SIZE_FIELDS = new Set<string>(SIZE_FIELD_NAMES)
 const FLOAT32_SIZE_NOISE = 1e-3
 
 function sameSize(before: number, after: number | undefined): boolean {
@@ -96,6 +95,7 @@ function resizeWithConstraints(
     graph.updateNode(id, change)
   }
 }
+import { isSizeField, sizeFollowingLockedRatio } from '@open-pencil/scene-graph/variables'
 
 /** Apply resolved scalar layout values after hierarchy and explicit modes exist. */
 export function applyDocumentLayoutBindings(
@@ -110,7 +110,9 @@ export function applyDocumentLayoutBindings(
   for (const owner of materialized) {
     if (owner.type !== 'INSTANCE') continue
     forEachInstanceOverride(owner.instanceOverrides, (id, field) => {
-      if (field !== 'width' && field !== 'height') return
+      if (!isSizeField(field)) {
+        return
+      }
       const target = id || owner.id
       const fields = sizesOverridden.get(target) ?? new Set<string>()
       fields.add(field)
@@ -129,9 +131,15 @@ export function applyDocumentLayoutBindings(
       ...effectBindingScales(node.variableBindingScales)
     }
     graph.updateNode(node.id, { variableBindingScales: scales })
+    const sizes = sizesOverridden.get(node.id)
+    const overridden = (field: string) => sizes?.has(field) ?? false
     for (const field in node.boundVariables) {
-      if ((field === 'width' || field === 'height') && saved.sizes.has(node.id)) continue
-      if (sizesOverridden.get(node.id)?.has(field)) continue
+      if (isSizeField(field) && saved.sizes.has(node.id)) {
+        continue
+      }
+      if (overridden(field)) {
+        continue
+      }
       const variableId = node.boundVariables[field]
       const variable = graph.variables.get(variableId)
       if (!variable) continue
@@ -139,17 +147,23 @@ export function applyDocumentLayoutBindings(
       const value = graph.resolveVariable(variableId, modeId)
       if (typeof value !== 'number') continue
       const effectiveValue = field === 'opacity' ? value : value * (scales[field] ?? 1)
-      const updates = resolvedNumericBindingUpdate(field, effectiveValue)
-      if (!updates) continue
-      bindings.push({ node, field, updates })
-      if (SIZE_FIELDS.has(field)) {
-        boundSizes.set(node.id, { ...boundSizes.get(node.id), ...updates })
+      const resolved = resolvedNumericBindingUpdate(field, effectiveValue)
+      if (!resolved) {
+        continue
       }
+      if (!isSizeField(field)) {
+        bindings.push({ node, field, updates: resolved })
+        continue
+      }
+      const follower = sizeFollowingLockedRatio(graph, node, field, effectiveValue, overridden)
+      const updates = { ...resolved, ...follower }
+      bindings.push({ node, field, updates })
+      boundSizes.set(node.id, { ...boundSizes.get(node.id), ...updates })
     }
   }
   const parentsFirst = sortBy(bindings, [({ node }) => depthOf(graph, node)])
   for (const { node, field, updates } of parentsFirst) {
-    if (SIZE_FIELDS.has(field)) {
+    if (isSizeField(field)) {
       resizeWithConstraints(graph, node, updates, saved, boundSizes)
     } else {
       graph.updateNode(node.id, updates)

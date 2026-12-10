@@ -7,7 +7,7 @@ import { pixelLength } from '../text/lengths'
 import type { SceneNode, StyleRun, TextLength } from '../types'
 import { NUMERIC_FIELDS } from './fields'
 import { refreshedRunFills } from './paints'
-import { boundSizeGeometry } from './size'
+import { boundSizeChanges, isSizeField } from './size'
 import {
   createStyleBindingLookup,
   effectiveBoundVariables,
@@ -65,8 +65,9 @@ export function resolvedNumbers(
   const updates: Partial<SceneNode> = {}
   for (const [field, variableId] of Object.entries(bindings)) {
     if (!resolvesToNumber(field)) continue
-    if ((field === 'width' || field === 'height') && overriddenInInstance(graph, node.id, field))
+    if (isSizeField(field) && overriddenInInstance(graph, node.id, field)) {
       continue
+    }
     const value = graph.resolveNumberVariableForNode(node.id, variableId)
     if (value === undefined || !Number.isFinite(value)) continue
     const effective = value * bindingScale(node, field, styleBound)
@@ -77,7 +78,8 @@ export function resolvedNumbers(
     )
     if (!isEqual(node[field as keyof SceneNode], next)) Object.assign(updates, { [field]: next })
   }
-  return { ...updates, ...boundSizeGeometry(node, updates, bindings) }
+  const overridden = (field: string) => overriddenInInstance(graph, node.id, field)
+  return { ...updates, ...boundSizeChanges(graph, node, updates, bindings, overridden) }
 }
 
 /** Fields of a range of characters a bound number gives its value; the rest need fonts loaded. */
