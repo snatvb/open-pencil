@@ -768,7 +768,8 @@ impl<'a> Expansion<'a> {
                 record,
                 rank,
                 Source::Record(record),
-                inherited | FieldFilter::SCALED,
+                // A swapped instance restores only the distances it keeps (`unedited`).
+                inherited | (own & FieldFilter::REPLACED_COPIES) | FieldFilter::SCALED,
             );
         }
         if has_base {

@@ -12,6 +12,7 @@ import type { GUID } from '@open-pencil/kiwi/fig'
 import type { NodeChange, VariableConsumptionEntry } from '@open-pencil/kiwi/fig/codec'
 import { guidToString } from '@open-pencil/kiwi/fig/guid'
 
+import type { BoundPropertyClaim } from '../bindings/properties'
 import type { PropertyLayer } from '../layers'
 import { sameGuid, type InterpreterIndex } from '../source-index'
 import { uniformScaleOf } from '../types'
@@ -138,12 +139,13 @@ function swappedRootRecord(
   source: NodeChange,
   raw: NodeChange,
   replaced: NodeChange | undefined,
-  replacement: NodeChange
+  replacement: NodeChange,
+  bound: ReadonlySet<string>
 ): NodeChange {
   const entries = replaced
     ? ownVariableEntries(source, replaced)
     : [...variableConsumptionEntries(source)]
-  const edited = withoutUneditedFields(source, raw, replaced)
+  const edited = withoutUneditedFields(source, raw, replaced, bound)
   const repainted = omit(edited, [...REPLACED_PAINT_FIELDS, 'variableModeBySetMap'])
   const withSwapModes = { ...repainted, ...modesKeptBySwap(source, replaced, replacement) }
   const placed = sizedByReplacement(withSwapModes, replacement, entries)
@@ -181,13 +183,15 @@ function placesLayer(field: string): boolean {
 function withoutUneditedFields(
   source: NodeChange,
   raw: NodeChange,
-  replaced: NodeChange | undefined
+  replaced: NodeChange | undefined,
+  bound: ReadonlySet<string>
 ): NodeChange {
   if (!replaced) {
     return source
   }
   const unedited = (value: unknown, field: string) =>
     !placesLayer(field) &&
+    !bound.has(field) &&
     isEqual(value, Reflect.get(raw, field)) &&
     isEqual(Reflect.get(raw, field), Reflect.get(replaced, field))
   return omitBy(source, unedited)
@@ -216,7 +220,8 @@ export function placedRootRecord(
   sources: Sources,
   raw: NodeChange,
   source: NodeChange,
-  expanded: ExpandedComponent | undefined
+  expanded: ExpandedComponent | undefined,
+  bindingClaims: readonly BoundPropertyClaim[]
 ): NodeChange {
   if (!expanded || source.type !== 'INSTANCE' || laidOutAround(raw, expanded)) {
     return source
@@ -226,6 +231,7 @@ export function placedRootRecord(
     source,
     raw,
     original && sources.get(guidToString(original)),
-    expanded.properties
+    expanded.properties,
+    new Set(bindingClaims.map((claim) => claim.field))
   )
 }
