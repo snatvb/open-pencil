@@ -13,7 +13,11 @@ import {
   computeConstrainedResizeChanges,
   type KeptSizes
 } from '@open-pencil/scene-graph/resize'
-import { isSizeField, sizeFollowingLockedRatio } from '@open-pencil/scene-graph/variables'
+import {
+  isSizeField,
+  sizeFollowingLockedRatio,
+  type SizeField
+} from '@open-pencil/scene-graph/variables'
 
 const SIZE_FIELD_NAMES = ['width', 'height'] as const
 const FLOAT32_SIZE_NOISE = 1e-3
@@ -23,6 +27,18 @@ function sameSize(before: number, after: number | undefined): boolean {
 }
 
 type BoundSizes = Map<string, Partial<Pick<SceneNode, 'width' | 'height'>>>
+type SizeFieldsById = Map<string, Set<SizeField>>
+
+function addSizeField(fields: SizeFieldsById, id: string, field: SizeField) {
+  const forNode = fields.get(id) ?? new Set<SizeField>()
+  forNode.add(field)
+  fields.set(id, forNode)
+}
+
+interface SizeBindings {
+  resolved: BoundSizes
+  leftToConstraints: SizeFieldsById
+}
 
 export interface SavedBoxes {
   sizes: ReadonlySet<string>
@@ -46,16 +62,17 @@ function depthOf(graph: SceneGraph, node: SceneNode): number {
 function keptSizes(
   graph: SceneGraph,
   originals: ReadonlyMap<string, Pick<SceneNode, 'width' | 'height'>>,
-  boundSizes: BoundSizes,
+  sizeBindings: SizeBindings,
   savedSizes: ReadonlySet<string>
 ): KeptSizes {
   const kept: BoundSizes = new Map()
   for (const [id, original] of originals) {
     const bound = graph.getNode(id)?.boundVariables ?? {}
-    const resolved = boundSizes.get(id)
-    const keptFields = savedSizes.has(id)
-      ? SIZE_FIELD_NAMES
-      : SIZE_FIELD_NAMES.filter((field) => field in bound)
+    const resolved = sizeBindings.resolved.get(id)
+    const leftToConstraints = sizeBindings.leftToConstraints.get(id)
+    const pinned = (field: SizeField) =>
+      resolved?.[field] !== undefined || (field in bound && !leftToConstraints?.has(field))
+    const keptFields = savedSizes.has(id) ? SIZE_FIELD_NAMES : SIZE_FIELD_NAMES.filter(pinned)
     const size = Object.fromEntries(
       keptFields.map((field) => [field, resolved?.[field] ?? original[field]])
     )
@@ -71,7 +88,7 @@ function resizeWithConstraints(
   node: SceneNode,
   updates: Partial<SceneNode>,
   saved: SavedBoxes,
-  boundSizes: BoundSizes
+  sizeBindings: SizeBindings
 ) {
   const before = { width: node.width, height: node.height }
   const unchanged = sameSize(before.width, updates.width) && sameSize(before.height, updates.height)
@@ -90,11 +107,26 @@ function resizeWithConstraints(
       originals.delete(id)
     }
   }
-  const kept = keptSizes(graph, originals, boundSizes, saved.sizes)
+  const kept = keptSizes(graph, originals, sizeBindings, saved.sizes)
   const placed = computeConstrainedResizeChanges(graph, node.id, before, after, originals, kept)
   for (const [id, change] of placed) {
     graph.updateNode(id, change)
   }
+}
+
+function sizesOverriddenBy(materialized: readonly SceneNode[]): SizeFieldsById {
+  // An instance and the descendants its overrides name materialize together, so the owners
+  // that matter for these nodes are among them.
+  const sizesOverridden: SizeFieldsById = new Map()
+  for (const owner of materialized) {
+    if (owner.type !== 'INSTANCE') continue
+    forEachInstanceOverride(owner.instanceOverrides, (id, field) => {
+      if (isSizeField(field)) {
+        addSizeField(sizesOverridden, id || owner.id, field)
+      }
+    })
+  }
+  return sizesOverridden
 }
 
 /** Apply resolved scalar layout values after hierarchy and explicit modes exist. */
@@ -104,23 +136,9 @@ export function applyDocumentLayoutBindings(
   materialized: readonly SceneNode[],
   layoutScales: ReadonlyMap<string, number> = new Map()
 ): void {
-  // An instance and the descendants its overrides name materialize together, so the owners
-  // that matter for these nodes are among them.
-  const sizesOverridden = new Map<string, Set<string>>()
-  for (const owner of materialized) {
-    if (owner.type !== 'INSTANCE') continue
-    forEachInstanceOverride(owner.instanceOverrides, (id, field) => {
-      if (!isSizeField(field)) {
-        return
-      }
-      const target = id || owner.id
-      const fields = sizesOverridden.get(target) ?? new Set<string>()
-      fields.add(field)
-      sizesOverridden.set(target, fields)
-    })
-  }
+  const sizesOverridden = sizesOverriddenBy(materialized)
   const bindings: LayoutBinding[] = []
-  const boundSizes: BoundSizes = new Map()
+  const sizeBindings: SizeBindings = { resolved: new Map(), leftToConstraints: new Map() }
   for (const node of materialized) {
     const scales = {
       ...numericVariableBindingScales(
@@ -132,7 +150,7 @@ export function applyDocumentLayoutBindings(
     }
     graph.updateNode(node.id, { variableBindingScales: scales })
     const sizes = sizesOverridden.get(node.id)
-    const overridden = (field: string) => sizes?.has(field) ?? false
+    const overridden = (field: string) => isSizeField(field) && (sizes?.has(field) ?? false)
     for (const field in node.boundVariables) {
       if (isSizeField(field) && saved.sizes.has(node.id)) {
         continue
@@ -155,16 +173,20 @@ export function applyDocumentLayoutBindings(
         bindings.push({ node, field, updates: resolved })
         continue
       }
+      if (sameSize(node[field], effectiveValue)) {
+        addSizeField(sizeBindings.leftToConstraints, node.id, field)
+        continue
+      }
       const follower = sizeFollowingLockedRatio(graph, node, field, effectiveValue, overridden)
       const updates = { ...resolved, ...follower }
       bindings.push({ node, field, updates })
-      boundSizes.set(node.id, { ...boundSizes.get(node.id), ...updates })
+      sizeBindings.resolved.set(node.id, { ...sizeBindings.resolved.get(node.id), ...updates })
     }
   }
   const parentsFirst = sortBy(bindings, [({ node }) => depthOf(graph, node)])
   for (const { node, field, updates } of parentsFirst) {
     if (isSizeField(field)) {
-      resizeWithConstraints(graph, node, updates, saved, boundSizes)
+      resizeWithConstraints(graph, node, updates, saved, sizeBindings)
     } else {
       graph.updateNode(node.id, updates)
     }
