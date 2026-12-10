@@ -1,6 +1,6 @@
 import type { SceneGraph } from '../graph'
+import { hasInstanceOverride } from '../instances/edit-records'
 import type { SceneNode } from '../types'
-import { overriddenInInstance } from './numeric-bindings'
 import { variableText, variableTruthy } from './text'
 
 /**
@@ -14,7 +14,7 @@ export function resolvedValueBindings(graph: SceneGraph, node: SceneNode): Parti
   const updates: Partial<SceneNode> = {}
   const resolve = (field: 'text' | 'visible') => {
     const variableId = node.boundVariables[field]
-    if (!variableId || overriddenInInstance(graph, node.id, field)) return undefined
+    if (!variableId || hasInstanceOverride(graph, node.id, field)) return undefined
     return graph.resolveVariableForNode(node.id, variableId)
   }
   const text = node.type === 'TEXT' ? variableText(resolve('text')) : undefined
