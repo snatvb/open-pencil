@@ -11,6 +11,7 @@ const SOURCES = import.meta.glob([
   '/packages/core/src/text/index.ts',
   '/packages/core/src/text/resolver/index.ts',
   '/packages/dom-css/src/runtime/browser.ts',
+  '/src/app/ai/chat/document.ts',
   '/src/app/ai/chat/history/idb.ts',
   '/src/app/ai/chat/metadata.ts',
   '/src/app/ai/models/index.ts',
@@ -69,6 +70,7 @@ const SOURCES = import.meta.glob([
   '/tests/helpers/canvas/section-clicks/scene.ts',
   '/tests/helpers/canvas/shader-effects/scene.ts',
   '/tests/helpers/canvas/stacking/scene.ts',
+  '/tests/helpers/canvas/strokes/one-sided.ts',
   '/tests/helpers/canvas/strokes/scene.ts',
   '/tests/helpers/canvas/text-auto-width/scene.ts',
   '/tests/helpers/canvas/text-decoration/scene.ts',
@@ -77,6 +79,7 @@ const SOURCES = import.meta.glob([
   '/tests/helpers/canvas/text-stroke-sides/scene.ts',
   '/tests/helpers/canvas/tiled-edits/scene.ts',
   '/tests/helpers/canvas/vector-edit/scene.ts',
+  '/tests/helpers/canvas/zoom-tool/scene.ts',
   '/tests/helpers/chat/render-stream/browser.ts',
   '/tests/helpers/collab/agent/browser.ts'
 ])

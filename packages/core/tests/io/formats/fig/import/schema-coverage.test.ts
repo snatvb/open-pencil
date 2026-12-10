@@ -430,5 +430,6 @@ describe('Figma Kiwi schema coverage', () => {
     expect(covered('gridChildVerticalAlign')).toBe(true)
     expect(covered('gridChildHorizontalAlign')).toBe(true)
     expect(covered('slideThemeMap')).toBe(true)
+    expect(covered('stackCounterAlignContent')).toBe(true)
   })
 })

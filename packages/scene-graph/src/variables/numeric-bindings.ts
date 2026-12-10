@@ -7,6 +7,7 @@ import { pixelLength } from '../text/lengths'
 import type { SceneNode, StyleRun, TextLength } from '../types'
 import { NUMERIC_FIELDS } from './fields'
 import { refreshedRunFills } from './paints'
+import { boundSizeGeometry } from './size'
 import {
   createStyleBindingLookup,
   effectiveBoundVariables,
@@ -76,7 +77,7 @@ export function resolvedNumbers(
     )
     if (!isEqual(node[field as keyof SceneNode], next)) Object.assign(updates, { [field]: next })
   }
-  return updates
+  return { ...updates, ...boundSizeGeometry(node, updates, bindings) }
 }
 
 /** Fields of a range of characters a bound number gives its value; the rest need fonts loaded. */

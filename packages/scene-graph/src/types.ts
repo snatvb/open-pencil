@@ -719,6 +719,7 @@ export type FigmaLayoutMetadata = Partial<
     | 'stackCounterAlign'
     | 'stackJustify'
     | 'stackCounterAlignItems'
+    | 'stackCounterAlignContent'
     | 'stackPrimaryAlignItems'
     | 'stackPrimarySizing'
     | 'stackCounterSizing'

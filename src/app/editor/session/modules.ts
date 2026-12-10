@@ -56,7 +56,7 @@ export function createEditorStoreModules(
   preparationController: EditorPreparationController,
   switchPage: AppSwitchPage
 ) {
-  const flash = createFlashActions(editor, state)
+  const flash = createFlashActions(editor)
   const documentIO = createDocumentIOActions(editor, state, preparationController)
   const documentExport = createDocumentExportActions(editor, state, io, documentIO.downloadBlob)
   const mobileClipboard = createMobileClipboardActions(editor)
@@ -108,6 +108,7 @@ export function createEditorStoreModules(
     saveFigFileCopy: documentIO.saveFigFileCopy,
     saveFigFileToStorage: documentIO.saveFigFileToStorage,
     startWatchingCurrentFile: documentIO.startWatchingCurrentFile,
+    reloadFromDisk: documentIO.reloadFromDisk,
     designCheck,
     dispose: () => {
       designCheck.dispose()
