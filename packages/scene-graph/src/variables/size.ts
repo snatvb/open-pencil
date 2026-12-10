@@ -1,5 +1,6 @@
 import { omit } from 'es-toolkit/object'
 
+import { SIZE_FIELDS } from '../fields/geometry'
 import type { SceneGraph } from '../graph'
 import { enforcedAspectRatio, sizeKeepingAspectRatio } from '../layout/aspect-ratio'
 import { layoutSizing, type LayoutSizingAxis } from '../layout/sizing'
@@ -7,11 +8,10 @@ import { resizedGeometryChanges } from '../resize'
 import type { SceneNode } from '../types'
 import type { VariableBindings } from './style-bindings'
 
-export type SizeField = 'width' | 'height'
+export type SizeField = (typeof SIZE_FIELDS)[number]
 
 type SizeChanges = Pick<Partial<SceneNode>, SizeField>
 
-const SIZE_FIELDS: readonly SizeField[] = ['width', 'height']
 const OTHER_SIZE_FIELD: Record<SizeField, SizeField> = { width: 'height', height: 'width' }
 const SIZE_AXIS: Record<SizeField, LayoutSizingAxis> = { width: 'HORIZONTAL', height: 'VERTICAL' }
 

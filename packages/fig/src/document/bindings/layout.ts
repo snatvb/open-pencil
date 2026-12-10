@@ -13,6 +13,7 @@ import {
   computeConstrainedResizeChanges,
   type KeptSizes
 } from '@open-pencil/scene-graph/resize'
+import { isSizeField, sizeFollowingLockedRatio } from '@open-pencil/scene-graph/variables'
 
 const SIZE_FIELD_NAMES = ['width', 'height'] as const
 const FLOAT32_SIZE_NOISE = 1e-3
@@ -95,7 +96,6 @@ function resizeWithConstraints(
     graph.updateNode(id, change)
   }
 }
-import { isSizeField, sizeFollowingLockedRatio } from '@open-pencil/scene-graph/variables'
 
 /** Apply resolved scalar layout values after hierarchy and explicit modes exist. */
 export function applyDocumentLayoutBindings(
