@@ -14,6 +14,7 @@ export interface HeldBackSwap {
   label: string
   pageId: string
   checkAfterSwap: () => void
+  rollBack: () => void
 }
 
 export interface HeldBackSwapResult {
@@ -42,7 +43,7 @@ function outermostInstances(graph: SceneGraph, instanceIds: readonly string[]): 
 export function swapHeldBackVariants(
   editor: VariantSwapEditor,
   instanceIds: readonly string[],
-  { label, pageId, checkAfterSwap }: HeldBackSwap
+  { label, pageId, checkAfterSwap, rollBack }: HeldBackSwap
 ): HeldBackSwapResult {
   const graph = editor.graph
   const keptCopies = collectKeptCopiesMoved(graph)
@@ -58,8 +59,8 @@ export function swapHeldBackVariants(
           change = recorded
         }
       },
-      // A failure is caught here and rolled back by the caller's checkpoint with the property
-      // part: recordEdit's own rollback would report a discard while that part is still applied.
+      // A failure is caught here and rolled back with the property part: recordEdit's own
+      // rollback would report a discard while that part is still applied.
       () =>
         attempt(() => {
           const { swapped } = collectVariantSwaps(graph, () =>
@@ -70,6 +71,7 @@ export function swapHeldBackVariants(
         })
     )
     if (outcome.failed) {
+      rollBack()
       putKeptCopiesBack(graph, keptCopies.moved())
       throw outcome.error
     }

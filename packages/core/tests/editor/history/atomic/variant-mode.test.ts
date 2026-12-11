@@ -1,12 +1,13 @@
 import { describe, expect, test } from 'bun:test'
 
 import { tool } from '#core-tests/helpers/atomic-tool'
-import { badgedCard, layerNamed, withOwnLayers } from '#core-tests/helpers/bound-variants'
+import { badgedCard, layerNamed, showMode, withOwnLayers } from '#core-tests/helpers/bound-variants'
 
 import { executeAtomicTool, type DocumentChange, type Editor } from '@open-pencil/core'
 import { FigmaAPI } from '@open-pencil/core/figma-api'
 import type { ToolDef } from '@open-pencil/core/tools'
 import type { SceneGraph } from '@open-pencil/scene-graph'
+import { keptNodeCount } from '@open-pencil/scene-graph/instances'
 import { expectDefined } from '@open-pencil/test-support/assert'
 
 function names(chip: ReturnType<typeof withOwnLayers>) {
@@ -82,6 +83,19 @@ function setsModeTwice(chip: ReturnType<typeof withOwnLayers>): ToolDef {
       return {}
     }
   }
+}
+
+function withLabelledLoose() {
+  const chip = withOwnLayers()
+  chip.graph.createNode('TEXT', chip.loose.id, {
+    name: 'Label',
+    text: 'A label wider than its box',
+    fontFamily: 'Not Loaded Sans',
+    textAutoResize: 'WIDTH_AND_HEIGHT',
+    width: 1,
+    height: 1
+  })
+  return chip
 }
 
 describe('atomic tools on a variant bound to a variable', () => {
@@ -257,5 +271,64 @@ describe('atomic tools on a variant bound to a variable', () => {
     expect(names(chip)).toEqual(['Background', 'Badge'])
     chip.editor.undo.redo()
     expect(names(chip)).toEqual(['Background', 'Icon'])
+  })
+
+  test('a held-back swap that fails keeps the layer a mode switch set aside', () => {
+    const chip = withOwnLayers()
+    const { editor, graph, collection, compact, roomy } = chip
+    for (let index = 0; index < 10_000; index++) {
+      graph.createNode('RECTANGLE', chip.tight.id, { name: 'Dot', width: 1, height: 1 })
+    }
+    graph.syncInstance(chip.chip.id)
+    const badgeId = layerNamed(graph, chip.chip.id, 'Badge').id
+    editor.updateNodeWithUndo(badgeId, { opacity: 0.3 })
+    showMode(editor, collection.id, roomy)
+    const setAside = keptNodeCount(graph)
+
+    expect(() =>
+      executeAtomicTool(editor, new FigmaAPI(graph), tool('set_variable_mode'), {
+        ids: [editor.state.currentPageId],
+        collection: collection.id,
+        mode: compact
+      })
+    ).toThrow('one atomic agent edit may change at most')
+    expect(keptNodeCount(graph)).toBe(setAside)
+
+    showMode(editor, collection.id, compact)
+    expect(layerNamed(graph, chip.chip.id, 'Badge').id).toBe(badgeId)
+    expect(layerNamed(graph, chip.chip.id, 'Badge').opacity).toBe(0.3)
+  })
+
+  test('bind_variable on an instance showing a variant its binding no longer picks swaps it', () => {
+    const chip = withOwnLayers()
+    const { editor, graph, collection, loose, tight } = chip
+    graph.swapInstanceComponent(chip.chip.id, loose.id)
+    const opacity = graph.createVariable('Opacity', 'FLOAT', collection.id, 0.5)
+
+    const result = executeAtomicTool(editor, new FigmaAPI(graph), tool('bind_variable'), {
+      node_id: chip.chip.id,
+      field: 'opacity',
+      variable_id: opacity.id
+    })
+
+    expect(result).toMatchObject({ swapped: [chip.chip.id] })
+    expect(graph.getNode(chip.chip.id)?.componentId).toBe(tight.id)
+    editor.undo.undo()
+    expect(graph.getNode(chip.chip.id)?.componentId).toBe(loose.id)
+    expect(graph.getNode(chip.chip.id)?.boundVariables.opacity).toBeUndefined()
+  })
+
+  test('text a swap brings in with a font not loaded is measured as the editor measures it', () => {
+    const atomic = withLabelledLoose()
+    showRoomy(atomic)
+    const ui = withLabelledLoose()
+    showMode(ui.editor, ui.collection.id, ui.roomy)
+
+    const label = (chip: ReturnType<typeof withLabelledLoose>) => {
+      const node = layerNamed(chip.graph, chip.chip.id, 'Label')
+      return { width: node.width, height: node.height, characters: node.text }
+    }
+    expect(label(atomic)).toEqual(label(ui))
+    expect(label(atomic).width).toBeGreaterThan(0)
   })
 })

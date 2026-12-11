@@ -1,3 +1,4 @@
+import { once } from 'es-toolkit/function'
 import { omit } from 'es-toolkit/object'
 import { isPlainObject } from 'es-toolkit/predicate'
 
@@ -57,6 +58,7 @@ interface AtomicCommit {
   checkpoint: TouchedCheckpoint
   records: ReturnType<typeof recordChanges>
   deferred: readonly string[]
+  rollBack: () => void
 }
 
 interface AtomicCommitted {
@@ -75,7 +77,7 @@ function assertWithinLayerLimit(graph: SceneGraph, checkpoint: TouchedCheckpoint
 
 function swapDeferredVariants(
   editor: MutationEditor,
-  { pageId, label, checkpoint, deferred }: AtomicCommit
+  { pageId, label, checkpoint, deferred, rollBack }: AtomicCommit
 ): HeldBackSwapResult | null {
   if (deferred.length === 0) {
     return null
@@ -83,7 +85,8 @@ function swapDeferredVariants(
   return swapHeldBackVariants(editor, deferred, {
     label,
     pageId,
-    checkAfterSwap: () => assertWithinLayerLimit(editor.graph, checkpoint)
+    checkAfterSwap: () => assertWithinLayerLimit(editor.graph, checkpoint),
+    rollBack
   })
 }
 
@@ -154,6 +157,7 @@ export function executeAtomicTool(
   const graph = graphOf(figma)
   const pageId = figma.currentPageId
   const checkpoint = captureTouchedCheckpoint(graph)
+  const rollBack = once(() => checkpoint.restore())
   const label = `${options.label ?? 'Agent'}: ${def.name}`
   let recorded = emptyDocumentChange(pageId)
 
@@ -169,11 +173,18 @@ export function executeAtomicTool(
     layoutAtomicChange(graph, editor, records.variables.length > 0, checkpoint.reported)
     // Layout must not restructure the document either.
     checkpoint.assertPropertiesOnly()
-    const committed = commitAtomicChange(editor, { pageId, label, checkpoint, records, deferred })
+    const committed = commitAtomicChange(editor, {
+      pageId,
+      label,
+      checkpoint,
+      records,
+      deferred,
+      rollBack
+    })
     recorded = committed.recorded ?? recorded
     return withSwapsReported(result, committed.swapped)
   } catch (error) {
-    checkpoint.restore()
+    rollBack()
     editor.requestRender()
     throw error
   } finally {
