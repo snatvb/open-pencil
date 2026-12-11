@@ -2,7 +2,11 @@ import { omit, omitBy, pick } from 'es-toolkit'
 
 import type { ConstraintType, SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { fitEnclosingGroups } from '@open-pencil/scene-graph/group-bounds'
-import { layoutSizing, type LayoutSizingAxis } from '@open-pencil/scene-graph/layout'
+import {
+  enforcedAspectRatio,
+  layoutSizing,
+  type LayoutSizingAxis
+} from '@open-pencil/scene-graph/layout'
 import { FITTED_CONTAINER_TYPES } from '@open-pencil/scene-graph/node-defaults'
 import type { Size } from '@open-pencil/scene-graph/primitives'
 import {
@@ -185,9 +189,7 @@ function sidesPinned(graph: SceneGraph, keepsSize: (layer: SceneNode) => boolean
       }
       const swappedSize = !keepsBoundSize(node)
       const pinned = (axis: 'width' | 'height', constraint: ConstraintType) =>
-        (swappedSize || axis in node.boundVariables) && constraint === 'STRETCH'
-          ? 'MIN'
-          : constraint
+        (swappedSize || keepsSide(node, axis)) && constraint === 'STRETCH' ? 'MIN' : constraint
       return {
         ...node,
         horizontalConstraint: pinned('width', node.horizontalConstraint),
@@ -196,6 +198,12 @@ function sidesPinned(graph: SceneGraph, keepsSize: (layer: SceneNode) => boolean
       }
     }
   }
+}
+
+/** A binding sizes its side, and with a locked ratio the other side too, as Figma does. */
+function keepsSide(layer: SceneNode, side: 'width' | 'height'): boolean {
+  const followsLockedRatio = enforcedAspectRatio(layer) !== null && keepsBoundSize(layer)
+  return side in layer.boundVariables || followsLockedRatio
 }
 
 function keepsBoundSize(layer: SceneNode): boolean {
@@ -240,7 +248,7 @@ const SIDES = ['width', 'height'] as const
 const FLIP_OF_SIDE = { width: 'flipX', height: 'flipY' } as const
 
 function keepingBoundSize(layer: SceneNode, change: Partial<SceneNode>): Partial<SceneNode> {
-  const isBound = (axis: 'width' | 'height') => axis in layer.boundVariables
+  const isBound = (axis: 'width' | 'height') => keepsSide(layer, axis)
   if (!keepsBoundSize(layer)) {
     return change
   }

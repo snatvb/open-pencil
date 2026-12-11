@@ -463,16 +463,6 @@ describe('the layers of a layer a variable resizes', () => {
         'both sides bound, scaled and pinned to the bottom',
         { verticalConstraint: 'MAX' },
         ['width', 'height']
-      ],
-      [
-        'height bound and pinned to the bottom, width stretched',
-        { x: 5, width: 85, horizontalConstraint: 'STRETCH', verticalConstraint: 'MAX' },
-        ['height']
-      ],
-      [
-        'width bound and pinned to the right, height stretched',
-        { y: 5, height: 85, horizontalConstraint: 'MAX', verticalConstraint: 'STRETCH' },
-        ['width']
       ]
     ]
 
@@ -505,6 +495,49 @@ describe('the layers of a layer a variable resizes', () => {
 
         expect(steps.map(([lockedBox]) => lockedBox)).toEqual(steps.map(([, freeBox]) => freeBox))
         expect(steps.slice(2)).toEqual([...steps.slice(0, 2), ...steps.slice(0, 2)])
+      })
+    }
+
+    const followerCases: [string, Partial<SceneNode>, 'width' | 'height'][] = [
+      [
+        'height bound and pinned to the bottom, width stretched',
+        { x: 5, width: 85, horizontalConstraint: 'STRETCH', verticalConstraint: 'MAX' },
+        'height'
+      ],
+      [
+        'width bound and pinned to the right, height stretched',
+        { y: 5, height: 85, horizontalConstraint: 'MAX', verticalConstraint: 'STRETCH' },
+        'width'
+      ]
+    ]
+
+    for (const [name, constraints, boundSide] of followerCases) {
+      test(`keeps the ratio a binding locks and comes back when ${name}`, () => {
+        const { graph, tokens, box, setMode } = sizedFrame([100, 60], [100, 40])
+        const side = graph.createVariable('Side', 'FLOAT', tokens.id, 20)
+        side.valuesByMode.small = 12
+        const placed = {
+          x: 40,
+          y: 40,
+          width: 20,
+          height: 20,
+          horizontalConstraint: 'SCALE',
+          verticalConstraint: 'SCALE',
+          ...constraints
+        } as const
+        const icon = graph.createNode('RECTANGLE', box.id, {
+          ...placed,
+          targetAspectRatio: { x: placed.width, y: placed.height },
+          boundVariables: { [boundSide]: side.id }
+        })
+        const start = [...boxOf(icon), 0, 0]
+
+        const steps = placedOverSwitches(graph, tokens, setMode, [icon])
+
+        expect(steps[1]).toEqual([start])
+        expect(steps.slice(2)).toEqual([...steps.slice(0, 2), ...steps.slice(0, 2)])
+        expect(icon.width / icon.height).toBeCloseTo(placed.width / placed.height, 9)
+        expect(steps[0][0][2] / steps[0][0][3]).toBeCloseTo(placed.width / placed.height, 9)
       })
     }
 
