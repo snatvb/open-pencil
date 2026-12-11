@@ -4,7 +4,11 @@ import type { ConstraintType, SceneGraph, SceneNode } from '@open-pencil/scene-g
 import { SIZE_FIELDS } from '@open-pencil/scene-graph/fields'
 import { fitEnclosingGroups } from '@open-pencil/scene-graph/group-bounds'
 import { writeChanged } from '@open-pencil/scene-graph/instances'
-import { layoutSizing, type LayoutSizingAxis } from '@open-pencil/scene-graph/layout'
+import {
+  enforcedAspectRatio,
+  layoutSizing,
+  type LayoutSizingAxis
+} from '@open-pencil/scene-graph/layout'
 import { FITTED_CONTAINER_TYPES } from '@open-pencil/scene-graph/node-defaults'
 import type { Size } from '@open-pencil/scene-graph/primitives'
 import {
@@ -127,10 +131,16 @@ function placeOwnLayers(
   if (!node || node.childIds.length === 0) {
     return
   }
-  const fixedSides = (layer: SceneNode) => sidesBindingsFix(pass, layer)
+  const fixedSides = (layer: SceneNode) => sidesBindingsFix(graph, pass, layer)
   const placed = layersAsBeforeBindings(graph, pass, node, fixedSides)
   const plan = computeConstrainedResizeChanges(
-    asBindingsFixThem(graph, fixedSides, (layer) => sidesBindingsPin(pass, layer)),
+    asBindingsFixThem(
+      graph,
+      fixedSides,
+      (layer) => sidesBindingsPin(graph, pass, layer),
+      (layer) =>
+        bindingsKeepRatio(layer, fixedSides(layer), pass.sizesBefore.get(layer.id) ?? layer)
+    ),
     id,
     before,
     node,
@@ -165,20 +175,24 @@ type Side = (typeof SIZE_FIELDS)[number]
  * The sides bindings set: a bound side, the side a locked ratio sizes from it, and both sides of
  * an instance a mode swapped, which take its variant's size as in Figma.
  */
-function sidesBindingsFix(pass: BindingPass, layer: SceneNode): Side[] {
+function sidesBindingsFix(graph: SceneGraph, pass: BindingPass, layer: SceneNode): Side[] {
   if (pass.swapped.has(layer.id)) {
     return [...SIZE_FIELDS]
   }
   const written = pass.updates.get(layer.id) ?? {}
-  return SIZE_FIELDS.filter((side) => side in layer.boundVariables || side in written)
+  return SIZE_FIELDS.filter((side) => boundToVariable(graph, layer, side) || side in written)
+}
+
+function boundToVariable(graph: SceneGraph, layer: SceneNode, side: Side): boolean {
+  return side in layer.boundVariables && graph.variables.has(layer.boundVariables[side])
 }
 
 /** A side that follows a locked ratio still stretches first, as Figma sizes it after placing. */
-function sidesBindingsPin(pass: BindingPass, layer: SceneNode): Side[] {
+function sidesBindingsPin(graph: SceneGraph, pass: BindingPass, layer: SceneNode): Side[] {
   if (pass.swapped.has(layer.id)) {
     return [...SIZE_FIELDS]
   }
-  return SIZE_FIELDS.filter((side) => side in layer.boundVariables)
+  return SIZE_FIELDS.filter((side) => boundToVariable(graph, layer, side))
 }
 
 /**
@@ -213,13 +227,14 @@ function layersAsBeforeBindings(
 /**
  * The graph as placement sees it: a side a binding sets does not stretch, so a layer stretched on
  * it keeps its place, as Figma keeps it, and never turns over. A locked ratio holds only where the
- * bindings set both sides: the side they leave would take the ratio, and the binding would write
- * its own side back, so the layer would drift on every switch.
+ * bindings set both sides to it: Figma sizes the side they leave, or the side breaking the ratio,
+ * from the ratio, which this document does not, so keeping it would move the layer on every switch.
  */
 function asBindingsFixThem(
   graph: SceneGraph,
   fixedSides: (layer: SceneNode) => Side[],
-  pinnedSides: (layer: SceneNode) => Side[]
+  pinnedSides: (layer: SceneNode) => Side[],
+  keepsRatio: (layer: SceneNode) => boolean
 ) {
   return {
     rootId: graph.rootId,
@@ -235,11 +250,21 @@ function asBindingsFixThem(
         ...node,
         horizontalConstraint: pinned('width', node.horizontalConstraint),
         verticalConstraint: pinned('height', node.verticalConstraint),
-        targetAspectRatio: sides.length === SIZE_FIELDS.length ? node.targetAspectRatio : null
+        targetAspectRatio: keepsRatio(node) ? node.targetAspectRatio : null
       }
     }
   }
 }
+
+function bindingsKeepRatio(layer: SceneNode, sides: Side[], placedFrom: Size): boolean {
+  const ratio = enforcedAspectRatio(layer)
+  const holds = (size: Size) =>
+    ratio !== null && Math.abs(size.width - size.height * ratio) < RATIO_TOLERANCE
+  return sides.length === SIZE_FIELDS.length && holds(layer) && holds(placedFrom)
+}
+
+/** Sizes resolved from bindings in 32-bit floats, as Figma stores them, round the ratio slightly. */
+const RATIO_TOLERANCE = 1e-3
 
 function remeasureWrappedText(
   graph: SceneGraph,
