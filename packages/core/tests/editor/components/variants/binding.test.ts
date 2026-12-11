@@ -203,5 +203,25 @@ describe('variant bindings in the editor', () => {
     expect(chip.componentId).toBe(loose.id)
     expect([chip.width, background().width]).toEqual([80, 80])
   })
-})
 
+  test('a mode that resizes a frame and swaps the variant of an instance in it keeps that variant', () => {
+    const { graph, collection, compact, roomy, tight, loose, chip, frame, background, setMode } =
+      boundChip()
+    const width = graph.createVariable('Width', 'FLOAT', collection.id, 40)
+    width.valuesByMode[compact] = 40
+    width.valuesByMode[roomy] = 80
+    for (const variant of [tight, loose]) {
+      const layer = expectDefined(graph.getChildren(variant.id)[0])
+      graph.updateNode(layer.id, { horizontalConstraint: 'SCALE' })
+    }
+    graph.syncInstance(chip.id)
+    graph.updateNode(frame.id, { width: 40, height: 20, boundVariables: { width: width.id } })
+    graph.updateNode(chip.id, { horizontalConstraint: 'STRETCH' })
+
+    setMode(roomy)
+
+    expect(frame.width).toBe(80)
+    expect(chip.componentId).toBe(loose.id)
+    expect([chip.width, background().width]).toEqual([80, 80])
+  })
+})

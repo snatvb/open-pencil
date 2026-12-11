@@ -4,7 +4,8 @@ import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import type { Size } from '@open-pencil/scene-graph/primitives'
 import {
   collectResizeDescendants,
-  computeConstrainedResizeChanges
+  computeConstrainedResizeChanges,
+  type ResizeSnapshot
 } from '@open-pencil/scene-graph/resize'
 import {
   reconcileVariableBindingUpdates,
@@ -61,7 +62,8 @@ function bindingUpdatesWithSizesBefore(graph: SceneGraph, scope: BindingScope) {
 /**
  * Places the layers of each layer a binding resized by their constraints, as a resize by hand
  * does. A resized layer inside another is placed in it and places its own layers from the size
- * its binding changed; a value a binding wrote stays.
+ * its binding changed; a value a binding wrote stays. An instance a mode swapped to another
+ * variant keeps the size and layers that variant gives it, and only moves.
  */
 function placeLayersOfResized(
   graph: SceneGraph,
@@ -70,22 +72,33 @@ function placeLayersOfResized(
   swapped: ReadonlySet<string>
 ): void {
   const resized = resizedByBindings(graph, updates, sizesBefore, swapped)
+  const ownersOfLayers = new Set([...resized.keys(), ...swapped])
   for (const [id, before] of resized) {
     const node = graph.getNode(id)
     const descendants = collectResizeDescendants(graph, id)
     if (!node || !descendants) {
       continue
     }
-    const placedHere = new Map(
-      [...descendants].filter(([layerId]) => nearestResizedAbove(graph, layerId, resized) === id)
-    )
+    const placedHere = new Map<string, ResizeSnapshot>()
+    for (const [layerId, snapshot] of descendants) {
+      if (nearestAbove(graph, layerId, ownersOfLayers) === id) {
+        const sizeBeforeSwap = swapped.has(layerId) ? sizesBefore.get(layerId) : undefined
+        placedHere.set(layerId, { ...snapshot, ...sizeBeforeSwap })
+      }
+    }
     const changes = computeConstrainedResizeChanges(graph, id, before, node, placedHere)
     for (const [layerId, change] of changes) {
-      const bound = Object.keys(updates.get(layerId) ?? {}) as (keyof SceneNode)[]
-      graph.updateNode(layerId, omit(change, bound))
+      graph.updateNode(layerId, omit(change, keptFields(layerId)))
     }
   }
+
+  function keptFields(layerId: string): (keyof SceneNode)[] {
+    const bound = Object.keys(updates.get(layerId) ?? {}) as (keyof SceneNode)[]
+    return swapped.has(layerId) ? [...bound, ...SWAPPED_SIZE_FIELDS] : bound
+  }
 }
+
+const SWAPPED_SIZE_FIELDS: (keyof SceneNode)[] = ['width', 'height']
 
 function resizedByBindings(
   graph: SceneGraph,
@@ -108,13 +121,9 @@ function resizedByBindings(
   return resized
 }
 
-function nearestResizedAbove(
-  graph: SceneGraph,
-  id: string,
-  resized: ReadonlyMap<string, Size>
-): string | null {
+function nearestAbove(graph: SceneGraph, id: string, owners: ReadonlySet<string>): string | null {
   let parentId = graph.getNode(id)?.parentId ?? null
-  while (parentId && !resized.has(parentId)) {
+  while (parentId && !owners.has(parentId)) {
     parentId = graph.getNode(parentId)?.parentId ?? null
   }
   return parentId
