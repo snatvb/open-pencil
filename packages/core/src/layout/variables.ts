@@ -184,7 +184,10 @@ function sidesBindingsFix(graph: SceneGraph, pass: BindingPass, layer: SceneNode
 }
 
 function boundToVariable(graph: SceneGraph, layer: SceneNode, side: Side): boolean {
-  return side in layer.boundVariables && graph.variables.has(layer.boundVariables[side])
+  return (
+    side in layer.boundVariables &&
+    graph.resolveNumberVariableForNode(layer.id, layer.boundVariables[side]) !== undefined
+  )
 }
 
 /** A side that follows a locked ratio still stretches first, as Figma sizes it after placing. */
