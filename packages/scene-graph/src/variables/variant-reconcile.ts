@@ -11,6 +11,7 @@ import { instanceMainComponent } from '../instances/main-component'
 import type { ComponentPropertyDefinition, SceneNode } from '../types'
 import { createBatchVariableResolver, type BatchVariableResolver } from './resolution'
 import { subtreeNodes } from './subtree'
+import { noteVariantSwap } from './swap-scope'
 import {
   boundVariantTarget,
   followOccurrences,
@@ -136,7 +137,7 @@ function swapToBoundVariant(
   walk: VariantWalk
 ): SceneNode[] | undefined {
   const variant = boundVariantTarget(graph, node, walk.resolve, walk.lookup)
-  if (!variant) {
+  if (!variant || noteVariantSwap(graph, node.id) === 'deferred') {
     return undefined
   }
   const shown = instanceVariant(graph, node)?.component

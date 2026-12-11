@@ -1,7 +1,11 @@
 import * as v from 'valibot'
 
 import type { SceneGraph, VariableCollection } from '@open-pencil/scene-graph'
-import { lookupCollection, lookupMode } from '@open-pencil/scene-graph/variables'
+import {
+  collectVariantSwaps,
+  lookupCollection,
+  lookupMode
+} from '@open-pencil/scene-graph/variables'
 
 import type { FigmaAPI } from '#core/figma-api'
 import { graphOf } from '#core/figma-api/graph'
@@ -44,7 +48,9 @@ export const setVariableMode = defineTool({
   description:
     'Show layers in a mode of a variable collection, such as a frame in the Dark mode of a "Theme" ' +
     'collection, as the Appearance panel does. Children inherit the mode unless they set their own. ' +
-    'Pass mode null to clear it, so the layers inherit their parent’s mode again.',
+    'Pass mode null to clear it, so the layers inherit their parent’s mode again. An instance ' +
+    'whose variant a variable picks shows the variant of the new mode; `swapped` lists those ' +
+    'instances, whose children are then new layers.',
   execution: { kind: 'sync', mutation: 'properties' },
   input: v.strictObject({
     ids: v.pipe(v.array(nodeIdInputSchema), v.minLength(1), v.description('Layer or page IDs')),
@@ -62,16 +68,19 @@ export const setVariableMode = defineTool({
     const nodes = args.ids.map((id) => figma.getNodeById(id))
     const missing = args.ids.filter((_, index) => !nodes[index])
     if (missing.length > 0) return { error: `Nodes not found: ${missing.join(', ')}` }
-    for (const node of nodes) {
-      if (!node) continue
-      if (modeId === null) node.clearExplicitVariableModeForCollection(collection.id)
-      else node.setExplicitVariableModeForCollection(collection.id, modeId)
-    }
+    const { swapped } = collectVariantSwaps(graphOf(figma), () => {
+      for (const node of nodes) {
+        if (!node) continue
+        if (modeId === null) node.clearExplicitVariableModeForCollection(collection.id)
+        else node.setExplicitVariableModeForCollection(collection.id, modeId)
+      }
+    })
     return {
       ids: args.ids,
       collection_id: collection.id,
       mode_id: modeId,
-      mode: modeId === null ? null : modeName(collection, modeId)
+      mode: modeId === null ? null : modeName(collection, modeId),
+      ...(swapped.length > 0 ? { swapped } : {})
     }
   }
 })

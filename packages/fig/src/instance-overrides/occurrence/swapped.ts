@@ -5,13 +5,14 @@ import {
   variableConsumptionEntries
 } from '#fig/node-change/variable/bindings'
 import { mergeVariableModeMaps, variableModeEntries } from '#fig/node-change/variable/maps'
-import { omit } from 'es-toolkit/object'
+import { omit, omitBy } from 'es-toolkit/object'
 import { isEmptyObject, isEqual } from 'es-toolkit/predicate'
 
 import type { GUID } from '@open-pencil/kiwi/fig'
 import type { NodeChange, VariableConsumptionEntry } from '@open-pencil/kiwi/fig/codec'
 import { guidToString } from '@open-pencil/kiwi/fig/guid'
 
+import type { BoundPropertyClaim } from '../bindings/properties'
 import type { PropertyLayer } from '../layers'
 import { sameGuid, type InterpreterIndex } from '../source-index'
 import { uniformScaleOf } from '../types'
@@ -136,13 +137,16 @@ function sizedByReplacement(
 
 function swappedRootRecord(
   source: NodeChange,
+  raw: NodeChange,
   replaced: NodeChange | undefined,
-  replacement: NodeChange
+  replacement: NodeChange,
+  bound: ReadonlySet<string>
 ): NodeChange {
   const entries = replaced
     ? ownVariableEntries(source, replaced)
     : [...variableConsumptionEntries(source)]
-  const repainted = omit(source, [...REPLACED_PAINT_FIELDS, 'variableModeBySetMap'])
+  const edited = withoutUneditedFields(source, raw, replaced, bound)
+  const repainted = omit(edited, [...REPLACED_PAINT_FIELDS, 'variableModeBySetMap'])
   const withSwapModes = { ...repainted, ...modesKeptBySwap(source, replaced, replacement) }
   const placed = sizedByReplacement(withSwapModes, replacement, entries)
   if (!replaced) {
@@ -150,6 +154,47 @@ function swappedRootRecord(
   }
   const fields = omit(placed, VARIABLE_CONSUMPTION_MAPS)
   return entries.length ? { ...fields, parameterConsumptionMap: { entries } } : fields
+}
+
+/** Fields that place a layer in its parent, which an instance keeps whatever it shows. */
+const PLACEMENT_FIELDS = new Set<string>([
+  'guid',
+  'parentIndex',
+  'type',
+  'phase',
+  'name',
+  'overrideKey',
+  'symbolData',
+  'transform',
+  'size',
+  'horizontalConstraint',
+  'verticalConstraint',
+  'stackPositioning'
+])
+
+function placesLayer(field: string): boolean {
+  return PLACEMENT_FIELDS.has(field) || field.startsWith('stackChild')
+}
+
+/**
+ * A field the record holds as the component its swap replaced has it is no edit, so the
+ * replacement shows its own value there, as in Figma; a value a property binding gives stays.
+ */
+function withoutUneditedFields(
+  source: NodeChange,
+  raw: NodeChange,
+  replaced: NodeChange | undefined,
+  bound: ReadonlySet<string>
+): NodeChange {
+  if (!replaced) {
+    return source
+  }
+  const unedited = (value: unknown, field: string) =>
+    !placesLayer(field) &&
+    !bound.has(field) &&
+    isEqual(value, Reflect.get(raw, field)) &&
+    isEqual(Reflect.get(raw, field), Reflect.get(replaced, field))
+  return omitBy(source, unedited)
 }
 
 interface ExpandedComponent {
@@ -175,7 +220,8 @@ export function placedRootRecord(
   sources: Sources,
   raw: NodeChange,
   source: NodeChange,
-  expanded: ExpandedComponent | undefined
+  expanded: ExpandedComponent | undefined,
+  bindingClaims: readonly BoundPropertyClaim[]
 ): NodeChange {
   if (!expanded || source.type !== 'INSTANCE' || laidOutAround(raw, expanded)) {
     return source
@@ -183,7 +229,9 @@ export function placedRootRecord(
   const original = raw.symbolData?.symbolID
   return swappedRootRecord(
     source,
+    raw,
     original && sources.get(guidToString(original)),
-    expanded.properties
+    expanded.properties,
+    new Set(bindingClaims.map((claim) => claim.field))
   )
 }

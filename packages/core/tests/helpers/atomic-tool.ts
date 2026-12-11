@@ -42,7 +42,10 @@ export function setup() {
       laidOut.push(id)
     },
     requestRender: () => undefined,
-    pushUndoStep: undo.pushStep.bind(undo)
+    pushUndoStep: undo.pushStep.bind(undo),
+    recordEdit: <T>(): T => {
+      throw new Error('The atomic tool stub has no variant bound to a variable to swap')
+    }
   }
   const rectangle = figma.createRectangle()
   const recorded: DocumentChange[] = []
