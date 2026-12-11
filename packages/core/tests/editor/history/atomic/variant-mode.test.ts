@@ -5,6 +5,9 @@ import { badgedCard, layerNamed, withOwnLayers } from '#core-tests/helpers/bound
 
 import { executeAtomicTool, type DocumentChange, type Editor } from '@open-pencil/core'
 import { FigmaAPI } from '@open-pencil/core/figma-api'
+import type { ToolDef } from '@open-pencil/core/tools'
+import type { SceneGraph } from '@open-pencil/scene-graph'
+import { expectDefined } from '@open-pencil/test-support/assert'
 
 function names(chip: ReturnType<typeof withOwnLayers>) {
   return chip.graph.getChildren(chip.chip.id).map((node) => node.name)
@@ -16,6 +19,69 @@ function showRoomy(chip: ReturnType<typeof withOwnLayers>, editor: Editor = chip
     collection: chip.collection.id,
     mode: chip.roomy
   })
+}
+
+function failSwapsAfterTheyRun(graph: SceneGraph) {
+  const swap = graph.swapInstanceComponent.bind(graph)
+  graph.swapInstanceComponent = (...args) => {
+    swap(...args)
+    throw new Error('Swap failed')
+  }
+}
+
+function withShapeAroundChip() {
+  const chip = withOwnLayers()
+  const { graph, editor, collection, roomy, tight, scale } = chip
+  const page = editor.state.currentPageId
+  const shape = graph.createVariable('Shape', 'STRING', collection.id, 'round')
+  shape.valuesByMode[roomy] = 'square'
+  const shapes = graph.createNode('COMPONENT_SET', page, {
+    name: 'Shape',
+    componentPropertyDefinitions: [
+      { id: 'prop:shape', name: 'Shape', type: 'VARIANT', defaultValue: 'round' }
+    ]
+  })
+  const variant = (value: string, innerName: string) => {
+    const component = graph.createNode('COMPONENT', shapes.id, {
+      name: `Shape=${value}`,
+      componentPropertyValues: { Shape: value }
+    })
+    graph.createInstance(tight.id, component.id, {
+      name: innerName,
+      variantBindings: { 'prop:scale': scale.id }
+    })
+    return component
+  }
+  const round = variant('round', 'Inner')
+  const square = variant('square', 'Outer chip')
+  const outer = expectDefined(
+    graph.createInstance(round.id, chip.frame.id, {
+      variantBindings: { 'prop:shape': shape.id }
+    })
+  )
+  const inner = () => expectDefined(graph.getChildren(outer.id)[0])
+  return { ...chip, outer, inner, square }
+}
+
+function swappedOf(result: unknown): string[] {
+  return result &&
+    typeof result === 'object' &&
+    'swapped' in result &&
+    Array.isArray(result.swapped)
+    ? result.swapped
+    : []
+}
+
+function setsModeTwice(chip: ReturnType<typeof withOwnLayers>): ToolDef {
+  return {
+    ...tool('update_node'),
+    execute: (figma) => {
+      const frame = expectDefined(figma.getNodeById(chip.frame.id))
+      frame.setExplicitVariableModeForCollection(chip.collection.id, chip.roomy)
+      frame.clearExplicitVariableModeForCollection(chip.collection.id)
+      return {}
+    }
+  }
 }
 
 describe('atomic tools on a variant bound to a variable', () => {
@@ -61,16 +127,9 @@ describe('atomic tools on a variant bound to a variable', () => {
 
   test('a swap that fails rolls the mode back with it and leaves no step', () => {
     const chip = withOwnLayers()
-    const failingSwap: Editor = {
-      ...chip.editor,
-      recordEdit: (options, run) =>
-        chip.editor.recordEdit(options, () => {
-          run()
-          throw new Error('Swap failed')
-        })
-    }
+    failSwapsAfterTheyRun(chip.graph)
 
-    expect(() => showRoomy(chip, failingSwap)).toThrow('Swap failed')
+    expect(() => showRoomy(chip)).toThrow('Swap failed')
     expect(chip.graph.getNode(chip.frame.id)?.variableModes).toEqual({})
     expect(chip.graph.getNode(chip.chip.id)?.componentId).toBe(chip.tight.id)
     expect(names(chip)).toEqual(['Background', 'Badge'])
@@ -133,5 +192,70 @@ describe('atomic tools on a variant bound to a variable', () => {
 
     expect(result).not.toHaveProperty('swapped')
     expect(chip.graph.getNode(chip.chip.id)?.componentId).toBe(chip.tight.id)
+  })
+
+  test('swapped lists the live instances, also an inner one the outer swap replaced', () => {
+    const withEditor = withShapeAroundChip()
+    const result = showRoomy(withEditor)
+    const headless = withShapeAroundChip()
+    const direct = tool('set_variable_mode').execute(new FigmaAPI(headless.graph), {
+      ids: [headless.frame.id],
+      collection: headless.collection.id,
+      mode: headless.roomy
+    })
+
+    for (const [shape, swapped] of [
+      [withEditor, swappedOf(result)],
+      [headless, swappedOf(direct)]
+    ] as const) {
+      expect(shape.graph.getNode(shape.outer.id)?.componentId).toBe(shape.square.id)
+      expect(shape.inner().name).toBe('Outer chip')
+      expect(shape.inner().componentId).toBe(shape.loose.id)
+      expect(swapped.every((id) => shape.graph.getNode(id))).toBe(true)
+      expect(swapped).toContain(shape.outer.id)
+      expect(swapped).toContain(shape.inner().id)
+    }
+  })
+
+  test('held-back swaps that end up changing nothing leave no step', () => {
+    const chip = withOwnLayers()
+    executeAtomicTool(chip.editor, new FigmaAPI(chip.graph), setsModeTwice(chip), {})
+
+    expect(names(chip)).toEqual(['Background', 'Badge'])
+    expect(chip.editor.undo.canUndo).toBe(false)
+  })
+
+  test('the layers a swap adds and removes count toward the per-call layer limit', () => {
+    const chip = withOwnLayers()
+    for (let index = 0; index < 10_000; index++) {
+      chip.graph.createNode('RECTANGLE', chip.loose.id, { name: 'Dot', width: 1, height: 1 })
+    }
+
+    expect(() => showRoomy(chip)).toThrow('one atomic agent edit may change at most')
+    expect(chip.graph.getNode(chip.chip.id)?.componentId).toBe(chip.tight.id)
+    expect(names(chip)).toEqual(['Background', 'Badge'])
+    expect(chip.editor.undo.canUndo).toBe(false)
+  })
+
+  test('a swap on a page other than the current one is recorded and undone there', () => {
+    const chip = withOwnLayers()
+    const other = chip.graph.addPage('Other')
+    chip.graph.reparentNode(chip.frame.id, other.id)
+    const recorded: DocumentChange[] = []
+    executeAtomicTool(
+      chip.editor,
+      new FigmaAPI(chip.graph),
+      tool('set_variable'),
+      { id: chip.scale.id, mode: chip.compact, value: 'loose' },
+      { onRecorded: (change) => recorded.push(change) }
+    )
+
+    expect(chip.editor.state.currentPageId).not.toBe(other.id)
+    expect(names(chip)).toEqual(['Background', 'Icon'])
+    expect(recorded[0].pageIds).toContain(other.id)
+    chip.editor.undo.undo()
+    expect(names(chip)).toEqual(['Background', 'Badge'])
+    chip.editor.undo.redo()
+    expect(names(chip)).toEqual(['Background', 'Icon'])
   })
 })

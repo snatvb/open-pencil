@@ -42,5 +42,6 @@ export function collectVariantSwaps<T>(
 ): { result: T; swapped: string[] } {
   const scope: VariantSwapScope = { defers: false, instanceIds: [] }
   const result = runInScope(graph, scope, run)
-  return { result, swapped: uniq(scope.instanceIds) }
+  const live = uniq(scope.instanceIds).filter((id) => graph.getNode(id))
+  return { result, swapped: live }
 }

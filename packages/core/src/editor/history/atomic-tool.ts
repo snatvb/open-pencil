@@ -1,3 +1,7 @@
+import { omit } from 'es-toolkit/object'
+import { isPlainObject } from 'es-toolkit/predicate'
+
+import type { SceneGraph } from '@open-pencil/scene-graph'
 import {
   captureTouchedCheckpoint,
   type TouchedCheckpoint
@@ -19,7 +23,11 @@ import {
   recordChanges,
   type DocumentChange
 } from './document-change'
-import { swapHeldBackVariants, type VariantSwapEditor } from './variant-swaps'
+import {
+  swapHeldBackVariants,
+  type HeldBackSwapResult,
+  type VariantSwapEditor
+} from './variant-swaps'
 
 /**
  * The most layers one atomic edit may change. Layout that follows it is not counted, and neither
@@ -51,19 +59,46 @@ interface AtomicCommit {
   deferred: readonly string[]
 }
 
-function commitAtomicChange(
+interface AtomicCommitted {
+  recorded: DocumentChange | null
+  swapped: string[] | null
+}
+
+function assertWithinLayerLimit(graph: SceneGraph, checkpoint: TouchedCheckpoint): void {
+  const changed = countChangedLayers(graph, checkpoint)
+  if (changed > MAX_ATOMIC_CHANGED_LAYERS) {
+    throw new Error(
+      `This edit changes ${changed} layers; one atomic agent edit may change at most ${MAX_ATOMIC_CHANGED_LAYERS}. Change fewer layers per call.`
+    )
+  }
+}
+
+function swapDeferredVariants(
   editor: MutationEditor,
-  { pageId, label, checkpoint, records, deferred }: AtomicCommit
-): DocumentChange | null {
+  { pageId, label, checkpoint, deferred }: AtomicCommit
+): HeldBackSwapResult | null {
+  if (deferred.length === 0) {
+    return null
+  }
+  return swapHeldBackVariants(editor, deferred, {
+    label,
+    pageId,
+    checkAfterSwap: () => assertWithinLayerLimit(editor.graph, checkpoint)
+  })
+}
+
+function commitAtomicChange(editor: MutationEditor, commit: AtomicCommit): AtomicCommitted {
+  const { pageId, label, checkpoint, records } = commit
   const graph = editor.graph
   const change = documentChangeFromCheckpoint(graph, pageId, checkpoint, records)
-  const swapChanges =
-    deferred.length > 0 ? swapHeldBackVariants(editor, deferred, label, pageId) : []
+  const swaps = swapDeferredVariants(editor, commit)
+  const swapChanges = swaps?.changes ?? []
   const withSwaps =
     swapChanges.length > 0
       ? documentChangeFromCheckpoint(graph, pageId, checkpoint, records)
       : change
   checkpoint.stop()
+  const swapped = swaps?.swapped ?? null
   const contentChanged =
     swapChanges.length > 0 ||
     change.variables.length > 0 ||
@@ -72,22 +107,31 @@ function commitAtomicChange(
     if (change.updated.length) {
       replayAtomicChange(editor, change, 'before')
     }
-    return null
+    return { recorded: null, swapped }
   }
   editor.pushUndoStep({
     label,
     changes: [{ kind: 'document', change, selection: 'keep', layout: 'changed' }, ...swapChanges]
   })
   editor.requestRender()
-  return withSwaps
+  return { recorded: withSwaps, swapped }
+}
+
+function withSwapsReported(result: unknown, swapped: string[] | null): unknown {
+  if (swapped === null || !isPlainObject(result)) {
+    return result
+  }
+  const rest = omit(result, ['swapped'])
+  return swapped.length > 0 ? { ...rest, swapped } : rest
 }
 
 /**
  * Runs a tool that only changes properties of layers and variables, anywhere in the document, as
  * one undo step, and rolls it back whole when it fails. A variant a changed variable picks is
- * swapped after the property part passes the checks, in the same step. It records the layers the graph reports
- * it changing (`SceneGraph.observeNodeChanges`), so its cost follows what it touches rather than
- * the document's size. Component synchronization remains editor-owned.
+ * swapped after the property part passes the checks, in the same step, and the result lists the
+ * swapped instances under `swapped`. It records the layers the graph reports it changing
+ * (`SceneGraph.observeNodeChanges`), so its cost follows what it touches rather than the
+ * document's size. Component synchronization remains editor-owned.
  *
  * No await is permitted between snapshot and commit. Browser events, other agents and
  * cancellation cannot interleave with this bounded transaction. Async tools use their
@@ -120,19 +164,14 @@ export function executeAtomicTool(
       throw new Error(String(result.error))
     }
     checkpoint.assertPropertiesOnly()
-    const changed = countChangedLayers(graph, checkpoint)
-    if (changed > MAX_ATOMIC_CHANGED_LAYERS) {
-      throw new Error(
-        `This edit changes ${changed} layers; one atomic agent edit may change at most ${MAX_ATOMIC_CHANGED_LAYERS}. Change fewer layers per call.`
-      )
-    }
+    assertWithinLayerLimit(graph, checkpoint)
     const records = recordChanges(graph, checkpoint)
     layoutAtomicChange(graph, editor, records.variables.length > 0, checkpoint.reported)
     // Layout must not restructure the document either.
     checkpoint.assertPropertiesOnly()
-    recorded =
-      commitAtomicChange(editor, { pageId, label, checkpoint, records, deferred }) ?? recorded
-    return result
+    const committed = commitAtomicChange(editor, { pageId, label, checkpoint, records, deferred })
+    recorded = committed.recorded ?? recorded
+    return withSwapsReported(result, committed.swapped)
   } catch (error) {
     checkpoint.restore()
     editor.requestRender()

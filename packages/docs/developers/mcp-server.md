@@ -48,7 +48,7 @@ Edits to geometry, paints, layout, text, and variable bindings/values commit syn
 
 An instance whose variant a variable picks shows the variant of a new mode or value, as in Figma, in the same undoable step; the result lists it under `swapped`, since its children are then new layers.
 
-This surface does **not** expose structural creation/deletion, arbitrary JavaScript/JSX execution, image loading, filesystem operations, or credentials. Those tools retain their existing AI/MCP paths. WebMCP is an evolving browser proposal, not universally available; unsupported browsers continue to use OpenPencil normally. The stdio and HTTP integrations below remain independent.
+This surface does **not** expose structural creation/deletion of its own: the only layers an edit here adds or removes are those of such a variant swap. It does not expose arbitrary JavaScript/JSX execution, image loading, filesystem operations, or credentials. Those tools retain their existing AI/MCP paths. WebMCP is an evolving browser proposal, not universally available; unsupported browsers continue to use OpenPencil normally. The stdio and HTTP integrations below remain independent.
 
 ## Install
 
