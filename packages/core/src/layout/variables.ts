@@ -131,7 +131,7 @@ function placeOwnLayers(
   if (!node || node.childIds.length === 0) {
     return
   }
-  const placed = layersPlacedBy(graph, node)
+  const placed = childrenThroughGroups(graph, node)
   for (const instanceId of swapped) {
     const snapshot = placed.get(instanceId)
     const sizeBeforeSwap = sizesBefore.get(instanceId)
@@ -171,7 +171,9 @@ function placeOwnLayers(
 
 /**
  * The graph as placement sees it: a side a binding or a swapped variant sizes does not stretch, so
- * a layer stretched on it keeps its place as Figma keeps it, and never turns over.
+ * a layer stretched on it keeps its place as Figma keeps it, and never turns over. A locked ratio
+ * would size that side too, and the binding writes it back, so the place would drift on every
+ * switch.
  */
 function sidesPinned(graph: SceneGraph, keepsSize: (layer: SceneNode) => boolean) {
   return {
@@ -189,7 +191,8 @@ function sidesPinned(graph: SceneGraph, keepsSize: (layer: SceneNode) => boolean
       return {
         ...node,
         horizontalConstraint: pinned('width', node.horizontalConstraint),
-        verticalConstraint: pinned('height', node.verticalConstraint)
+        verticalConstraint: pinned('height', node.verticalConstraint),
+        targetAspectRatio: null
       }
     }
   }
@@ -211,11 +214,7 @@ function remeasureWrappedText(
   writeChanged(graph, layer, textAutoResizeChanges(graph, layer, written))
 }
 
-/**
- * The layers a layer places itself: its children, and the layers in its groups and booleans,
- * which own no constraints. A frame among them places its own layers once its size is known.
- */
-function layersPlacedBy(graph: SceneGraph, parent: SceneNode): Map<string, ResizeSnapshot> {
+function childrenThroughGroups(graph: SceneGraph, parent: SceneNode): Map<string, ResizeSnapshot> {
   const placed = new Map<string, ResizeSnapshot>()
   const collect = (container: SceneNode) => {
     for (const childId of container.childIds) {
@@ -237,7 +236,6 @@ function placesOwnLayers(layer: SceneNode): boolean {
   return layer.childIds.length > 0 && !FITTED_CONTAINER_TYPES.has(layer.type)
 }
 
-/** A placement that keeps each side a binding sizes, with paths fitted to the box it ends with. */
 function keepingBoundSize(layer: SceneNode, change: Partial<SceneNode>): Partial<SceneNode> {
   const isBound = (axis: 'width' | 'height') => axis in layer.boundVariables
   if (!keepsBoundSize(layer)) {
@@ -247,6 +245,8 @@ function keepingBoundSize(layer: SceneNode, change: Partial<SceneNode>): Partial
   const height = isBound('height') ? layer.height : (change.height ?? layer.height)
   return {
     ...pick(change, ['x', 'y']),
+    ...(isBound('width') ? {} : pick(change, ['flipX'])),
+    ...(isBound('height') ? {} : pick(change, ['flipY'])),
     width,
     height,
     ...resizedGeometryChanges(layer, layer, width, height)
