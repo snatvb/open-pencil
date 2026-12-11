@@ -20,6 +20,7 @@ import {
   type SymbolData,
   type SymbolOverride
 } from '#fig/instance-overrides/types'
+import { encodeVectorNetworkBlob } from '#fig/node-change/vector/network'
 
 import { materializeDocument } from '@open-pencil/fig'
 import type { GUID } from '@open-pencil/kiwi/fig'
@@ -221,4 +222,114 @@ test('an override addressed into the saved variant follows its layer into the va
   const { digit } = importedWith(ROOMY_PANEL, textOverride([PANEL_BADGE, SMALL_DOT_DIGIT], '7'))
 
   expect([digit().text, digit().fontSize]).toEqual(['7', 20])
+})
+
+const LARGE_COUNT = guid(64)
+const SMALL_ARROW_BLOB = 0
+const LARGE_ARROW_BLOB = 1
+
+function arrowBlob(height: number): Uint8Array {
+  return encodeVectorNetworkBlob({
+    vertices: [
+      { x: 0, y: height },
+      { x: 5, y: 0 },
+      { x: 10, y: height }
+    ],
+    segments: [
+      { start: 0, end: 1, tangentStart: { x: 0, y: 0 }, tangentEnd: { x: 0, y: 0 } },
+      { start: 1, end: 2, tangentStart: { x: 0, y: 0 }, tangentEnd: { x: 0, y: 0 } },
+      { start: 2, end: 0, tangentStart: { x: 0, y: 0 }, tangentEnd: { x: 0, y: 0 } }
+    ],
+    regions: []
+  })
+}
+
+function variantLayers(
+  variant: GUID,
+  firstId: number,
+  countWidth: number,
+  arrowHeight: number,
+  arrowBlob: number
+): NodeChange[] {
+  const holder = guid(firstId + 1)
+  return [
+    {
+      guid: guid(firstId),
+      type: 'FRAME',
+      name: 'Count',
+      parentIndex: { guid: variant, position: '"' },
+      size: { x: countWidth, y: 12 },
+      stackMode: 'HORIZONTAL',
+      fillPaints: [{ type: 'SOLID', color: { r: 1, g: 1, b: 1, a: 1 }, opacity: 1, visible: true }]
+    },
+    {
+      guid: holder,
+      type: 'FRAME',
+      name: 'Holder',
+      parentIndex: { guid: variant, position: '#' },
+      size: { x: 10, y: arrowHeight },
+      stackMode: 'VERTICAL',
+      stackPrimarySizing: 'FIXED',
+      stackCounterSizing: 'FIXED'
+    },
+    {
+      guid: guid(firstId + 2),
+      type: 'VECTOR',
+      name: 'Arrow',
+      parentIndex: { guid: holder, position: '!' },
+      size: { x: 10, y: arrowHeight },
+      stackChildPrimaryGrow: 1,
+      vectorData: { vectorNetworkBlob: arrowBlob, normalizedSize: { x: 10, y: arrowHeight } }
+    }
+  ] as NodeChange[]
+}
+
+function importedWithSavedCount(countWidth: number) {
+  const records = boundBadgeRecords().map((record) =>
+    record.guid && guidToString(record.guid) === guidToString(ROOMY_PANEL)
+      ? {
+          ...record,
+          derivedSymbolData: [
+            { guidPath: { guids: [PANEL_BADGE, LARGE_COUNT] }, size: { x: countWidth, y: 12 } }
+          ]
+        }
+      : record
+  )
+  const { graph, sources } = materializeDocument(
+    [
+      ...records,
+      ...variantLayers(SMALL_DOT, 60, 14, 5, SMALL_ARROW_BLOB),
+      ...variantLayers(LARGE_DOT, 64, 20, 9, LARGE_ARROW_BLOB)
+    ],
+    [arrowBlob(5), arrowBlob(9)]
+  )
+  const layer = (id: GUID): SceneNode =>
+    expectDefined(graph.getNode(expectDefined(sources.get(guidToString(id)))))
+  const badge = expectDefined(graph.getNode(expectDefined(layer(ROOMY_PANEL).childIds[0])))
+  return { graph, layer, badge }
+}
+
+function childNamed(graph: SceneGraph, parent: SceneNode, name: string): SceneNode {
+  return expectDefined(graph.getChildren(parent.id).find((child) => child.name === name))
+}
+
+describe('layers of the variant a binding picks at load', () => {
+  test('lay out at the size the file saved for them, not at the size the variant saved', () => {
+    const { graph, layer, badge } = importedWithSavedCount(30)
+    const count = childNamed(graph, badge, 'Count')
+
+    expect(badge.componentId).toBe(layer(LARGE_DOT).id)
+    expect([count.width, count.derivedLayout?.width]).toEqual([30, 30])
+  })
+
+  test('draw the path of that variant at the size layout gives them', () => {
+    const { graph, badge } = importedWithSavedCount(30)
+    const arrow = childNamed(graph, childNamed(graph, badge, 'Holder'), 'Arrow')
+    const lowest = (arrow.vectorNetwork?.vertices ?? []).reduce(
+      (deepest, vertex) => Math.max(deepest, vertex.y),
+      0
+    )
+
+    expect([arrow.width, arrow.height, lowest]).toEqual([10, 9, 9])
+  })
 })
