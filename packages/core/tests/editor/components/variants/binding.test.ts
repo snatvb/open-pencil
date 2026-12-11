@@ -224,4 +224,20 @@ describe('variant bindings in the editor', () => {
     expect(chip.componentId).toBe(loose.id)
     expect([chip.width, background().width]).toEqual([80, 80])
   })
+
+  test('an instance a mode swaps moves as Figma places the size it had and keeps its variant size', () => {
+    const placedBy = (constraint: 'MAX' | 'SCALE') => {
+      const { graph, collection, compact, roomy, chip, frame, setMode } = boundChip()
+      const width = graph.createVariable('Width', 'FLOAT', collection.id, 100)
+      width.valuesByMode[compact] = 100
+      width.valuesByMode[roomy] = 300
+      graph.updateNode(frame.id, { width: 100, height: 40, boundVariables: { width: width.id } })
+      graph.updateNode(chip.id, { x: 10, horizontalConstraint: constraint })
+      setMode(roomy)
+      return [chip.x, chip.width]
+    }
+
+    expect(placedBy('MAX')).toEqual([210, 80])
+    expect(placedBy('SCALE')).toEqual([30, 80])
+  })
 })
