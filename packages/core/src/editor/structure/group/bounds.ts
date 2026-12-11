@@ -5,6 +5,7 @@ import { fitEnclosingGroups } from '@open-pencil/scene-graph/group-bounds'
 import { groupFitOptions } from '#core/canvas/boolean'
 import { recordEdit } from '#core/editor/history/edit'
 import type { EditorContext } from '#core/editor/types'
+import { fitGroupsAroundLayers } from '#core/layout/enclosing-groups'
 
 /**
  * Refits the groups and booleans around these parents after their layers moved, came, or went, as
@@ -43,6 +44,5 @@ export function refitContainers(ctx: EditorContext, ids: Iterable<string>) {
  * refits again and needs no undo step of its own.
  */
 export function refitGroupsAroundLayers(ctx: EditorContext, layerIds: Iterable<string>) {
-  const parentIds = compact([...layerIds].map((id) => ctx.graph.getNode(id)?.parentId))
-  fitEnclosingGroups(ctx.graph, parentIds, groupFitOptions(ctx.getRenderer(), ctx.graph))
+  fitGroupsAroundLayers(ctx.graph, layerIds, groupFitOptions(ctx.getRenderer(), ctx.graph))
 }

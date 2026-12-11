@@ -65,4 +65,34 @@ describe('a group around an instance a mode swaps', () => {
       })
     }
   }
+
+  for (const path of ['atomic tool', 'editor'] as const) {
+    test(`lays out the auto layout around the group the ${path} fits, undone in one step`, () => {
+      const chipSet = boundChip()
+      const { editor, graph, chip, frame } = chipSet
+      graph.updateNode(frame.id, {
+        layoutMode: 'HORIZONTAL',
+        primaryAxisSizing: 'HUG',
+        counterAxisSizing: 'HUG',
+        itemSpacing: 10
+      })
+      const group = graph.createNode('GROUP', frame.id, { width: 40, height: 20 })
+      graph.reparentNode(chip.id, group.id)
+      graph.updateNode(chip.id, { x: 0, y: 0 })
+      const beside = graph.createNode('RECTANGLE', frame.id, { width: 10, height: 20 })
+      editor.runLayoutForNode(frame.id)
+      const start = [boxOf(group), boxOf(beside), frame.width]
+
+      showRoomy({ ...chipSet, group }, path)
+
+      expect([boxOf(group), boxOf(beside), frame.width]).toEqual([
+        [0, 0, 80, 20],
+        [90, 0, 10, 20],
+        100
+      ])
+      editor.undo.undo()
+      expect([boxOf(group), boxOf(beside), frame.width]).toEqual(start)
+      expect(editor.undo.canUndo).toBe(false)
+    })
+  }
 })
