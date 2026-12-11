@@ -253,12 +253,7 @@ describe('variant bindings in the editor', () => {
 
     setMode(roomy)
 
-    const box = (node: { x: number; y: number; width: number; height: number }) => [
-      node.x,
-      node.y,
-      node.width,
-      node.height
-    ]
+    const box = (node: typeof chip) => [node.x, node.y, node.width, node.height]
     expect([box(group), box(chip)]).toEqual([
       [210, 0, 80, 20],
       [0, 0, 80, 20]
