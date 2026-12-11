@@ -1,19 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
 import {
-  boundBadgeRecords,
-  COMPACT,
-  COMPACT_PANEL,
-  DENSITY,
-  LARGE_DOT,
-  LARGE_DOT_DIGIT,
-  PANEL,
-  PANEL_BADGE,
-  ROOMY,
-  ROOMY_PANEL,
-  SMALL_DOT
-} from '#fig-tests/helpers/bound-variants'
-import {
   symbolDataOf,
   symbolOverridesOf,
   type DerivedSymbolOverride,
@@ -29,6 +16,19 @@ import { guidToString } from '@open-pencil/kiwi/fig/guid'
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { reconcileVariableBindings } from '@open-pencil/scene-graph/variables'
 import { expectDefined } from '@open-pencil/test-support/assert'
+import {
+  boundBadgeRecords,
+  COMPACT,
+  COMPACT_PANEL,
+  DENSITY,
+  LARGE_DOT,
+  LARGE_DOT_DIGIT,
+  PANEL,
+  PANEL_BADGE,
+  ROOMY,
+  ROOMY_PANEL,
+  SMALL_DOT
+} from '@open-pencil/test-support/fig/bound-variants'
 import { guid } from '@open-pencil/test-support/fig/guid'
 
 function imported() {

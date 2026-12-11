@@ -1,5 +1,12 @@
 import { expect, test } from 'bun:test'
 
+import { collectSceneDependencies } from '#fig/document/dependency-closure'
+import { createSourceIndex } from '#fig/instance-overrides/source-index'
+import { symbolOverridesOf } from '#fig/instance-overrides/types'
+
+import type { GUID } from '@open-pencil/kiwi/fig'
+import type { NodeChange } from '@open-pencil/kiwi/fig/codec'
+import { guidToString } from '@open-pencil/kiwi/fig/guid'
 import {
   boundBadgeRecords,
   LARGE_DOT,
@@ -10,14 +17,7 @@ import {
   SIZE_PROPERTY,
   sizeBinding,
   SMALL_DOT
-} from '#fig-tests/helpers/bound-variants'
-import { collectSceneDependencies } from '#fig/document/dependency-closure'
-import { createSourceIndex } from '#fig/instance-overrides/source-index'
-import { symbolOverridesOf } from '#fig/instance-overrides/types'
-
-import type { GUID } from '@open-pencil/kiwi/fig'
-import type { NodeChange } from '@open-pencil/kiwi/fig/codec'
-import { guidToString } from '@open-pencil/kiwi/fig/guid'
+} from '@open-pencil/test-support/fig/bound-variants'
 import { guid } from '@open-pencil/test-support/fig/guid'
 
 function loaded(changes: NodeChange[]): (id: GUID) => boolean {
