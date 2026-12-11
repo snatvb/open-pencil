@@ -184,4 +184,24 @@ describe('variant bindings in the editor', () => {
     expect(performance.now() - started).toBeLessThan(1000)
     expect(deepest().opacity).toBe(0.5)
   })
+
+  test('a mode that swaps the variant of a sized instance keeps the layers the variant gives', () => {
+    const { graph, collection, compact, roomy, tight, loose, chip, background, setMode } =
+      boundChip()
+    const width = graph.createVariable('Width', 'FLOAT', collection.id, 40)
+    width.valuesByMode[compact] = 40
+    width.valuesByMode[roomy] = 80
+    for (const variant of [tight, loose]) {
+      const layer = expectDefined(graph.getChildren(variant.id)[0])
+      graph.updateNode(layer.id, { horizontalConstraint: 'SCALE' })
+    }
+    graph.syncInstance(chip.id)
+    graph.updateNode(chip.id, { boundVariables: { width: width.id } })
+
+    setMode(roomy)
+
+    expect(chip.componentId).toBe(loose.id)
+    expect([chip.width, background().width]).toEqual([80, 80])
+  })
 })
+
