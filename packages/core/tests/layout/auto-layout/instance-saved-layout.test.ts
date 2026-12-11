@@ -289,4 +289,46 @@ describe('an instance opened from a .fig file keeps the layout Figma saved for i
       editor.dispose()
     }
   })
+
+  test('lays out a pinned layer once its constraints resize it', async () => {
+    const source = new SceneGraph()
+    const page = source.getPages()[0]
+    const badge = source.createNode('COMPONENT', page.id, {
+      ...HUG_ROW,
+      name: 'Badge',
+      width: 40,
+      height: 40
+    })
+    source.createNode('RECTANGLE', badge.id, { name: 'Knob', x: 10, y: 10, width: 20, height: 20 })
+    const overlay = source.createNode('FRAME', badge.id, {
+      name: 'Overlay',
+      layoutMode: 'HORIZONTAL',
+      layoutPositioning: 'ABSOLUTE',
+      horizontalConstraint: 'STRETCH',
+      primaryAxisSizing: 'FIXED',
+      counterAxisSizing: 'FIXED',
+      primaryAxisAlign: 'MAX',
+      x: 0,
+      y: 0,
+      width: 40,
+      height: 10
+    })
+    source.createNode('RECTANGLE', overlay.id, { name: 'Pin', x: 30, width: 10, height: 10 })
+    source.createInstance(badge.id, page.id, { name: 'Placed badge', y: 100 })
+    const bytes = await archiveWithSavedLayout(source, {
+      'Placed badge': { width: 40, layers: { Pin: { x: 25 } } }
+    })
+    const graph = await openLaidOut(bytes)
+    const placed = instanceNamed(graph, 'Placed badge')
+    const [, pinned] = graph.getChildren(placed.id)
+    const [pin] = graph.getChildren(pinned.id)
+    expect(pin.x).toBe(25)
+    const api = new FigmaAPI(graph)
+    const instance = api.getNodeById(placed.id)
+    if (instance?.type !== 'INSTANCE') {
+      throw new Error('Missing instance')
+    }
+    instance.paddingRight = 20
+    expect([api.getNodeById(pinned.id)?.width, api.getNodeById(pin.id)?.x]).toEqual([50, 40])
+  })
 })
