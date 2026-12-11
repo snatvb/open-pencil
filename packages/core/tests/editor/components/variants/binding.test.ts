@@ -240,4 +240,28 @@ describe('variant bindings in the editor', () => {
     expect(placedBy('MAX')).toEqual([210, 80])
     expect(placedBy('SCALE')).toEqual([30, 80])
   })
+
+  test('a group fits an instance a mode swaps in it', () => {
+    const { graph, collection, compact, roomy, chip, frame, setMode } = boundChip()
+    const width = graph.createVariable('Width', 'FLOAT', collection.id, 100)
+    width.valuesByMode[compact] = 100
+    width.valuesByMode[roomy] = 300
+    graph.updateNode(frame.id, { width: 100, height: 40, boundVariables: { width: width.id } })
+    const group = graph.createNode('GROUP', frame.id, { x: 10, width: 40, height: 20 })
+    graph.reparentNode(chip.id, group.id)
+    graph.updateNode(chip.id, { x: 0, y: 0, horizontalConstraint: 'MAX' })
+
+    setMode(roomy)
+
+    const box = (node: { x: number; y: number; width: number; height: number }) => [
+      node.x,
+      node.y,
+      node.width,
+      node.height
+    ]
+    expect([box(group), box(chip)]).toEqual([
+      [210, 0, 80, 20],
+      [0, 0, 80, 20]
+    ])
+  })
 })
