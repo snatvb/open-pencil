@@ -22,12 +22,37 @@ function showRoomy(chip: ReturnType<typeof withOwnLayers>, editor: Editor = chip
   })
 }
 
-function failSwapsAfterTheyRun(graph: SceneGraph) {
+function failSwapsAfterTheyRun(graph: SceneGraph, afterSwap: () => void = () => undefined) {
   const swap = graph.swapInstanceComponent.bind(graph)
   graph.swapInstanceComponent = (...args) => {
     swap(...args)
+    afterSwap()
     throw new Error('Swap failed')
   }
+  return () => {
+    graph.swapInstanceComponent = swap
+  }
+}
+
+function withBadgeSetAside() {
+  const chip = withOwnLayers()
+  const badgeId = layerNamed(chip.graph, chip.chip.id, 'Badge').id
+  chip.editor.updateNodeWithUndo(badgeId, { opacity: 0.3 })
+  showMode(chip.editor, chip.collection.id, chip.roomy)
+  const setAside = keptNodeCount(chip.graph)
+  const showCompact = (editor: Editor = chip.editor) =>
+    executeAtomicTool(editor, new FigmaAPI(chip.graph), tool('set_variable_mode'), {
+      ids: [chip.editor.state.currentPageId],
+      collection: chip.collection.id,
+      mode: chip.compact
+    })
+  const expectBadgeKept = () => {
+    expect(keptNodeCount(chip.graph)).toBe(setAside)
+    showMode(chip.editor, chip.collection.id, chip.compact)
+    expect(layerNamed(chip.graph, chip.chip.id, 'Badge').id).toBe(badgeId)
+    expect(layerNamed(chip.graph, chip.chip.id, 'Badge').opacity).toBe(0.3)
+  }
+  return { ...chip, setAside, showCompact, expectBadgeKept }
 }
 
 function withShapeAroundChip() {
@@ -330,5 +355,49 @@ describe('atomic tools on a variant bound to a variable', () => {
     }
     expect(label(atomic)).toEqual(label(ui))
     expect(label(atomic).width).toBeGreaterThan(0)
+  })
+
+  test('a held-back swap that throws keeps the layer an earlier mode switch set aside', () => {
+    const chip = withBadgeSetAside()
+    expect(chip.setAside).toBeGreaterThan(0)
+    const swapAgain = failSwapsAfterTheyRun(chip.graph)
+
+    expect(() => chip.showCompact()).toThrow('Swap failed')
+    swapAgain()
+    chip.expectBadgeKept()
+  })
+
+  test('a failure after the swap succeeded keeps the layer an earlier mode switch set aside', () => {
+    const chip = withBadgeSetAside()
+    const failingPush: Editor = {
+      ...chip.editor,
+      pushUndoStep: () => {
+        throw new Error('Push failed')
+      }
+    }
+
+    expect(() => chip.showCompact(failingPush)).toThrow('Push failed')
+    expect(chip.graph.getNode(chip.chip.id)?.componentId).toBe(chip.loose.id)
+    chip.expectBadgeKept()
+  })
+
+  test('a rollback that throws keeps the swap error, with the rollback error as its cause', () => {
+    const chip = withOwnLayers()
+    failSwapsAfterTheyRun(chip.graph, () => {
+      chip.graph.clearAbsPosCache = () => {
+        throw new Error('Restore failed')
+      }
+    })
+
+    const thrown = (() => {
+      try {
+        showRoomy(chip)
+      } catch (error) {
+        return error
+      }
+      return undefined
+    })()
+    expect(thrown).toBeInstanceOf(Error)
+    expect(thrown).toMatchObject({ message: 'Swap failed', cause: { message: 'Restore failed' } })
   })
 })

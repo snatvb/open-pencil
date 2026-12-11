@@ -5,7 +5,7 @@ import type { Editor } from '#core/editor/create'
 import { reconcileVariableLayouts } from '#core/layout/variables'
 
 import { emptyDocumentChange, isEmptyDocumentChange } from './document-change'
-import { collectKeptCopiesMoved, putKeptCopiesBack, withKeptCopiesMoved } from './kept-copies'
+import { withKeptCopiesMoved, type collectKeptCopiesMoved } from './kept-copies'
 import { documentStep, type UndoChange } from './step'
 
 export type VariantSwapEditor = Pick<Editor, 'graph' | 'recordEdit'>
@@ -14,7 +14,7 @@ export interface HeldBackSwap {
   label: string
   pageId: string
   checkAfterSwap: () => void
-  rollBack: () => void
+  keptCopies: ReturnType<typeof collectKeptCopiesMoved>
 }
 
 export interface HeldBackSwapResult {
@@ -43,43 +43,36 @@ function outermostInstances(graph: SceneGraph, instanceIds: readonly string[]): 
 export function swapHeldBackVariants(
   editor: VariantSwapEditor,
   instanceIds: readonly string[],
-  { label, pageId, checkAfterSwap, rollBack }: HeldBackSwap
+  { label, pageId, checkAfterSwap, keptCopies }: HeldBackSwap
 ): HeldBackSwapResult {
   const graph = editor.graph
-  const keptCopies = collectKeptCopiesMoved(graph)
   let change = emptyDocumentChange(pageId)
-  try {
-    const outcome = editor.recordEdit(
-      {
-        label,
-        pageId,
-        push: false,
-        selection: 'keep',
-        onRecorded: (recorded) => {
-          change = recorded
-        }
-      },
-      // A failure is caught here and rolled back with the property part: recordEdit's own
-      // rollback would report a discard while that part is still applied.
-      () =>
-        attempt(() => {
-          const { swapped } = collectVariantSwaps(graph, () =>
-            reconcileVariableLayouts(graph, { subtrees: outermostInstances(graph, instanceIds) })
-          )
-          checkAfterSwap()
-          return swapped
-        })
-    )
-    if (outcome.failed) {
-      rollBack()
-      putKeptCopiesBack(graph, keptCopies.moved())
-      throw outcome.error
-    }
-    const changes = isEmptyDocumentChange(change)
-      ? []
-      : withKeptCopiesMoved(documentStep(label, change, 'keep'), keptCopies.moved()).changes
-    return { changes, swapped: outcome.value }
-  } finally {
-    keptCopies.stop()
+  const outcome = editor.recordEdit(
+    {
+      label,
+      pageId,
+      push: false,
+      selection: 'keep',
+      onRecorded: (recorded) => {
+        change = recorded
+      }
+    },
+    // A failure is left to the caller, which rolls it back with the property part: recordEdit's
+    // own rollback would report a discard while that part is still applied.
+    () =>
+      attempt(() => {
+        const { swapped } = collectVariantSwaps(graph, () =>
+          reconcileVariableLayouts(graph, { subtrees: outermostInstances(graph, instanceIds) })
+        )
+        checkAfterSwap()
+        return swapped
+      })
+  )
+  if (outcome.failed) {
+    throw outcome.error
   }
+  const changes = isEmptyDocumentChange(change)
+    ? []
+    : withKeptCopiesMoved(documentStep(label, change, 'keep'), keptCopies.moved()).changes
+  return { changes, swapped: outcome.value }
 }

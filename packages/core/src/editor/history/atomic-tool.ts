@@ -1,4 +1,3 @@
-import { once } from 'es-toolkit/function'
 import { omit } from 'es-toolkit/object'
 import { isPlainObject } from 'es-toolkit/predicate'
 
@@ -24,6 +23,7 @@ import {
   recordChanges,
   type DocumentChange
 } from './document-change'
+import { collectKeptCopiesMoved, putKeptCopiesBack } from './kept-copies'
 import {
   swapHeldBackVariants,
   type HeldBackSwapResult,
@@ -52,13 +52,15 @@ export interface AtomicToolOptions {
   onRecorded?: (change: DocumentChange) => void
 }
 
+type KeptCopiesCollector = ReturnType<typeof collectKeptCopiesMoved>
+
 interface AtomicCommit {
   pageId: string
   label: string
   checkpoint: TouchedCheckpoint
   records: ReturnType<typeof recordChanges>
   deferred: readonly string[]
-  rollBack: () => void
+  keptCopies: KeptCopiesCollector | null
 }
 
 interface AtomicCommitted {
@@ -77,16 +79,16 @@ function assertWithinLayerLimit(graph: SceneGraph, checkpoint: TouchedCheckpoint
 
 function swapDeferredVariants(
   editor: MutationEditor,
-  { pageId, label, checkpoint, deferred, rollBack }: AtomicCommit
+  { pageId, label, checkpoint, deferred, keptCopies }: AtomicCommit
 ): HeldBackSwapResult | null {
-  if (deferred.length === 0) {
+  if (deferred.length === 0 || !keptCopies) {
     return null
   }
   return swapHeldBackVariants(editor, deferred, {
     label,
     pageId,
     checkAfterSwap: () => assertWithinLayerLimit(editor.graph, checkpoint),
-    rollBack
+    keptCopies
   })
 }
 
@@ -118,6 +120,33 @@ function commitAtomicChange(editor: MutationEditor, commit: AtomicCommit): Atomi
   })
   editor.requestRender()
   return { recorded: withSwaps, swapped }
+}
+
+function attachCause(failure: unknown, cause: unknown): void {
+  if (!(failure instanceof Error)) {
+    return
+  }
+  failure.cause =
+    failure.cause === undefined
+      ? cause
+      : new AggregateError([failure.cause, cause], 'The edit and its rollback both failed')
+}
+
+function rollBackAtomicEdit(
+  graph: SceneGraph,
+  checkpoint: TouchedCheckpoint,
+  keptCopies: KeptCopiesCollector | null,
+  failure: unknown
+): void {
+  try {
+    checkpoint.restore()
+  } catch (restoreFailure) {
+    attachCause(failure, restoreFailure)
+    return
+  }
+  if (keptCopies) {
+    putKeptCopiesBack(graph, keptCopies.moved())
+  }
 }
 
 function withSwapsReported(result: unknown, swapped: string[] | null): unknown {
@@ -157,7 +186,7 @@ export function executeAtomicTool(
   const graph = graphOf(figma)
   const pageId = figma.currentPageId
   const checkpoint = captureTouchedCheckpoint(graph)
-  const rollBack = once(() => checkpoint.restore())
+  let keptCopies: KeptCopiesCollector | null = null
   const label = `${options.label ?? 'Agent'}: ${def.name}`
   let recorded = emptyDocumentChange(pageId)
 
@@ -173,21 +202,23 @@ export function executeAtomicTool(
     layoutAtomicChange(graph, editor, records.variables.length > 0, checkpoint.reported)
     // Layout must not restructure the document either.
     checkpoint.assertPropertiesOnly()
+    keptCopies = deferred.length > 0 ? collectKeptCopiesMoved(graph) : null
     const committed = commitAtomicChange(editor, {
       pageId,
       label,
       checkpoint,
       records,
       deferred,
-      rollBack
+      keptCopies
     })
     recorded = committed.recorded ?? recorded
     return withSwapsReported(result, committed.swapped)
   } catch (error) {
-    rollBack()
+    rollBackAtomicEdit(graph, checkpoint, keptCopies, error)
     editor.requestRender()
     throw error
   } finally {
+    keptCopies?.stop()
     options.onRecorded?.(recorded)
   }
 }
