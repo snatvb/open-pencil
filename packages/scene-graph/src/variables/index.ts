@@ -38,6 +38,7 @@ import { unbindRemovedVariables } from './variant-bindings'
 
 export * from './resolution'
 export { collectionsReachedBy } from './reach'
+export { collectVariantSwaps, deferVariantSwaps } from './swap-scope'
 
 /**
  * Variables a list shows: every one but those deleted, on their own or with their collection,

@@ -3,6 +3,7 @@ import * as v from 'valibot'
 import { VARIABLE_TYPES, type ColorProfile, type VariableType } from '@open-pencil/scene-graph'
 import { parseColor } from '@open-pencil/scene-graph/color'
 import { parseCSSEasing, parseCSSTime } from '@open-pencil/scene-graph/css'
+import { collectVariantSwaps } from '@open-pencil/scene-graph/variables'
 
 import type { FigmaVariableValue } from '#core/figma-api'
 import { graphOf } from '#core/figma-api/graph'
@@ -69,7 +70,10 @@ export const createVariable = defineTool({
 export const setVariable = defineTool({
   name: 'set_variable',
 
-  description: 'Set the value of a variable for a specific mode.',
+  description:
+    'Set the value of a variable for a specific mode. An instance whose variant the variable ' +
+    'picks shows the variant of the new value; `swapped` lists those instances, whose children ' +
+    'are then new layers.',
   execution: { kind: 'sync', mutation: 'properties' },
   input: v.strictObject({
     id: v.pipe(v.string(), v.description('Variable ID')),
@@ -85,8 +89,15 @@ export const setVariable = defineTool({
       graphOf(figma).documentColorSpace
     )
     if ('error' in parsed) return parsed
-    variable.setValueForMode(args.mode, parsed.value)
-    return { id: args.id, mode: args.mode, value: parsed.value }
+    const { swapped } = collectVariantSwaps(graphOf(figma), () =>
+      variable.setValueForMode(args.mode, parsed.value)
+    )
+    return {
+      id: args.id,
+      mode: args.mode,
+      value: parsed.value,
+      ...(swapped.length > 0 ? { swapped } : {})
+    }
   }
 })
 
