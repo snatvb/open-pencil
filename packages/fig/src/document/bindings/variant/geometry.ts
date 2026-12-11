@@ -1,9 +1,12 @@
 import type { DerivedSymbolOverride } from '#fig/instance-overrides/types'
 import { parseGuidOrNull } from '#fig/node-change/export/context'
 import { instanceExportAddress } from '#fig/node-change/instance/geometry'
+import { pick } from 'es-toolkit/object'
 
 import type { GUID } from '@open-pencil/kiwi/fig'
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
+import type { Rect } from '@open-pencil/scene-graph/primitives'
+import { resizedGeometryChanges } from '@open-pencil/scene-graph/resize'
 
 export type DerivedByPath = Map<string, DerivedSymbolOverride>
 
@@ -44,13 +47,39 @@ export function derivedByPath(derived: readonly DerivedSymbolOverride[]): Derive
   return entries
 }
 
-function savedGeometry(node: SceneNode, entry: DerivedSymbolOverride): Partial<SceneNode> {
+function savedRect(node: SceneNode, entry: DerivedSymbolOverride): Partial<Rect> {
   const size = entry.size ? { width: entry.size.x, height: entry.size.y } : {}
   const t = entry.transform
   if (!t || node.rotation !== 0 || t.m00 !== 1 || t.m11 !== 1 || t.m01 !== 0 || t.m10 !== 0) {
     return size
   }
   return { ...size, x: t.m02, y: t.m12 }
+}
+
+function savedTextLayout(entry: DerivedSymbolOverride): Partial<SceneNode> {
+  const lines = entry.derivedTextData?.layoutSize
+  return lines ? { derivedLayout: { width: lines.x, height: lines.y } } : {}
+}
+
+function savedBoxLayout(node: SceneNode, rect: Partial<Rect>): Partial<SceneNode> {
+  if (!node.derivedLayout) {
+    return {}
+  }
+  const keptByLayout = pick(rect, Object.keys(node.derivedLayout) as (keyof Rect)[])
+  return { derivedLayout: { ...node.derivedLayout, ...keptByLayout } }
+}
+
+function savedPath(node: SceneNode, rect: Partial<Rect>): Partial<SceneNode> {
+  if (node.type !== 'VECTOR') {
+    return {}
+  }
+  return resizedGeometryChanges(node, node, rect.width ?? node.width, rect.height ?? node.height)
+}
+
+function savedGeometry(node: SceneNode, entry: DerivedSymbolOverride): Partial<SceneNode> {
+  const rect = savedRect(node, entry)
+  const layout = node.type === 'TEXT' ? savedTextLayout(entry) : savedBoxLayout(node, rect)
+  return { ...rect, ...layout, ...savedPath(node, rect) }
 }
 
 export function applySavedGeometryOfSwitched(
