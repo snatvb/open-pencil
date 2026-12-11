@@ -259,4 +259,39 @@ describe('variant bindings in the editor', () => {
       [0, 0, 80, 20]
     ])
   })
+
+  test('an instance a mode swaps in a frame a variable scales only moves its saved outline', () => {
+    const outlineAfterSwap = (framed: boolean) => {
+      const { graph, collection, compact, roomy, chip, frame, setMode } = boundChip()
+      const outline = { windingRule: 'NONZERO', commandsBlob: rectanglePath(40, 20) } as const
+      graph.updateNode(chip.id, { x: 10, horizontalConstraint: 'SCALE', fillGeometry: [outline] })
+      if (framed) {
+        const width = graph.createVariable('Width', 'FLOAT', collection.id, 100)
+        width.valuesByMode[compact] = 100
+        width.valuesByMode[roomy] = 300
+        graph.updateNode(frame.id, { width: 100, height: 40, boundVariables: { width: width.id } })
+      }
+      setMode(roomy)
+      return [...(chip.fillGeometry[0]?.commandsBlob ?? [])]
+    }
+
+    expect(outlineAfterSwap(true)).toEqual(outlineAfterSwap(false))
+  })
 })
+
+function rectanglePath(width: number, height: number): Uint8Array {
+  const corners = [
+    [0, 0],
+    [width, 0],
+    [width, height],
+    [0, height]
+  ]
+  const blob = new Uint8Array(corners.length * 9 + 1)
+  const view = new DataView(blob.buffer)
+  for (const [index, [x, y]] of corners.entries()) {
+    blob[index * 9] = index === 0 ? 1 : 2
+    view.setFloat32(index * 9 + 1, x, true)
+    view.setFloat32(index * 9 + 5, y, true)
+  }
+  return blob
+}

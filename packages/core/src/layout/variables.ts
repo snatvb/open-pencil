@@ -1,4 +1,4 @@
-import { omit, omitBy, pick } from 'es-toolkit'
+import { omitBy, pick } from 'es-toolkit'
 
 import type { ConstraintType, SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { fitEnclosingGroups } from '@open-pencil/scene-graph/group-bounds'
@@ -158,9 +158,7 @@ function placeOwnLayers(
       continue
     }
     const size = { width: layer.width, height: layer.height }
-    const kept = swapped.has(layerId)
-      ? omit(change, ['width', 'height'])
-      : keepingBoundSize(layer, change)
+    const kept = swapped.has(layerId) ? pick(change, ['x', 'y']) : keepingBoundSize(layer, change)
     const written = writeChanged(graph, layer, kept)
     remeasureWrappedText(graph, layer, written)
     if (keepsSize(layer) && layer.parentId) {
