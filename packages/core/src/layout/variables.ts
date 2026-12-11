@@ -1,4 +1,4 @@
-import { pick } from 'es-toolkit'
+import { compact, pick } from 'es-toolkit'
 
 import type { ConstraintType, SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { SIZE_FIELDS } from '@open-pencil/scene-graph/fields'
@@ -33,14 +33,19 @@ import { measurePropertyText } from './property-text'
  */
 export function reconcileVariableLayouts(graph: SceneGraph, scope: BindingScope): void {
   const { updates, sizesBefore, swapped } = bindingUpdatesWithSizesBefore(graph, scope)
-  if (updates.size === 0) {
+  if (updates.size === 0 && swapped.size === 0) {
     return
   }
   graph.withLayoutMutations(() => {
     resizeAutoResizingText(graph, updates)
     placeLayersOfResized(graph, { updates, sizesBefore, swapped })
     layOutChangedLayers(graph, new Set(updates.keys()))
+    fitEnclosingGroups(graph, parentsOf(graph, swapped))
   })
+}
+
+function parentsOf(graph: SceneGraph, ids: Iterable<string>): string[] {
+  return compact([...ids].map((id) => graph.getNode(id)?.parentId))
 }
 
 function bindingUpdatesWithSizesBefore(graph: SceneGraph, scope: BindingScope) {
