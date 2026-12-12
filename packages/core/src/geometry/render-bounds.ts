@@ -7,6 +7,7 @@ import {
   geometryBlobBounds,
   shadowSpreadOf,
   intersectVisualBounds,
+  rectToVisualBounds,
   strokeOverflow,
   drawsStrokeSides,
   strokeSideReach,
@@ -173,12 +174,7 @@ function ownPaint(node: SceneNode, reach: EffectReach): VisualBounds | null {
     ...(outside ? node.strokeGeometry : [])
   ])
   if (!geometry) return drawn
-  const paths: VisualBounds = {
-    minX: geometry.x,
-    minY: geometry.y,
-    maxX: geometry.x + geometry.width,
-    maxY: geometry.y + geometry.height
-  }
+  const paths = rectToVisualBounds(geometry)
   return unionVisualBounds(drawn, strokedWithoutSavedPaths(node, paths, stroke, reach)) ?? drawn
 }
 

@@ -9,7 +9,11 @@ import {
   getWorldMatrix
 } from '@open-pencil/scene-graph/coordinate'
 import { CORNER_FIELDS } from '@open-pencil/scene-graph/fields'
-import { unionVisualBounds, type VisualBounds } from '@open-pencil/scene-graph/geometry'
+import {
+  rectToVisualBounds,
+  unionVisualBounds,
+  type VisualBounds
+} from '@open-pencil/scene-graph/geometry'
 import Matrix, { type Mat3 } from '@open-pencil/scene-graph/matrix'
 import {
   animatedLayersAt,
@@ -89,8 +93,7 @@ export function exportBounds(
 }
 
 function boxBounds(graph: SceneGraph, node: SceneNode): VisualBounds {
-  const { x, y, width, height } = getAxisAlignedWorldBounds(node, graph)
-  return { minX: x, minY: y, maxX: x + width, maxY: y + height }
+  return rectToVisualBounds(getAxisAlignedWorldBounds(node, graph))
 }
 
 /** The scale at which these layers' export bounds fit a square of `size` pixels. */
