@@ -121,10 +121,11 @@ function withPanelOverride(
 function importedWith(
   panel: GUID,
   override: SymbolOverride,
-  derivedSymbolData: DerivedSymbolOverride[] = []
+  derivedSymbolData: DerivedSymbolOverride[] = [],
+  blobs: Uint8Array[] = []
 ) {
   const records = withPanelOverride(panel, override, derivedSymbolData)
-  const { graph, sources } = materializeDocument(records, [], {
+  const { graph, sources } = materializeDocument(records, blobs, {
     onUnresolvedProperty: () => undefined
   })
   const layer = (id: GUID): SceneNode =>
@@ -220,6 +221,65 @@ describe('overrides addressed into the variant a binding picks', () => {
     expect(sizedBy('WIDTH_AND_HEIGHT')).toEqual([33, 24])
     expect(sizedBy('HEIGHT')).toEqual([10, 24])
     expect(sizedBy('NONE')).toEqual([10, 20])
+  })
+
+  test('keep the glyphs the file saved for those lines', () => {
+    const path = [PANEL_BADGE, LARGE_DOT_DIGIT]
+    const glyph = { commandsBlob: 0, position: { x: 3, y: 18 }, fontSize: 20, advance: 0.5 }
+    const { digit } = importedWith(
+      ROOMY_PANEL,
+      { guidPath: { guids: path }, textAutoResize: 'WIDTH_AND_HEIGHT' },
+      [
+        {
+          guidPath: { guids: path },
+          derivedTextData: {
+            layoutSize: { x: 33, y: 24 },
+            glyphs: [{ ...glyph, firstCharacter: 0 }]
+          }
+        }
+      ],
+      [new Uint8Array([1])]
+    )
+    const glyphs = digit().derivedTextGlyphs ?? []
+
+    expect([digit().width, digit().height]).toEqual([33, 24])
+    expect(glyphs.map(({ x, y, fontSize }) => [x, y, fontSize])).toEqual([[3, 18, 20]])
+  })
+
+  test('keep the box of a text whose saved lines run past the lines it shows', () => {
+    const path = [PANEL_BADGE, LARGE_DOT_DIGIT]
+    const line = (index: number) => ({
+      firstCharacter: index,
+      endCharacter: index + 1,
+      position: { x: 0, y: index * 24 + 18 },
+      width: 33,
+      lineHeight: 24,
+      lineAscent: 18
+    })
+    const sizedWith = (lineCount: number) => {
+      const { digit } = importedWith(
+        ROOMY_PANEL,
+        {
+          guidPath: { guids: path },
+          textAutoResize: 'WIDTH_AND_HEIGHT',
+          maxLines: 1,
+          textTruncation: 'ENDING'
+        },
+        [
+          {
+            guidPath: { guids: path },
+            derivedTextData: {
+              layoutSize: { x: 33, y: 24 * lineCount },
+              baselines: Array.from({ length: lineCount }, (_, index) => line(index))
+            }
+          }
+        ]
+      )
+      return [digit().width, digit().height]
+    }
+
+    expect(sizedWith(2)).toEqual([10, 20])
+    expect(sizedWith(1)).toEqual([33, 24])
   })
 
   test('also hide a layer of that variant', () => {

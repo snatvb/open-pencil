@@ -32,6 +32,6 @@ export function showDocumentVariantBindings(
   if (switched.length === 0) {
     return materialized
   }
-  applySavedGeometryOfSwitched(graph, switched, savedGeometry)
+  applySavedGeometryOfSwitched(graph, switched, savedGeometry, placedOverrides.blobs)
   return [...graph.nodes.values()].filter(isNew)
 }

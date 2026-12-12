@@ -1,14 +1,24 @@
 import type { DerivedSymbolOverride } from '#fig/instance-overrides/types'
+import { nodeChangeToProps } from '#fig/node-change/convert'
 import { parseGuidOrNull } from '#fig/node-change/export/context'
 import { instanceExportAddress } from '#fig/node-change/instance/geometry'
 import { pick } from 'es-toolkit/object'
 
 import type { GUID } from '@open-pencil/kiwi/fig'
+import type { NodeChange } from '@open-pencil/kiwi/fig/codec'
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import type { Rect, Vector } from '@open-pencil/scene-graph/primitives'
 import { resizedGeometryChanges } from '@open-pencil/scene-graph/resize'
 
 export type DerivedByPath = Map<string, DerivedSymbolOverride>
+
+type SavedTextData = NonNullable<DerivedSymbolOverride['derivedTextData']>
+
+export const DERIVED_TEXT_FIELDS = [
+  'derivedTextGlyphs',
+  'derivedTextHeight',
+  'derivedLayout'
+] as const
 
 export interface SavedGeometry {
   sizes: Set<string>
@@ -56,7 +66,18 @@ function savedRect(node: SceneNode, entry: DerivedSymbolOverride): Partial<Rect>
   return { ...size, x: t.m02, y: t.m12 }
 }
 
-function boxAroundLines(node: SceneNode, lines: Vector): Partial<Rect> {
+function showsEveryLine(node: SceneNode, data: SavedTextData): boolean {
+  if (node.textTruncation !== 'ENDING' || node.maxLines === null) {
+    return true
+  }
+  const lineCount = data.baselines?.length
+  return lineCount !== undefined && lineCount <= node.maxLines
+}
+
+function boxAroundLines(node: SceneNode, data: SavedTextData, lines: Vector): Partial<Rect> {
+  if (!showsEveryLine(node, data)) {
+    return {}
+  }
   if (node.textAutoResize === 'WIDTH_AND_HEIGHT') {
     return { width: lines.x, height: lines.y }
   }
@@ -66,13 +87,28 @@ function boxAroundLines(node: SceneNode, lines: Vector): Partial<Rect> {
   return {}
 }
 
-function savedTextLayout(node: SceneNode, entry: DerivedSymbolOverride): Partial<SceneNode> {
-  const lines = entry.derivedTextData?.layoutSize
-  if (!lines) {
+function savedLines(node: SceneNode, data: SavedTextData, blobs: Uint8Array[]) {
+  const record = {
+    type: 'TEXT',
+    textAutoResize: node.textAutoResize,
+    textData: { characters: node.text },
+    derivedTextData: data
+  } as NodeChange
+  return pick(nodeChangeToProps(record, blobs, 'occurrence'), DERIVED_TEXT_FIELDS)
+}
+
+function savedTextLayout(
+  node: SceneNode,
+  entry: DerivedSymbolOverride,
+  blobs: Uint8Array[]
+): Partial<SceneNode> {
+  const data = entry.derivedTextData
+  const lines = data?.layoutSize
+  if (!data || !lines) {
     return {}
   }
-  const box = entry.size ? {} : boxAroundLines(node, lines)
-  return { ...box, derivedLayout: { width: lines.x, height: lines.y } }
+  const box = entry.size ? {} : boxAroundLines(node, data, lines)
+  return { ...box, ...savedLines(node, data, blobs) }
 }
 
 function savedBoxLayout(node: SceneNode, rect: Partial<Rect>): Partial<SceneNode> {
@@ -90,16 +126,22 @@ function savedPath(node: SceneNode, rect: Partial<Rect>): Partial<SceneNode> {
   return resizedGeometryChanges(node, node, rect.width ?? node.width, rect.height ?? node.height)
 }
 
-function savedGeometry(node: SceneNode, entry: DerivedSymbolOverride): Partial<SceneNode> {
+function savedGeometry(
+  node: SceneNode,
+  entry: DerivedSymbolOverride,
+  blobs: Uint8Array[]
+): Partial<SceneNode> {
   const rect = savedRect(node, entry)
-  const layout = node.type === 'TEXT' ? savedTextLayout(node, entry) : savedBoxLayout(node, rect)
+  const layout =
+    node.type === 'TEXT' ? savedTextLayout(node, entry, blobs) : savedBoxLayout(node, rect)
   return { ...rect, ...layout, ...savedPath(node, rect) }
 }
 
 export function applySavedGeometryOfSwitched(
   graph: SceneGraph,
   switchedIds: readonly string[],
-  saved: SavedGeometry
+  saved: SavedGeometry,
+  blobs: Uint8Array[]
 ): void {
   const byRoot = new Map<string, DerivedByPath>()
   const resolveGuid = layerGuidResolver(graph)
@@ -113,7 +155,7 @@ export function applySavedGeometryOfSwitched(
       node.id === root.id ? undefined : instanceExportAddress(graph, root, node, resolveGuid)
     const entry = path && entries.get(pathKey(path))
     if (entry) {
-      graph.updateNode(node.id, savedGeometry(node, entry))
+      graph.updateNode(node.id, savedGeometry(node, entry, blobs))
       if (entry.size) {
         saved.sizes.add(node.id)
       }

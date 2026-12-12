@@ -13,7 +13,13 @@ import type { NodeChange } from '@open-pencil/kiwi/fig/codec'
 import { guidToString } from '@open-pencil/kiwi/fig/guid'
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 
-import { derivedByPath, layerGuidResolver, pathKey, type DerivedByPath } from './geometry'
+import {
+  DERIVED_TEXT_FIELDS,
+  derivedByPath,
+  layerGuidResolver,
+  pathKey,
+  type DerivedByPath
+} from './geometry'
 
 export interface PlacedOverrides {
   readonly byOwner: ReadonlyMap<string, readonly SymbolOverride[]>
@@ -30,7 +36,6 @@ interface AddressingOwner {
   readonly derived: DerivedByPath
 }
 
-const DERIVED_TEXT_FIELDS = ['derivedTextGlyphs', 'derivedTextHeight', 'derivedLayout'] as const
 const SAVED_AS_DERIVED_DATA = ['size'] as const
 
 function overridesByPath(overrides: readonly SymbolOverride[]): OverridesByPath {
