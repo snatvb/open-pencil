@@ -2,6 +2,7 @@ import { isEqual } from 'es-toolkit'
 
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { besideContent } from '@open-pencil/scene-graph/coordinate'
+import type { GroupFitOptions } from '@open-pencil/scene-graph/group-bounds'
 import { slotScope } from '@open-pencil/scene-graph/slots'
 import { isDesignSystemSpec, withDesignSystem } from '@open-pencil/scene-graph/specs'
 
@@ -62,7 +63,8 @@ async function layOut(graph: SceneGraph, spec: SceneNode): Promise<void> {
 async function importDesignFrontmatter(
   graph: SceneGraph,
   spec: SceneNode,
-  baseline?: string
+  baseline: string | undefined,
+  measuring: GroupFitOptions
 ): Promise<void> {
   const front = specDesignFrontmatter(graph, spec)
   const pageId = graph.pageOf(spec.id)
@@ -70,7 +72,7 @@ async function importDesignFrontmatter(
   // document lacks, so its front matter stays as written.
   if (!front || !pageId) return
   const plan = await designFrontmatterImport(graph, front.source, baseline)
-  if (plan) importTokensIntoGraph(graph, pageId, plan)
+  if (plan) importTokensIntoGraph(graph, pageId, plan, measuring)
   // The front matter follows the document's tokens, imported or not, as the editor's does, and
   // references drawn before their variables existed draw their values now.
   await redrawSpecTokens(graph, [spec])
@@ -85,10 +87,15 @@ async function specSource(graph: SceneGraph, spec: SceneNode, markdown: string):
 }
 
 /** Draws a spec's Markdown and lays it out, its DESIGN.md front matter's tokens imported. */
-async function draw(graph: SceneGraph, spec: SceneNode, markdown: string): Promise<void> {
+async function draw(
+  graph: SceneGraph,
+  spec: SceneNode,
+  markdown: string,
+  measuring: GroupFitOptions
+): Promise<void> {
   const baseline = specDesignFrontmatter(graph, spec)?.source
   await renderSpecMarkdown(graph, spec.id, await specSource(graph, spec, markdown))
-  await importDesignFrontmatter(graph, spec, baseline)
+  await importDesignFrontmatter(graph, spec, baseline, measuring)
   await layOut(graph, spec)
 }
 
@@ -106,7 +113,8 @@ export async function createSpec(
   graph: SceneGraph,
   pageId: string,
   markdown: string,
-  options: NewSpec = {}
+  options: NewSpec = {},
+  measuring: GroupFitOptions = {}
 ): Promise<SceneNode> {
   const parent = options.parent ? nodeOf(graph, options.parent) : graph.getNode(pageId)
   if (!parent) throw new Error(`No page ${pageId}`)
@@ -129,7 +137,7 @@ export async function createSpec(
     const name = markdown.trim() ? spec.name : DESIGN_SPEC_NAME
     graph.updateNode(spec.id, { name, pluginData: withDesignSystem(spec, true) })
   }
-  await draw(graph, spec, source)
+  await draw(graph, spec, source, measuring)
   return spec
 }
 
@@ -140,16 +148,18 @@ export function getSpecMarkdown(graph: SceneGraph, ref: NodeRef): Promise<string
 export async function writeSpecMarkdown(
   graph: SceneGraph,
   ref: NodeRef,
-  markdown: string
+  markdown: string,
+  measuring: GroupFitOptions = {}
 ): Promise<void> {
-  await draw(graph, specOf(graph, ref), markdown)
+  await draw(graph, specOf(graph, ref), markdown, measuring)
 }
 
 export async function replaceSpecMarkdown(
   graph: SceneGraph,
   ref: NodeRef,
   oldText: string,
-  newText: string
+  newText: string,
+  measuring: GroupFitOptions = {}
 ): Promise<string> {
   const spec = specOf(graph, ref)
   const typed = blocksState(graph, spec)
@@ -163,7 +173,7 @@ export async function replaceSpecMarkdown(
     throw new Error('The spec changed while it was edited; read it again with get_spec')
   const baseline = specDesignFrontmatter(graph, spec)?.source
   await drawSpecBlocks(graph, spec.id, blocks)
-  await importDesignFrontmatter(graph, spec, baseline)
+  await importDesignFrontmatter(graph, spec, baseline, measuring)
   await layOut(graph, spec)
   // A DESIGN.md's front matter is rewritten as its tokens are synced, so the Markdown returned is
   // the spec's own now, which a following edit can quote.

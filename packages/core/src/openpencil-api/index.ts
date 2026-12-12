@@ -303,7 +303,13 @@ export class OpenPencilAPI {
    * instance with the props design JSX's `<Instance>` takes.
    */
   async createSpec(markdown: string, options: NewSpec = {}): Promise<FigmaNodeProxy> {
-    const spec = await createSpec(this.#graph, this.#figma.currentPageId, markdown, options)
+    const spec = await createSpec(
+      this.#graph,
+      this.#figma.currentPageId,
+      markdown,
+      options,
+      this.#measuring()
+    )
     return this.#figma.wrapNode(spec.id)
   }
 
@@ -314,7 +320,7 @@ export class OpenPencilAPI {
 
   /** Replaces a spec's Markdown; blocks that did not change keep their layers. */
   async setSpecMarkdown(node: NodeRef, markdown: string): Promise<void> {
-    await writeSpecMarkdown(this.#graph, node, markdown)
+    await writeSpecMarkdown(this.#graph, node, markdown, this.#measuring())
   }
 
   /**
@@ -322,6 +328,6 @@ export class OpenPencilAPI {
    * and returns the new Markdown.
    */
   async editSpecMarkdown(node: NodeRef, oldText: string, newText: string): Promise<string> {
-    return replaceSpecMarkdown(this.#graph, node, oldText, newText)
+    return replaceSpecMarkdown(this.#graph, node, oldText, newText, this.#measuring())
   }
 }
