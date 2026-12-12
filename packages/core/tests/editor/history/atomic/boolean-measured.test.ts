@@ -312,4 +312,16 @@ describe('a boolean the openpencil API refits with a renderer', () => {
     expect([shape.x, shape.y, shape.height]).toEqual([0, 0, 40])
     expect(shape.width).toBeCloseTo(40, 0)
   })
+
+  test('a DESIGN.md front matter that sets a cutter size', async () => {
+    const { chipSet, figma, shape, notch } = roundedCutter()
+    const notchWidth = expectDefined(chipSet.graph.variables.get(notch.boundVariables.width))
+    const front = `---\nname: Density\nspacing:\n  "${notchWidth.name}": 10px\n---\n\n# Sizes\n`
+
+    await new OpenPencilAPI(figma).createSpec(front, { designSystem: true })
+
+    expect(notchWidth.valuesByMode[chipSet.compact]).toBe(10)
+    expect([shape.x, shape.y, shape.height]).toEqual([0, 0, 40])
+    expect(shape.width).toBeCloseTo(40, 0)
+  })
 })
