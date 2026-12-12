@@ -10,7 +10,7 @@ import type { SceneNode, StyleRun, TextLength } from '../types'
 import { NUMERIC_FIELDS } from './fields'
 import { refreshedRunFills } from './paints'
 import { layerBoundNumber } from './scale'
-import { boundSizeChanges, isSizeField } from './size'
+import { boundSizeChanges, boundSizeValue, isSizeField } from './size'
 import {
   createStyleBindingLookup,
   effectiveBoundVariables,
@@ -58,10 +58,9 @@ export function resolvedNumbers(
   const updates: Partial<SceneNode> = {}
   for (const [field, variableId] of Object.entries(bindings)) {
     if (!resolvesToNumber(field)) continue
-    if (isSizeField(field) && hasInstanceOverride(graph, node.id, field)) {
-      continue
-    }
-    const value = graph.resolveNumberVariableForNode(node.id, variableId)
+    const value = isSizeField(field)
+      ? boundSizeValue(graph, node, field)
+      : graph.resolveNumberVariableForNode(node.id, variableId)
     if (value === undefined || !Number.isFinite(value)) continue
     const effective = layerBoundNumber(graph, node, field, value, field in styleBound)
     if (!Number.isFinite(effective)) continue

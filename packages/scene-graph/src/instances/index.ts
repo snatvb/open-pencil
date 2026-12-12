@@ -6,7 +6,8 @@ import { fitPlacedBooleans } from '../group-bounds'
 import {
   collectResizeDescendants,
   computeConstrainedResizeChanges,
-  sharedResizeSnapshot
+  sharedResizeSnapshot,
+  writeChanged
 } from '../resize'
 import {
   detachOwnedSlotContent,
@@ -40,7 +41,6 @@ import {
   setInstanceOverride,
   type InstanceOverrideState
 } from './overrides'
-import { writeChanged } from './placement'
 import {
   bindingProtection,
   enclosingInstanceOverrideFields,
@@ -89,7 +89,6 @@ export {
   recordInstanceOverride
 } from './edit-records'
 export { copySources, findCopy, resolveCopyPath } from './lookup'
-export { writeChanged }
 export {
   INSTANCE_FOLLOWED_FIELDS,
   INSTANCE_OVERRIDE_FIELDS,
