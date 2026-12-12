@@ -1,9 +1,38 @@
 import { describe, expect, test } from 'bun:test'
 
+import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { instanceMainComponent, recordInstanceOverride } from '@open-pencil/scene-graph/instances'
 import { expectDefined } from '@open-pencil/test-support/assert'
 
 import { createEditor } from '#core/editor'
+
+const RED = { r: 1, g: 0, b: 0, a: 1 }
+const BLUE = { r: 0, g: 0, b: 1, a: 1 }
+const FILL_COLOR = 'fills/0/color'
+const FILL_COLOR_OVERRIDE = `boundVariables/${FILL_COLOR}`
+
+function slotIn(graph: SceneGraph, root: SceneNode): SceneNode {
+  return expectDefined(graph.getChildren(root.id)[0])
+}
+
+function pictureIn(graph: SceneGraph, root: SceneNode): SceneNode {
+  return expectDefined(graph.getChildren(slotIn(graph, root).id)[0])
+}
+
+function placedInScreen(graph: SceneGraph, page: string, card: SceneNode): SceneNode {
+  const screen = graph.createNode('COMPONENT', page, { name: 'Screen', width: 200, height: 200 })
+  expectDefined(graph.createInstance(card.id, screen.id, { name: 'Card' }))
+  const placedScreen = expectDefined(graph.createInstance(screen.id, page, { x: 900 }))
+  return expectDefined(graph.getChildren(placedScreen.id)[0])
+}
+
+function bindFill(graph: SceneGraph, id: string, variableId: string): void {
+  graph.updateNode(id, {
+    fills: [{ type: 'SOLID', color: { ...RED }, opacity: 1, visible: true }]
+  })
+  graph.bindVariable(id, FILL_COLOR, variableId)
+  recordInstanceOverride(graph, id, ['fills', FILL_COLOR_OVERRIDE])
+}
 
 function slottedCard() {
   const editor = createEditor()
@@ -110,14 +139,70 @@ describe('a nested instance a mode switch swaps along with its variant', () => {
 
   test('keeps a size the enclosing component sets on the nested instance', () => {
     const { editor, graph, card, placed, roomy, placedPicture, setMode } = slottedCard()
-    const slotInCard = expectDefined(graph.getChildren(card.id)[0])
-    const pictureInCard = expectDefined(graph.getChildren(slotInCard.id)[0])
-    editor.updateNodeWithUndo(pictureInCard.id, { width: 50, height: 50 })
+    editor.updateNodeWithUndo(pictureIn(graph, card).id, { width: 50, height: 50 })
     graph.syncInstance(placed.id)
 
     setMode(roomy)
 
     expect([placedPicture().width, placedPicture().height]).toEqual([50, 50])
+  })
+
+  test('keeps a size the enclosing component sets when that component sits in another', () => {
+    const { editor, graph, card, density, roomy } = slottedCard()
+    editor.updateNodeWithUndo(pictureIn(graph, card).id, { width: 50, height: 50 })
+    const cardInScreen = placedInScreen(graph, editor.state.currentPageId, card)
+
+    editor.updateNodeWithUndo(cardInScreen.parentId ?? '', {
+      variableModes: { [density.id]: roomy }
+    })
+
+    const picture = pictureIn(graph, expectDefined(graph.getNode(cardInScreen.id)))
+    expect([picture.width, picture.height]).toEqual([50, 50])
+  })
+
+  test('takes the new layer size when the enclosing component sits in another', () => {
+    const { editor, graph, card, density, roomy } = slottedCard()
+    const cardInScreen = placedInScreen(graph, editor.state.currentPageId, card)
+
+    editor.updateNodeWithUndo(cardInScreen.parentId ?? '', {
+      variableModes: { [density.id]: roomy }
+    })
+
+    const picture = pictureIn(graph, expectDefined(graph.getNode(cardInScreen.id)))
+    expect([picture.width, picture.height]).toEqual([76, 76])
+  })
+
+  test('keeps the binding mark of a variable the enclosing component binds instead', () => {
+    const { graph, card, placed, largeSlot, roomy, placedSlot, placedPicture, setMode } =
+      slottedCard()
+    const colors = graph.createCollection('Colors')
+    const first = graph.createVariable('First', 'COLOR', colors.id, RED)
+    const second = graph.createVariable('Second', 'COLOR', colors.id, BLUE)
+    const smallSlot = expectDefined(graph.getNode(slotIn(graph, card).componentId ?? ''))
+    for (const variant of [smallSlot, largeSlot]) {
+      bindFill(graph, expectDefined(graph.getChildren(variant.id)[0]).id, first.id)
+    }
+    graph.syncInstance(slotIn(graph, card).id)
+    const pictureInCard = pictureIn(graph, card)
+    graph.bindVariable(pictureInCard.id, FILL_COLOR, second.id)
+    recordInstanceOverride(graph, pictureInCard.id, [FILL_COLOR_OVERRIDE])
+    graph.syncInstance(placed.id)
+
+    setMode(roomy)
+
+    expect(placedPicture().boundVariables[FILL_COLOR]).toBe(second.id)
+    const recorded = placedSlot().instanceOverrides.descendants.get(placedPicture().id)
+    expect(recorded?.has(FILL_COLOR_OVERRIDE)).toBe(true)
+  })
+
+  test('a nested instance the enclosing component swapped by hand takes the new layer size', () => {
+    const { graph, card, placed, bigPicture, roomy, placedPicture, setMode } = slottedCard()
+    graph.swapInstanceComponent(pictureIn(graph, card).id, bigPicture.id)
+    graph.syncInstance(placed.id)
+
+    setMode(roomy)
+
+    expect([placedPicture().width, placedPicture().height]).toEqual([76, 76])
   })
 
   test('a nested swap by hand keeps the size the instance showed, as before', () => {

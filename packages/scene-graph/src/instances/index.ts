@@ -28,6 +28,7 @@ import {
 } from './copies'
 import { canCreateInstance } from './cycles'
 import { INSTANCE_OVERRIDE_FIELDS, INSTANCE_ROOT_SYNC_PROPS } from './fields'
+import { copySources } from './lookup'
 import { findInstanceAncestor, instanceMainComponent } from './main-component'
 import {
   cloneInstanceOverrideState,
@@ -270,34 +271,36 @@ function templateOverrides(
   return fields
 }
 
-function linkedLayerOf(
+function variantLayerOf(
   graph: SceneGraph,
-  template: SceneNode,
-  layer: SceneNode
+  layer: SceneNode,
+  variant: SceneNode
 ): SceneNode | undefined {
-  const linked = getInstanceOverride(
-    template.instanceOverrides,
-    template.id,
-    layer.id,
-    'sourceComponentId'
-  )
-  const id = typeof linked === 'string' ? linked : layer.componentId
-  const source = id ? graph.getNode(id) : undefined
-  return source?.type === 'COMPONENT' ? undefined : source
+  for (const id of copySources(graph, layer)) {
+    if (graph.isDescendant(id, variant.id)) {
+      return graph.getNode(id)
+    }
+  }
+  return undefined
 }
 
-function inheritsFromLinkedLayer(
-  graph: SceneGraph,
-  template: SceneNode,
-  layer: SceneNode,
-  field: string
-): boolean {
-  const source = linkedLayerOf(graph, template, layer)
-  if (!source?.instanceOverrides.self.has(field)) {
-    return false
+function showsSameValue(copy: SceneNode, layer: SceneNode, field: string): boolean {
+  const binding = overriddenBindingField(field)
+  if (binding !== null) {
+    return isEqual(copy.boundVariables[binding], layer.boundVariables[binding])
   }
   const key = field as keyof SceneNode
-  return isEqual(layer[key], source[key])
+  return isEqual(copy[key], layer[key])
+}
+
+function inheritsFromVariantLayer(
+  layer: SceneNode,
+  variantLayer: SceneNode | undefined,
+  field: string
+): boolean {
+  return (
+    !!variantLayer?.instanceOverrides.self.has(field) && showsSameValue(layer, variantLayer, field)
+  )
 }
 
 /** Whether adoption keeps a field: one an edit records, or a binding's own marker. */
@@ -319,7 +322,7 @@ function isAdoptedField(field: string): boolean {
 function adoptTemplateOverrides(
   graph: SceneGraph,
   copy: SceneNode,
-  keepsInheritedOverrides: boolean
+  inheritsFrom: SceneNode | undefined
 ): void {
   const template = copy.componentId ? graph.getNode(copy.componentId) : undefined
   if (template?.type !== 'INSTANCE') return
@@ -327,12 +330,14 @@ function adoptTemplateOverrides(
   for (const { node } of graph.flattenTree(copy.id)) {
     const layer = node.id === copy.id ? undefined : graph.getNode(node.componentId ?? '')
     if (!layer) continue
+    const variantLayer = inheritsFrom ? variantLayerOf(graph, layer, inheritsFrom) : undefined
     for (const [field, value] of templateOverrides(graph, template, layer)) {
       const current = overrides ?? copy.instanceOverrides
       if (!isAdoptedField(field) || hasNodeInstanceOverride(current, copy.id, node.id, field))
         continue
-      if (!keepsInheritedOverrides && inheritsFromLinkedLayer(graph, template, layer, field))
+      if (inheritsFromVariantLayer(layer, variantLayer, field)) {
         continue
+      }
       // A new state rather than an edit of the old one, so a preview that captured the old
       // state puts it back on cancel.
       overrides ??= cloneInstanceOverrideState(copy.instanceOverrides)
@@ -387,7 +392,7 @@ export function swapInstanceComponent(
 
   const previousComponent = namedAfter(graph, instance, component)
   const replaced = instanceMainComponent(graph, instance)
-  adoptTemplateOverrides(graph, instance, keepsInheritedOverrides)
+  adoptTemplateOverrides(graph, instance, keepsInheritedOverrides ? undefined : replaced)
   const nested = recordNestedSwap(graph, instance, componentId, authored)
   const source = sourceInTargetCoordinates(component, instance.componentScale)
   const own = ownSyncedProps(graph, instance, source)
