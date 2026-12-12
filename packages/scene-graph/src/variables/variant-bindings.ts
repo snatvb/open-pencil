@@ -235,7 +235,12 @@ export function showVariant(
   onVariantSwap?: (instanceId: string, reapplied: ComponentPropertyDefinition[]) => void,
   follow: Pick<SwapInstanceOptions, 'keepsBoundVariant' | 'followsSavedLayout'> = {}
 ): void {
-  graph.swapInstanceComponent(node.id, variant.id, { ...follow, authored: false, keepName: true })
+  graph.swapInstanceComponent(node.id, variant.id, {
+    ...follow,
+    authored: false,
+    keepName: true,
+    keepsInheritedOverrides: false
+  })
   const reapplied = reapplyComponentPropertyAssignments(graph, node.id)
   onVariantSwap?.(node.id, reapplied)
 }

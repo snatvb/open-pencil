@@ -1,3 +1,5 @@
+import { isEqual } from 'es-toolkit/predicate'
+
 import type { NodeCloneMode } from '../copy'
 import type { SceneGraph } from '../graph'
 import {
@@ -268,6 +270,36 @@ function templateOverrides(
   return fields
 }
 
+function linkedLayerOf(
+  graph: SceneGraph,
+  template: SceneNode,
+  layer: SceneNode
+): SceneNode | undefined {
+  const linked = getInstanceOverride(
+    template.instanceOverrides,
+    template.id,
+    layer.id,
+    'sourceComponentId'
+  )
+  const id = typeof linked === 'string' ? linked : layer.componentId
+  const source = id ? graph.getNode(id) : undefined
+  return source?.type === 'COMPONENT' ? undefined : source
+}
+
+function inheritsFromLinkedLayer(
+  graph: SceneGraph,
+  template: SceneNode,
+  layer: SceneNode,
+  field: string
+): boolean {
+  const source = linkedLayerOf(graph, template, layer)
+  if (!source?.instanceOverrides.self.has(field)) {
+    return false
+  }
+  const key = field as keyof SceneNode
+  return isEqual(layer[key], source[key])
+}
+
 /** Whether adoption keeps a field: one an edit records, or a binding's own marker. */
 function isAdoptedField(field: string): boolean {
   return (
@@ -284,7 +316,11 @@ function isAdoptedField(field: string): boolean {
  * instance it swaps records, even a value equal to the layer it copies, so they stay, as Figma
  * keeps a template's overrides across a nested swap.
  */
-function adoptTemplateOverrides(graph: SceneGraph, copy: SceneNode): void {
+function adoptTemplateOverrides(
+  graph: SceneGraph,
+  copy: SceneNode,
+  keepsInheritedOverrides: boolean
+): void {
   const template = copy.componentId ? graph.getNode(copy.componentId) : undefined
   if (template?.type !== 'INSTANCE') return
   let overrides: InstanceOverrideState | undefined
@@ -294,6 +330,8 @@ function adoptTemplateOverrides(graph: SceneGraph, copy: SceneNode): void {
     for (const [field, value] of templateOverrides(graph, template, layer)) {
       const current = overrides ?? copy.instanceOverrides
       if (!isAdoptedField(field) || hasNodeInstanceOverride(current, copy.id, node.id, field))
+        continue
+      if (!keepsInheritedOverrides && inheritsFromLinkedLayer(graph, template, layer, field))
         continue
       // A new state rather than an edit of the old one, so a preview that captured the old
       // state puts it back on cancel.
@@ -314,6 +352,7 @@ export interface SwapInstanceOptions {
   authored?: boolean
   keepsBoundVariant?: KeepsBoundVariant
   followsSavedLayout?: boolean
+  keepsInheritedOverrides?: boolean
 }
 
 function namedAfter(
@@ -337,7 +376,8 @@ export function swapInstanceComponent(
     keepName = false,
     authored = true,
     keepsBoundVariant,
-    followsSavedLayout
+    followsSavedLayout,
+    keepsInheritedOverrides = true
   }: SwapInstanceOptions = {}
 ): void {
   const instance = graph.nodes.get(instanceId)
@@ -347,7 +387,7 @@ export function swapInstanceComponent(
 
   const previousComponent = namedAfter(graph, instance, component)
   const replaced = instanceMainComponent(graph, instance)
-  adoptTemplateOverrides(graph, instance)
+  adoptTemplateOverrides(graph, instance, keepsInheritedOverrides)
   const nested = recordNestedSwap(graph, instance, componentId, authored)
   const source = sourceInTargetCoordinates(component, instance.componentScale)
   const own = ownSyncedProps(graph, instance, source)
