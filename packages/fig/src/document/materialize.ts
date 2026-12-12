@@ -572,7 +572,7 @@ function assembleReader(
       graph,
       materialized,
       isNew,
-      { sizes: savedSizeNodes, placed: placedGeometry },
+      { sizes: savedSizeNodes, placements: savedPlacements, placed: placedGeometry },
       {
         byOwner: placedOverrides,
         derived: placedGeometry,

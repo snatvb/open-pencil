@@ -14,6 +14,7 @@ export type DerivedByPath = Map<string, DerivedSymbolOverride>
 
 export interface SavedGeometry {
   sizes: Set<string>
+  placements: Set<string>
   placed: ReadonlyMap<string, readonly DerivedSymbolOverride[]>
 }
 
@@ -149,6 +150,9 @@ export function applySavedGeometryOfSwitched(
       graph.updateNode(node.id, savedGeometry(node, entry, blobs))
       if (entry.size) {
         saved.sizes.add(node.id)
+      }
+      if (entry.transform) {
+        saved.placements.add(node.id)
       }
     }
     for (const child of graph.getChildren(node.id)) {

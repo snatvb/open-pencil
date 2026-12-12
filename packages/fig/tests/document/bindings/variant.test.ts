@@ -340,3 +340,81 @@ test('an override addressed into the saved variant follows its layer into the va
 
   expect([digit().text, digit().fontSize]).toEqual(['7', 20])
 })
+
+const BOX_HEIGHT = guid(16)
+const LARGE_DOT_BOX = guid(17)
+
+function boxHeightRecords(): NodeChange[] {
+  const height = (mode: GUID, floatValue: number) => ({
+    modeID: mode,
+    variableData: { dataType: 'FLOAT', value: { floatValue } }
+  })
+  return [
+    {
+      guid: BOX_HEIGHT,
+      type: 'VARIABLE',
+      variableResolvedType: 'FLOAT',
+      variableSetID: { guid: DENSITY },
+      variableDataValues: { entries: [height(COMPACT, 20), height(ROOMY, 30)] }
+    },
+    {
+      guid: LARGE_DOT_BOX,
+      type: 'FRAME',
+      parentIndex: { guid: LARGE_DOT, position: '!' },
+      size: { x: 20, y: 20 },
+      variableConsumptionMap: {
+        entries: [
+          {
+            variableField: 'HEIGHT',
+            variableData: { dataType: 'ALIAS', value: { alias: { guid: BOX_HEIGHT } } }
+          }
+        ]
+      }
+    }
+  ] as NodeChange[]
+}
+
+function importedWithBoundBoxHeight(derivedSymbolData: DerivedSymbolOverride[]) {
+  const records = boundBadgeRecords().map((record): NodeChange => {
+    const id = record.guid && guidToString(record.guid)
+    if (id === guidToString(LARGE_DOT)) {
+      const { variableModeBySetMap: _shownInEachHostMode, ...shared } = record
+      return shared
+    }
+    if (id === guidToString(LARGE_DOT_DIGIT)) {
+      return {
+        ...record,
+        parentIndex: { guid: LARGE_DOT_BOX, position: '!' },
+        verticalConstraint: 'MAX'
+      } as NodeChange
+    }
+    if (id === guidToString(ROOMY_PANEL)) {
+      return { ...record, derivedSymbolData } as NodeChange
+    }
+    return record
+  })
+  const { graph, sources } = materializeDocument([...records, ...boxHeightRecords()])
+  const layer = (id: GUID): SceneNode =>
+    expectDefined(graph.getNode(expectDefined(sources.get(guidToString(id)))))
+  const box = digitOf(graph, badgeOf(graph, layer(ROOMY_PANEL)))
+  return { box, digit: digitOf(graph, box) }
+}
+
+describe('a layer of the variant a binding picks, under a box its bound height resizes', () => {
+  test('follows its constraint when the file saved nothing for it', () => {
+    const { box, digit } = importedWithBoundBoxHeight([])
+
+    expect([box.height, digit.y]).toEqual([30, 10])
+  })
+
+  test('stays where the file saved its position alone', () => {
+    const { box, digit } = importedWithBoundBoxHeight([
+      {
+        guidPath: { guids: [PANEL_BADGE, LARGE_DOT_DIGIT] },
+        transform: { m00: 1, m01: 0, m02: 0, m10: 0, m11: 1, m12: 3 }
+      }
+    ])
+
+    expect([box.height, digit.y]).toEqual([30, 3])
+  })
+})
