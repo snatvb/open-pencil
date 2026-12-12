@@ -223,9 +223,9 @@ describe('overrides addressed into the variant a binding picks', () => {
     expect(sizedBy('NONE')).toEqual([10, 20])
   })
 
-  test('keep the glyphs the file saved for those lines', () => {
+  const switchedWithGlyph = (fontSize: number, blobs: Uint8Array[]) => {
     const path = [PANEL_BADGE, LARGE_DOT_DIGIT]
-    const glyph = { commandsBlob: 0, position: { x: 3, y: 18 }, fontSize: 20, advance: 0.5 }
+    const glyph = { commandsBlob: 0, position: { x: 3, y: 18 }, fontSize, advance: 0.5 }
     const { digit } = importedWith(
       ROOMY_PANEL,
       { guidPath: { guids: path }, textAutoResize: 'WIDTH_AND_HEIGHT' },
@@ -238,25 +238,39 @@ describe('overrides addressed into the variant a binding picks', () => {
           }
         }
       ],
-      [new Uint8Array([1])]
+      blobs
     )
-    const glyphs = digit().derivedTextGlyphs ?? []
+    return digit()
+  }
 
-    expect([digit().width, digit().height]).toEqual([33, 24])
+  test('keep the glyphs the file saved for those lines', () => {
+    const digit = switchedWithGlyph(20, [new Uint8Array([1])])
+    const glyphs = digit.derivedTextGlyphs ?? []
+
+    expect([digit.width, digit.height]).toEqual([33, 24])
     expect(glyphs.map(({ x, y, fontSize }) => [x, y, fontSize])).toEqual([[3, 18, 20]])
   })
 
-  test('keep the box of a text whose saved lines run past the lines it shows', () => {
+  test('leave out saved glyphs shaped at another size than the text', () => {
+    expect(switchedWithGlyph(12, [new Uint8Array([1])]).derivedTextGlyphs).toBeNull()
+  })
+
+  test('leave out saved glyphs whose outlines the file lacks', () => {
+    expect(switchedWithGlyph(20, []).derivedTextGlyphs).toBeNull()
+  })
+
+  test('size a text cut at its last line to the lines it shows', () => {
     const path = [PANEL_BADGE, LARGE_DOT_DIGIT]
-    const line = (index: number) => ({
+    const line = (index: number, lineY?: number) => ({
       firstCharacter: index,
       endCharacter: index + 1,
       position: { x: 0, y: index * 24 + 18 },
       width: 33,
-      lineHeight: 24,
-      lineAscent: 18
+      lineHeight: 30,
+      lineAscent: 18,
+      ...(lineY === undefined ? {} : { lineY })
     })
-    const sizedWith = (lineCount: number) => {
+    const sizedWith = (lineCount: number, placed: boolean) => {
       const { digit } = importedWith(
         ROOMY_PANEL,
         {
@@ -270,7 +284,9 @@ describe('overrides addressed into the variant a binding picks', () => {
             guidPath: { guids: path },
             derivedTextData: {
               layoutSize: { x: 33, y: 24 * lineCount },
-              baselines: Array.from({ length: lineCount }, (_, index) => line(index))
+              baselines: Array.from({ length: lineCount }, (_, index) =>
+                line(index, placed ? index * 24 : undefined)
+              )
             }
           }
         ]
@@ -278,8 +294,9 @@ describe('overrides addressed into the variant a binding picks', () => {
       return [digit().width, digit().height]
     }
 
-    expect(sizedWith(2)).toEqual([10, 20])
-    expect(sizedWith(1)).toEqual([33, 24])
+    expect(sizedWith(2, true)).toEqual([33, 24])
+    expect(sizedWith(2, false)).toEqual([10, 20])
+    expect(sizedWith(1, false)).toEqual([33, 24])
   })
 
   test('also hide a layer of that variant', () => {

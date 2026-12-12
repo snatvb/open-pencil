@@ -13,13 +13,8 @@ import type { NodeChange } from '@open-pencil/kiwi/fig/codec'
 import { guidToString } from '@open-pencil/kiwi/fig/guid'
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 
-import {
-  DERIVED_TEXT_FIELDS,
-  derivedByPath,
-  layerGuidResolver,
-  pathKey,
-  type DerivedByPath
-} from './geometry'
+import { derivedTextOf } from '../saved-text'
+import { derivedByPath, layerGuidResolver, pathKey, type DerivedByPath } from './geometry'
 
 export interface PlacedOverrides {
   readonly byOwner: ReadonlyMap<string, readonly SymbolOverride[]>
@@ -105,7 +100,7 @@ function claimedValues(
       Object.assign(values, pick(converted, [...field.scene]))
     }
     if (field.kind === 'text') {
-      Object.assign(values, pick(converted, DERIVED_TEXT_FIELDS))
+      Object.assign(values, derivedTextOf(converted))
     }
   }
   if (record.variableConsumptionMap) {

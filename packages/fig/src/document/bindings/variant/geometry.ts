@@ -1,24 +1,16 @@
 import type { DerivedSymbolOverride } from '#fig/instance-overrides/types'
-import { nodeChangeToProps } from '#fig/node-change/convert'
 import { parseGuidOrNull } from '#fig/node-change/export/context'
 import { instanceExportAddress } from '#fig/node-change/instance/geometry'
 import { pick } from 'es-toolkit/object'
 
 import type { GUID } from '@open-pencil/kiwi/fig'
-import type { NodeChange } from '@open-pencil/kiwi/fig/codec'
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import type { Rect, Vector } from '@open-pencil/scene-graph/primitives'
 import { resizedGeometryChanges } from '@open-pencil/scene-graph/resize'
 
+import { savedLinesOf, type SavedTextData } from '../saved-text'
+
 export type DerivedByPath = Map<string, DerivedSymbolOverride>
-
-type SavedTextData = NonNullable<DerivedSymbolOverride['derivedTextData']>
-
-export const DERIVED_TEXT_FIELDS = [
-  'derivedTextGlyphs',
-  'derivedTextHeight',
-  'derivedLayout'
-] as const
 
 export interface SavedGeometry {
   sizes: Set<string>
@@ -66,35 +58,31 @@ function savedRect(node: SceneNode, entry: DerivedSymbolOverride): Partial<Rect>
   return { ...size, x: t.m02, y: t.m12 }
 }
 
-function showsEveryLine(node: SceneNode, data: SavedTextData): boolean {
+function shownLinesHeight(node: SceneNode, data: SavedTextData, lines: Vector): number | null {
+  const saved = data.baselines ?? []
   if (node.textTruncation !== 'ENDING' || node.maxLines === null) {
-    return true
+    return lines.y
   }
-  const lineCount = data.baselines?.length
-  return lineCount !== undefined && lineCount <= node.maxLines
+  if (saved.length <= node.maxLines) {
+    return lines.y
+  }
+  const top = saved[0]?.lineY
+  const firstHidden = saved[node.maxLines]?.lineY
+  return top === undefined || firstHidden === undefined ? null : firstHidden - top
 }
 
 function boxAroundLines(node: SceneNode, data: SavedTextData, lines: Vector): Partial<Rect> {
-  if (!showsEveryLine(node, data)) {
+  const height = shownLinesHeight(node, data, lines)
+  if (height === null) {
     return {}
   }
   if (node.textAutoResize === 'WIDTH_AND_HEIGHT') {
-    return { width: lines.x, height: lines.y }
+    return { width: lines.x, height }
   }
   if (node.textAutoResize === 'HEIGHT') {
-    return { height: lines.y }
+    return { height }
   }
   return {}
-}
-
-function savedLines(node: SceneNode, data: SavedTextData, blobs: Uint8Array[]) {
-  const record = {
-    type: 'TEXT',
-    textAutoResize: node.textAutoResize,
-    textData: { characters: node.text },
-    derivedTextData: data
-  } as NodeChange
-  return pick(nodeChangeToProps(record, blobs, 'occurrence'), DERIVED_TEXT_FIELDS)
 }
 
 function savedTextLayout(
@@ -108,7 +96,7 @@ function savedTextLayout(
     return {}
   }
   const box = entry.size ? {} : boxAroundLines(node, data, lines)
-  return { ...box, ...savedLines(node, data, blobs) }
+  return { ...box, ...savedLinesOf(node, data, blobs) }
 }
 
 function savedBoxLayout(node: SceneNode, rect: Partial<Rect>): Partial<SceneNode> {

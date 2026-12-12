@@ -6,12 +6,7 @@ import {
   resolvedTextStyleBindings
 } from '@open-pencil/scene-graph/variables'
 
-type SizedText = Pick<SceneNode, 'fontSize' | 'styleRuns'>
-
-function firstCharacterSize(text: SizedText): number {
-  const firstRun = text.styleRuns.find((run) => run.start === 0)
-  return firstRun?.style.fontSize ?? text.fontSize
-}
+import { firstCharacterSize } from './saved-text'
 
 function shapedInResolvedMode(node: SceneNode, updates: Partial<SceneNode>): boolean {
   const resolvedSize = firstCharacterSize({ ...node, ...updates })
