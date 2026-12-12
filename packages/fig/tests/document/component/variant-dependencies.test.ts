@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 
-import { collectSceneDependencies } from '#fig/document/dependency-closure'
+import { collectSceneDependencies, createSceneDocument } from '#fig/document/dependency-closure'
 import { createSourceIndex } from '#fig/instance-overrides/source-index'
 import { symbolOverridesOf } from '#fig/instance-overrides/types'
 
@@ -21,7 +21,10 @@ import {
 import { guid } from '@open-pencil/test-support/fig/guid'
 
 function loaded(changes: NodeChange[]): (id: GUID) => boolean {
-  const { contentIds } = collectSceneDependencies(changes, undefined, createSourceIndex(changes))
+  const { contentIds } = collectSceneDependencies(
+    createSceneDocument(changes, createSourceIndex(changes)),
+    undefined
+  )
   return (id) => contentIds.has(guidToString(id))
 }
 
