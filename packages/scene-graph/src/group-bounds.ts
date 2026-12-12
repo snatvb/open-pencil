@@ -1,7 +1,8 @@
 import { compact, isEqual, uniq } from 'es-toolkit'
 
-import { getAxisAlignedBoundsInParent, getNodeLocalMatrix } from './coordinate'
+import { getAxisAlignedBoundsInParent, getNodeLocalMatrix, getNodeWorldBounds } from './coordinate'
 import { copyGeometryPaths } from './copy'
+import { computeBounds } from './geometry'
 import type { SceneGraph } from './graph'
 import { isEmptyBoolean } from './layout/flow'
 import { isVisibleMask, maskRuns } from './masks'
@@ -297,13 +298,37 @@ function keptShape({ start, placed }: OperandPlacement): boolean {
   )
 }
 
+/** Files save boxes with float rounding, a few thousandths of a pixel off their operands. */
+const SAVED_BOX_SLACK = 0.01
+
+/**
+ * Whether the boolean's box, in its own space, lies within its operands' boxes, as every result's
+ * box does; one that does not was saved for operands placed elsewhere.
+ */
+function boxFitsOperands(boolean: Rect, operands: readonly SceneNode[]): boolean {
+  const union = computeBounds(operands.map(getNodeWorldBounds))
+  return (
+    union.x <= SAVED_BOX_SLACK &&
+    union.y <= SAVED_BOX_SLACK &&
+    union.x + union.width >= boolean.width - SAVED_BOX_SLACK &&
+    union.y + union.height >= boolean.height - SAVED_BOX_SLACK
+  )
+}
+
 /**
  * A boolean's box moved with its operands when every one it shows moved by the same offset and
- * kept its shape, since its result moved with them; null otherwise, to fit the operands.
+ * kept its shape, since its result moved with them; null otherwise, to fit the operands. A box
+ * that does not fit its operands at the start is stale, and moving it would keep it so.
  */
 export function movedBooleanBox(boolean: Rect, operands: readonly OperandPlacement[]): Rect | null {
   const shown = operands.filter(({ start }) => start.visible)
-  if (!shown.every(keptShape)) {
+  if (
+    !shown.every(keptShape) ||
+    !boxFitsOperands(
+      boolean,
+      shown.map(({ start }) => start)
+    )
+  ) {
     return null
   }
   const offsets: Vector[] = shown.map(({ start, placed }) => ({
