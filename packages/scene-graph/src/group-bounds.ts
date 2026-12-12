@@ -1,12 +1,17 @@
 import { compact, isEqual, uniq } from 'es-toolkit'
 
-import { getAxisAlignedBoundsInParent, getNodeLocalMatrix, getNodeWorldBounds } from './coordinate'
+import { getAxisAlignedBoundsInParent, getNodeLocalMatrix } from './coordinate'
 import { copyGeometryPaths } from './copy'
-import { computeBounds, strokeOverflow } from './geometry'
+import {
+  computeBounds,
+  strokeOverflow,
+  transformedRectBounds,
+  visualBoundsToRect
+} from './geometry'
 import type { SceneGraph } from './graph'
 import { isEmptyBoolean } from './layout/flow'
 import { isVisibleMask, maskRuns } from './masks'
-import Matrix from './matrix'
+import Matrix, { type Mat3 } from './matrix'
 import { FITTED_CONTAINER_TYPES } from './node-defaults'
 import type { Rect, Vector } from './primitives'
 import type { SceneNode } from './types'
@@ -301,27 +306,49 @@ function keptShape({ start, placed }: OperandPlacement): boolean {
 /** Files save boxes with float rounding, a few thousandths of a pixel off their operands. */
 const SAVED_BOX_SLACK = 0.01
 
-function strokedBounds(operand: SceneNode): Rect {
-  const box = getNodeWorldBounds(operand)
-  const reach = strokeOverflow(operand.strokes, operand.strokeCap, operand.vectorNetwork, operand)
-  return {
-    x: box.x - reach,
-    y: box.y - reach,
-    width: box.width + 2 * reach,
-    height: box.height + 2 * reach
-  }
+/** Reads a layer as it was when the resize began. */
+export type StartLayerReader = (id: string) => SceneNode | undefined
+
+function strokeReach(shape: SceneNode): number {
+  return strokeOverflow(shape.strokes, shape.strokeCap, shape.vectorNetwork, shape)
+}
+
+function widestStrokeReach(layer: SceneNode): number {
+  return Math.max(strokeReach(layer), strokeReach({ ...layer, independentStrokeWeights: false }))
 }
 
 /**
- * Whether the boolean's box, in its own space, lies within its operands' stroked boxes, as every
- * result's box does; one that does not was saved for operands placed elsewhere. An operand with
- * layers draws them, wherever they reach, so with one the box cannot be judged and passes.
+ * The boxes a layer draws into, in the boolean's space: a layer holding others draws them, wherever
+ * they reach, and a leaf its box grown by its stroke before it turns with the layer.
  */
-function boxFitsOperands(boolean: Rect, operands: readonly SceneNode[]): boolean {
-  if (operands.some((operand) => operand.childIds.length > 0)) {
-    return true
+function drawnBoxes(layer: SceneNode, toBoolean: Mat3, startOf: StartLayerReader): Rect[] {
+  const matrix = Matrix.multiply(toBoolean, getNodeLocalMatrix(layer))
+  const layers = layer.childIds.flatMap((id) => startOf(id) ?? []).filter((child) => child.visible)
+  if (layers.length > 0) {
+    return layers.flatMap((child) => drawnBoxes(child, matrix, startOf))
   }
-  const union = computeBounds(operands.map(strokedBounds))
+  const reach = widestStrokeReach(layer)
+  const grown = {
+    x: -reach,
+    y: -reach,
+    width: layer.width + 2 * reach,
+    height: layer.height + 2 * reach
+  }
+  return [visualBoundsToRect(transformedRectBounds(matrix, grown))]
+}
+
+/**
+ * Whether the boolean's box, in its own space, lies within the boxes its operands draw into, as
+ * every result's box does; one that does not was saved for operands placed elsewhere.
+ */
+function boxFitsOperands(
+  boolean: Rect,
+  operands: readonly SceneNode[],
+  startOf: StartLayerReader
+): boolean {
+  const union = computeBounds(
+    operands.flatMap((operand) => drawnBoxes(operand, Matrix.identity(), startOf))
+  )
   return (
     union.x <= SAVED_BOX_SLACK &&
     union.y <= SAVED_BOX_SLACK &&
@@ -335,13 +362,18 @@ function boxFitsOperands(boolean: Rect, operands: readonly SceneNode[]): boolean
  * kept its shape, since its result moved with them; null otherwise, to fit the operands. A box
  * that does not fit its operands at the start is stale, and moving it would keep it so.
  */
-export function movedBooleanBox(boolean: Rect, operands: readonly OperandPlacement[]): Rect | null {
+export function movedBooleanBox(
+  boolean: Rect,
+  operands: readonly OperandPlacement[],
+  startOf: StartLayerReader
+): Rect | null {
   const shown = operands.filter(({ start }) => start.visible)
   if (
     !shown.every(keptShape) ||
     !boxFitsOperands(
       boolean,
-      shown.map(({ start }) => start)
+      shown.map(({ start }) => start),
+      startOf
     )
   ) {
     return null
