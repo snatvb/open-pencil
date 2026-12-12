@@ -19,7 +19,7 @@ import {
   type SizeField
 } from '@open-pencil/scene-graph/variables'
 
-const SIZE_FIELD_NAMES = ['width', 'height'] as const
+const SIZE_FIELD_NAMES: readonly SizeField[] = ['width', 'height']
 const FLOAT32_SIZE_NOISE = 1e-3
 
 function sameSize(before: number, after: number | undefined): boolean {
@@ -150,14 +150,10 @@ export function applyDocumentLayoutBindings(
     }
     graph.updateNode(node.id, { variableBindingScales: scales })
     const sizes = sizesOverridden.get(node.id)
-    const overridden = (field: string) => isSizeField(field) && (sizes?.has(field) ?? false)
+    const overridden = (field: SizeField) => sizes?.has(field) ?? false
     for (const field in node.boundVariables) {
-      if (isSizeField(field) && saved.sizes.has(node.id)) {
-        continue
-      }
-      if (overridden(field)) {
-        continue
-      }
+      if (isSizeField(field) && saved.sizes.has(node.id)) continue
+      if (isSizeField(field) && overridden(field)) continue
       const variableId = node.boundVariables[field]
       const variable = graph.variables.get(variableId)
       if (!variable) continue
@@ -165,22 +161,20 @@ export function applyDocumentLayoutBindings(
       const value = graph.resolveVariable(variableId, modeId)
       if (typeof value !== 'number') continue
       const effectiveValue = field === 'opacity' ? value : value * (scales[field] ?? 1)
-      const resolved = resolvedNumericBindingUpdate(field, effectiveValue)
-      if (!resolved) {
-        continue
-      }
-      if (!isSizeField(field)) {
-        bindings.push({ node, field, updates: resolved })
-        continue
-      }
-      if (sameSize(node[field], effectiveValue)) {
+      const updates = resolvedNumericBindingUpdate(field, effectiveValue)
+      if (!updates) continue
+      if (isSizeField(field) && sameSize(node[field], effectiveValue)) {
         addSizeField(sizeBindings.leftToConstraints, node.id, field)
         continue
       }
-      const follower = sizeFollowingLockedRatio(graph, node, field, effectiveValue, overridden)
-      const updates = { ...resolved, ...follower }
+      if (isSizeField(field)) {
+        Object.assign(
+          updates,
+          sizeFollowingLockedRatio(graph, node, field, effectiveValue, overridden)
+        )
+        sizeBindings.resolved.set(node.id, { ...sizeBindings.resolved.get(node.id), ...updates })
+      }
       bindings.push({ node, field, updates })
-      sizeBindings.resolved.set(node.id, { ...sizeBindings.resolved.get(node.id), ...updates })
     }
   }
   const parentsFirst = sortBy(bindings, [({ node }) => depthOf(graph, node)])

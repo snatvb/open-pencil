@@ -1,5 +1,5 @@
 import type { SceneGraph } from '../graph'
-import { hasInstanceOverride } from '../instances/edit-records'
+import { hasInstanceOverride } from '../instances/enclosing-overrides'
 import type { SceneNode } from '../types'
 import { variableText, variableTruthy } from './text'
 

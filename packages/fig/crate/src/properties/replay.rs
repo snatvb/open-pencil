@@ -131,6 +131,7 @@ impl Replay {
                 .flatten();
             maps::keep_own_modes(&mut patch, replaced.as_deref(), &self.props, claim);
         }
+        // An outer owner's assignment supersedes an inner owner's explicit value.
         if let Some(bound) = self.bound.filter(|_| claim) {
             let assignment_outranks_own_claim =
                 |rank: Option<u32>| rank.is_some_and(|rank| rank <= layer.rank);

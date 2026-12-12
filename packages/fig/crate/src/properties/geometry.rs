@@ -253,10 +253,10 @@ impl Properties<'_> {
                     }
                     let (replacement_size, scale) = match layer.source {
                         Source::Record(record) => {
-                            let sizes_swapped_root =
-                                layer.only.contains(FieldFilter::REPLACED_COPIES)
-                                    && !layer.only.contains(FieldFilter::SCALED);
-                            if sizes_swapped_root {
+                            // The scaled record layer reuses the size captured before scaling.
+                            if layer.only.contains(FieldFilter::REPLACED_COPIES)
+                                && !layer.only.contains(FieldFilter::SCALED)
+                            {
                                 let size = self.bound_replacement_size(
                                     at,
                                     index,

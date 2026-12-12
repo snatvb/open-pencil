@@ -1,3 +1,5 @@
+import { savedStyleReference } from '#fig/node-change/style/detached'
+import { TEXT_STYLE_FIELDS } from '#fig/node-change/style/lookup'
 import {
   referencesVariable,
   VARIABLE_BINDING_FIELDS,
@@ -14,6 +16,7 @@ import { guidToString } from '@open-pencil/kiwi/fig/guid'
 
 import type { BoundPropertyClaim } from '../bindings/properties'
 import type { PropertyLayer } from '../layers'
+import { SCALED_FIELDS } from '../scale/layout'
 import { sameGuid, type InterpreterIndex } from '../source-index'
 import { uniformScaleOf } from '../types'
 import type { InstanceOccurrence } from './types'
@@ -137,16 +140,13 @@ function sizedByReplacement(
 
 function swappedRootRecord(
   source: NodeChange,
-  raw: NodeChange,
   replaced: NodeChange | undefined,
-  replacement: NodeChange,
-  bound: ReadonlySet<string>
+  replacement: NodeChange
 ): NodeChange {
   const entries = replaced
     ? ownVariableEntries(source, replaced)
     : [...variableConsumptionEntries(source)]
-  const edited = withoutUneditedFields(source, raw, replaced, bound)
-  const repainted = omit(edited, [...REPLACED_PAINT_FIELDS, 'variableModeBySetMap'])
+  const repainted = omit(source, [...REPLACED_PAINT_FIELDS, 'variableModeBySetMap'])
   const withSwapModes = { ...repainted, ...modesKeptBySwap(source, replaced, replacement) }
   const placed = sizedByReplacement(withSwapModes, replacement, entries)
   if (!replaced) {
@@ -169,32 +169,110 @@ const PLACEMENT_FIELDS = new Set<string>([
   'size',
   'horizontalConstraint',
   'verticalConstraint',
-  'stackPositioning'
+  'stackPositioning',
+  ...VARIABLE_CONSUMPTION_MAPS
 ])
+
+const SCALED_LENGTHS = new Set<string>(SCALED_FIELDS)
+
+/**
+ * The record fields a variable binding gives a value, which the record saves as its fallback
+ * (`bound_fields` in the Rust reader).
+ */
+const BOUND_FIELDS: Readonly<Record<string, readonly string[]>> = {
+  CORNER_RADIUS: ['cornerRadius'],
+  RECTANGLE_TOP_LEFT_CORNER_RADIUS: ['rectangleTopLeftCornerRadius'],
+  RECTANGLE_TOP_RIGHT_CORNER_RADIUS: ['rectangleTopRightCornerRadius'],
+  RECTANGLE_BOTTOM_LEFT_CORNER_RADIUS: ['rectangleBottomLeftCornerRadius'],
+  RECTANGLE_BOTTOM_RIGHT_CORNER_RADIUS: ['rectangleBottomRightCornerRadius'],
+  STROKE_WEIGHT: ['strokeWeight'],
+  BORDER_TOP_WEIGHT: ['borderTopWeight'],
+  BORDER_BOTTOM_WEIGHT: ['borderBottomWeight'],
+  BORDER_LEFT_WEIGHT: ['borderLeftWeight'],
+  BORDER_RIGHT_WEIGHT: ['borderRightWeight'],
+  STACK_SPACING: ['stackSpacing'],
+  STACK_COUNTER_SPACING: ['stackCounterSpacing'],
+  STACK_PADDING_LEFT: ['stackHorizontalPadding', 'stackPadding'],
+  STACK_PADDING_TOP: ['stackVerticalPadding', 'stackPadding'],
+  STACK_PADDING_RIGHT: ['stackPaddingRight'],
+  STACK_PADDING_BOTTOM: ['stackPaddingBottom'],
+  GRID_ROW_GAP: ['gridRowGap'],
+  GRID_COLUMN_GAP: ['gridColumnGap'],
+  MIN_WIDTH: ['minSize'],
+  MIN_HEIGHT: ['minSize'],
+  MAX_WIDTH: ['maxSize'],
+  MAX_HEIGHT: ['maxSize'],
+  VISIBLE: ['visible'],
+  OPACITY: ['opacity'],
+  TEXT_DATA: ['textData'],
+  FONT_FAMILY: ['fontName'],
+  FONT_STYLE: ['fontName'],
+  FONT_SIZE: ['fontSize'],
+  LETTER_SPACING: ['letterSpacing'],
+  LINE_HEIGHT: ['lineHeight'],
+  PARAGRAPH_SPACING: ['paragraphSpacing'],
+  PARAGRAPH_INDENT: ['paragraphIndent']
+}
+
+const STYLE_REFERENCES = new Set([
+  'styleIdForFill',
+  'styleIdForStrokeFill',
+  'styleIdForEffect',
+  'styleIdForGrid',
+  'styleIdForText'
+])
+
+/** The fields each style reference gives a layer, beside the fill, which a swap drops with it. */
+const STYLE_VALUES: Record<string, readonly string[]> = {
+  styleIdForStrokeFill: ['strokePaints'],
+  styleIdForEffect: ['effects'],
+  styleIdForGrid: ['layoutGrids'],
+  styleIdForText: TEXT_STYLE_FIELDS
+}
 
 function placesLayer(field: string): boolean {
   return PLACEMENT_FIELDS.has(field) || field.startsWith('stackChild')
 }
 
 /**
- * A field the record holds as the component its swap replaced has it is no edit, so the
- * replacement shows its own value there, as in Figma; a value a property binding gives stays.
+ * Leaves out what a swapped record holds as the component it replaced has it: no edit, so the
+ * replacement shows its own value there, as in Figma. A value a property binding gives stays, and
+ * so does a length of a scaled record, which it saves in placed units rather than the component's,
+ * a value of a style the record changed, which comes with that style whatever it equals, and the
+ * value a binding the record keeps falls back to.
  */
-function withoutUneditedFields(
-  source: NodeChange,
+function withoutUneditedCopies(
+  placed: NodeChange,
   raw: NodeChange,
-  replaced: NodeChange | undefined,
+  replaced: NodeChange,
   bound: ReadonlySet<string>
 ): NodeChange {
-  if (!replaced) {
-    return source
-  }
-  const unedited = (value: unknown, field: string) =>
+  const scaled = uniformScaleOf(raw) !== 1
+  // A reference to a deleted style is gone from both records; the ones they saved compare.
+  const saved = (record: NodeChange, field: string) =>
+    STYLE_REFERENCES.has(field) ? savedStyleReference(record, field) : Reflect.get(record, field)
+  const copied = (value: unknown, field: string) =>
     !placesLayer(field) &&
     !bound.has(field) &&
+    !(scaled && SCALED_LENGTHS.has(field)) &&
     isEqual(value, Reflect.get(raw, field)) &&
-    isEqual(Reflect.get(raw, field), Reflect.get(replaced, field))
-  return omitBy(source, unedited)
+    isEqual(saved(raw, field), saved(replaced, field))
+  const restyled = new Set(
+    Object.entries(STYLE_VALUES).flatMap(([reference, fields]) => {
+      const value: unknown = Reflect.get(placed, reference)
+      return value !== undefined && !copied(value, reference) ? fields : []
+    })
+  )
+  // A binding the record keeps falls back to the value it saved.
+  const fallbacks = new Set(
+    variableConsumptionEntries(placed).flatMap(
+      ({ variableField }) => (variableField && BOUND_FIELDS[variableField]) || []
+    )
+  )
+  return omitBy(
+    placed,
+    (value, field) => !restyled.has(field) && !fallbacks.has(field) && copied(value, field)
+  )
 }
 
 interface ExpandedComponent {
@@ -227,11 +305,11 @@ export function placedRootRecord(
     return source
   }
   const original = raw.symbolData?.symbolID
-  return swappedRootRecord(
-    source,
-    raw,
-    original && sources.get(guidToString(original)),
-    expanded.properties,
-    new Set(bindingClaims.map((claim) => claim.field))
-  )
+  const replaced = original && sources.get(guidToString(original))
+  const placed = swappedRootRecord(source, replaced, expanded.properties)
+  if (!replaced) {
+    return placed
+  }
+  const bound = new Set<string>(bindingClaims.map((claim) => claim.field))
+  return withoutUneditedCopies(placed, raw, replaced, bound)
 }

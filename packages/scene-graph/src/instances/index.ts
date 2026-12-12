@@ -77,9 +77,9 @@ export {
   type KeptCopyMove
 } from './kept-copies'
 export { keepUsedMainComponents, unusedKeptComponents, usedMainComponents } from './deleted'
+export { hasInstanceOverride } from './enclosing-overrides'
 export { findInstanceAncestor, instanceMainComponent } from './main-component'
 export {
-  hasInstanceOverride,
   instanceOverrideFields,
   pickedVariableModeFields,
   recordInstanceOverride

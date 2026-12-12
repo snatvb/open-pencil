@@ -16,21 +16,6 @@ import {
 } from './overrides'
 
 /**
- * True when a node field is protected from instance synchronization: recorded by the nearest
- * instance above it, or by an outer one, as a swap keeps a template's override on the copy.
- */
-export function hasInstanceOverride(graph: SceneGraph, nodeId: string, field: string): boolean {
-  return (
-    graph.closest(
-      nodeId,
-      (owner) =>
-        owner.type === 'INSTANCE' &&
-        hasNodeInstanceOverride(owner.instanceOverrides, owner.id, nodeId, field)
-    ) !== undefined
-  )
-}
-
-/**
  * The fields `changes` overrides on an instance layer. New strokes that change only what the
  * layer's line fields say override those fields, not the paints (`changesMoreThanStrokeLines`).
  */

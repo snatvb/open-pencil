@@ -1,7 +1,7 @@
 import { isEqual } from 'es-toolkit/predicate'
 
 import type { SceneGraph } from '../graph'
-import { hasInstanceOverride } from '../instances/edit-records'
+import { hasInstanceOverride } from '../instances/enclosing-overrides'
 import { isTextStyleLength } from '../scaling/node'
 import { pixelLength } from '../text/lengths'
 import type { SceneNode, StyleRun, TextLength } from '../types'
