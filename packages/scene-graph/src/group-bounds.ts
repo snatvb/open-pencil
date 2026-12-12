@@ -282,6 +282,48 @@ export function fitGroupsAroundLayers(
   return fitEnclosingGroups(graph, parentIds, options)
 }
 
+/** Where a boolean's operand was when a resize began, and where the resize puts it. */
+export interface OperandPlacement {
+  start: SceneNode
+  placed: SceneNode
+}
+
+function keptShape({ start, placed }: OperandPlacement): boolean {
+  return (
+    unchanged(placed.width, start.width) &&
+    unchanged(placed.height, start.height) &&
+    placed.flipX === start.flipX &&
+    placed.flipY === start.flipY
+  )
+}
+
+/**
+ * A boolean's box moved with its operands when every one it shows moved by the same offset and
+ * kept its shape, since its result moved with them; null otherwise, to fit the operands.
+ */
+export function movedBooleanBox(boolean: Rect, operands: readonly OperandPlacement[]): Rect | null {
+  const shown = operands.filter(({ start }) => start.visible)
+  if (!shown.every(keptShape)) {
+    return null
+  }
+  const offsets: Vector[] = shown.map(({ start, placed }) => ({
+    x: placed.x - start.x,
+    y: placed.y - start.y
+  }))
+  const first = offsets.at(0)
+  if (!first) {
+    return null
+  }
+  const movedTogether = offsets.every(
+    (offset) => unchanged(offset.x, first.x) && unchanged(offset.y, first.y)
+  )
+  if (!movedTogether) {
+    return null
+  }
+  const { x, y, width, height } = boolean
+  return { x: x + first.x, y: y + first.y, width, height }
+}
+
 const PLACEMENT_FIELDS = ['x', 'y', 'width', 'height'] as const
 
 /** Whether a layer's box differs from the one it started a resize with. */
