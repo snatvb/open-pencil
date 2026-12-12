@@ -59,9 +59,12 @@ function savedRect(node: SceneNode, entry: DerivedSymbolOverride): Partial<Rect>
 }
 
 function shownLinesHeight(node: SceneNode, data: SavedTextData, lines: Vector): number | null {
-  const saved = data.baselines ?? []
+  const saved = data.baselines
   if (node.textTruncation !== 'ENDING' || node.maxLines === null) {
     return lines.y
+  }
+  if (!saved) {
+    return null
   }
   if (saved.length <= node.maxLines) {
     return lines.y

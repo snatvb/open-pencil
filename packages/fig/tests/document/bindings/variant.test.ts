@@ -122,9 +122,14 @@ function importedWith(
   panel: GUID,
   override: SymbolOverride,
   derivedSymbolData: DerivedSymbolOverride[] = [],
-  blobs: Uint8Array[] = []
+  blobs: Uint8Array[] = [],
+  masterText: Partial<NodeChange> = {}
 ) {
-  const records = withPanelOverride(panel, override, derivedSymbolData)
+  const records = withPanelOverride(panel, override, derivedSymbolData).map((record) =>
+    record.guid && guidToString(record.guid) === guidToString(LARGE_DOT_DIGIT)
+      ? { ...record, ...masterText }
+      : record
+  )
   const { graph, sources } = materializeDocument(records, blobs, {
     onUnresolvedProperty: () => undefined
   })
@@ -223,40 +228,56 @@ describe('overrides addressed into the variant a binding picks', () => {
     expect(sizedBy('NONE')).toEqual([10, 20])
   })
 
-  const switchedWithGlyph = (fontSize: number, blobs: Uint8Array[]) => {
+  const glyphAt = (x: number, fontSize: number, commandsBlob: number) => ({
+    commandsBlob,
+    position: { x, y: 18 },
+    fontSize,
+    firstCharacter: 0,
+    advance: 0.5
+  })
+  const masterGlyphs = { derivedTextData: { glyphs: [glyphAt(1, 20, 0)] } }
+  const switchedWithGlyph = (
+    saved: ReturnType<typeof glyphAt>,
+    textAutoResize: SceneNode['textAutoResize'] = 'WIDTH_AND_HEIGHT'
+  ) => {
     const path = [PANEL_BADGE, LARGE_DOT_DIGIT]
-    const glyph = { commandsBlob: 0, position: { x: 3, y: 18 }, fontSize, advance: 0.5 }
     const { digit } = importedWith(
       ROOMY_PANEL,
-      { guidPath: { guids: path }, textAutoResize: 'WIDTH_AND_HEIGHT' },
+      { guidPath: { guids: path }, textAutoResize },
       [
         {
           guidPath: { guids: path },
-          derivedTextData: {
-            layoutSize: { x: 33, y: 24 },
-            glyphs: [{ ...glyph, firstCharacter: 0 }]
-          }
+          derivedTextData: { layoutSize: { x: 33, y: 24 }, glyphs: [saved] }
         }
       ],
-      blobs
+      [new Uint8Array([1])],
+      masterGlyphs
     )
     return digit()
   }
+  const glyphsOf = (text: SceneNode) =>
+    text.derivedTextGlyphs?.map(({ x, y, fontSize }) => [x, y, fontSize])
 
   test('keep the glyphs the file saved for those lines', () => {
-    const digit = switchedWithGlyph(20, [new Uint8Array([1])])
-    const glyphs = digit.derivedTextGlyphs ?? []
+    const digit = switchedWithGlyph(glyphAt(3, 20, 0))
 
     expect([digit.width, digit.height]).toEqual([33, 24])
-    expect(glyphs.map(({ x, y, fontSize }) => [x, y, fontSize])).toEqual([[3, 18, 20]])
+    expect(glyphsOf(digit)).toEqual([[3, 18, 20]])
   })
 
-  test('leave out saved glyphs shaped at another size than the text', () => {
-    expect(switchedWithGlyph(12, [new Uint8Array([1])]).derivedTextGlyphs).toBeNull()
+  test('draw from fonts when the saved glyphs were shaped at another size', () => {
+    const digit = switchedWithGlyph(glyphAt(3, 12, 0))
+
+    expect([digit.width, digit.height]).toEqual([33, 24])
+    expect(digit.derivedTextGlyphs).toBeNull()
   })
 
-  test('leave out saved glyphs whose outlines the file lacks', () => {
-    expect(switchedWithGlyph(20, []).derivedTextGlyphs).toBeNull()
+  test('draw from fonts when the file lacks the outlines of the saved glyphs', () => {
+    expect(switchedWithGlyph(glyphAt(3, 20, 4)).derivedTextGlyphs).toBeNull()
+  })
+
+  test('keep its own glyphs when the saved ones do not fit and its box stays', () => {
+    expect(glyphsOf(switchedWithGlyph(glyphAt(3, 12, 0), 'NONE'))).toEqual([[1, 18, 20]])
   })
 
   test('size a text cut at its last line to the lines it shows', () => {
@@ -283,10 +304,14 @@ describe('overrides addressed into the variant a binding picks', () => {
           {
             guidPath: { guids: path },
             derivedTextData: {
-              layoutSize: { x: 33, y: 24 * lineCount },
-              baselines: Array.from({ length: lineCount }, (_, index) =>
-                line(index, placed ? index * 24 : undefined)
-              )
+              layoutSize: { x: 33, y: 24 * (lineCount || 2) },
+              ...(lineCount === 0
+                ? {}
+                : {
+                    baselines: Array.from({ length: lineCount }, (_, index) =>
+                      line(index, placed ? index * 24 : undefined)
+                    )
+                  })
             }
           }
         ]
@@ -296,6 +321,7 @@ describe('overrides addressed into the variant a binding picks', () => {
 
     expect(sizedWith(2, true)).toEqual([33, 24])
     expect(sizedWith(2, false)).toEqual([10, 20])
+    expect(sizedWith(0, false)).toEqual([10, 20])
     expect(sizedWith(1, false)).toEqual([33, 24])
   })
 
