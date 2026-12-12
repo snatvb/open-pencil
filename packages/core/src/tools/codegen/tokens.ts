@@ -2,6 +2,7 @@ import * as v from 'valibot'
 
 import { VARIABLE_TYPES, type SceneGraph, type VariableType } from '@open-pencil/scene-graph'
 
+import { layoutGroupFitOptions } from '#core/canvas/boolean'
 import { graphOf } from '#core/figma-api/graph'
 import type { DesignTokenFile } from '#core/io/formats/design-tokens'
 import { defineTool } from '#core/tools/schema'
@@ -114,7 +115,12 @@ export const importDesignTokens = defineTool({
       styles: args.styles
     }
     const plan = tokens.planTokenImport(graphOf(figma), bundle, options)
-    tokens.importTokensIntoGraph(graphOf(figma), figma.currentPageId, plan)
+    tokens.importTokensIntoGraph(
+      graphOf(figma),
+      figma.currentPageId,
+      plan,
+      layoutGroupFitOptions(figma.renderer, graphOf(figma))
+    )
     return {
       ...plan.counts,
       collections: plan.collections.map((collection) => collection.name),

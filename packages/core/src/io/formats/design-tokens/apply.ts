@@ -15,6 +15,7 @@ import {
   type VariableValue
 } from '@open-pencil/scene-graph'
 import { copyEffects } from '@open-pencil/scene-graph/copy'
+import type { GroupFitOptions } from '@open-pencil/scene-graph/group-bounds'
 import { findInstanceAncestor } from '@open-pencil/scene-graph/instances'
 import { createDefaultSourceMetadata } from '@open-pencil/scene-graph/node-defaults'
 import { effectBindingTarget } from '@open-pencil/scene-graph/variables'
@@ -352,13 +353,16 @@ function graphTokenImportTarget(
 export function importTokensIntoGraph(
   graph: SceneGraph,
   pageId: string,
-  plan: TokenImportPlan
+  plan: TokenImportPlan,
+  measuring: GroupFitOptions = {}
 ): TokenImportResult {
   const changed = new Set<string>()
   const result = applyTokenImport(graphTokenImportTarget(graph, pageId, changed), plan)
-  if (changed.size > 0) reconcileVariableLayouts(graph, { variables: changed })
+  if (changed.size > 0) {
+    reconcileVariableLayouts(graph, { variables: changed }, measuring)
+  }
   if (result.styleNodeIds.length > 0) {
-    reconcileVariableLayouts(graph, { subtrees: result.styleNodeIds })
+    reconcileVariableLayouts(graph, { subtrees: result.styleNodeIds }, measuring)
   }
   return result
 }

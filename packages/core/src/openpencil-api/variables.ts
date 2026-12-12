@@ -1,4 +1,5 @@
 import type { SceneGraph } from '@open-pencil/scene-graph'
+import type { GroupFitOptions } from '@open-pencil/scene-graph/group-bounds'
 
 import { reconcileVariableLayouts } from '#core/layout/variables'
 
@@ -21,18 +22,25 @@ export function bindVariable(
   graph: SceneGraph,
   node: NodeRef,
   field: string,
-  variable: VariableRef
+  variable: VariableRef,
+  measuring: GroupFitOptions = {}
 ): void {
   const target = nodeOf(graph, node)
   graph.bindVariable(target.id, field, variableOf(graph, variable).id)
-  reconcileVariableLayouts(graph, { subtrees: [target.id] })
+  reconcileVariableLayouts(graph, { subtrees: [target.id] }, measuring)
 }
 
 /** Lets a layer field go of its variable, keeping the value it holds, as Figma's detach does. */
-export function unbindVariable(graph: SceneGraph, node: NodeRef, field: string): void {
+export function unbindVariable(
+  graph: SceneGraph,
+  node: NodeRef,
+  field: string,
+  measuring: GroupFitOptions = {}
+): void {
   const target = nodeOf(graph, node)
-  if (!(field in target.boundVariables))
+  if (!(field in target.boundVariables)) {
     throw new Error(`${target.name} has no variable bound to ${field}`)
+  }
   graph.unbindVariable(target.id, field)
-  reconcileVariableLayouts(graph, { subtrees: [target.id] })
+  reconcileVariableLayouts(graph, { subtrees: [target.id] }, measuring)
 }

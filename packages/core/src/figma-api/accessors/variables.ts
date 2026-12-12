@@ -131,8 +131,8 @@ export function installVariableModeNodeProxyAccessors(
           variable === null ? null : bindingVariable(sceneGraph, 'setBoundVariable', name, variable)
         const node = raw(this, internals)
         if (!hasBindableField(node, name)) return
-        const measuring = hostMeasuring(this, internals)
         assertProxyEditable(this, internals)
+        const measuring = hostMeasuring(this, internals)
         if (isTextBindableField(name)) {
           // A text style field binds every character, as setting it on the whole text does.
           // Text with none yet keeps it on the layer, which its characters then take, and so
@@ -143,9 +143,11 @@ export function installVariableModeNodeProxyAccessors(
           if (runs) {
             updateNode(this, internals, { styleRuns: runs })
           }
-          if (node.text === '' || styled)
+          if (node.text === '' || styled) {
             setLayerTextBinding(sceneGraph, node, name, bound, measuring)
-          else this.setRangeBoundVariable(0, node.text.length, name, bound)
+          } else {
+            this.setRangeBoundVariable(0, node.text.length, name, bound)
+          }
           return
         }
         setLayerBinding(sceneGraph, node, name, bound, measuring)

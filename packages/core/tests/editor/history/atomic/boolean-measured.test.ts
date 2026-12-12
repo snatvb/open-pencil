@@ -2,10 +2,13 @@ import { afterAll, describe, expect, test } from 'bun:test'
 
 import { boundChip } from '#core-tests/helpers/bound-variants'
 
+import { executeAtomicTool } from '@open-pencil/core'
 import { SkiaRenderer } from '@open-pencil/core/canvas'
 import { getCanvasKit } from '@open-pencil/core/canvaskit'
 import { FigmaAPI } from '@open-pencil/core/figma-api'
 import { renderNodesToImage } from '@open-pencil/core/io/formats/raster'
+import { OpenPencilAPI } from '@open-pencil/core/openpencil-api'
+import { ALL_TOOLS } from '@open-pencil/core/tools'
 import type { SceneNode, Variable, VectorNetwork } from '@open-pencil/scene-graph'
 import { expectDefined } from '@open-pencil/test-support/assert'
 
@@ -272,5 +275,41 @@ describe('a boolean a plugin changes through its API with a renderer, its paths 
     notchWidth.setValueForMode(chipSet.compact, 10)
 
     expectRoundedCutterBox(shape)
+  })
+})
+
+describe('a boolean the openpencil API refits with a renderer', () => {
+  function roundedCutter() {
+    const chipSet = boundChip()
+    const figma = new FigmaAPI(chipSet.graph, { renderer: () => renderer })
+    chipSet.editor.setCanvasKit(ck, renderer)
+    const shape = halfCutBase(chipSet, { cornerRadius: 20 })
+    const notch = expectDefined(chipSet.graph.getChildren(shape.id).at(-1))
+    return { chipSet, figma, shape, notch }
+  }
+
+  test('the bind_variable tool binding a cutter size', () => {
+    const { chipSet, figma, shape, notch } = roundedCutter()
+    const wide = modeVariable(chipSet, 'FLOAT', 10, 10)
+
+    executeAtomicTool(
+      chipSet.editor,
+      figma,
+      expectDefined(ALL_TOOLS.find((tool) => tool.name === 'bind_variable')),
+      { node_id: notch.id, field: 'width', variable_id: wide.id }
+    )
+
+    expect([shape.x, shape.y, shape.height]).toEqual([0, 0, 40])
+    expect(shape.width).toBeCloseTo(40, 0)
+  })
+
+  test('a formula written for a cutter size', () => {
+    const { chipSet, figma, shape, notch } = roundedCutter()
+    const notchWidth = expectDefined(chipSet.graph.variables.get(notch.boundVariables.width))
+
+    new OpenPencilAPI(figma).setVariableFormula('Density', notchWidth.name, '10')
+
+    expect([shape.x, shape.y, shape.height]).toEqual([0, 0, 40])
+    expect(shape.width).toBeCloseTo(40, 0)
   })
 })

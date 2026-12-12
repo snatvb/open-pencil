@@ -8,6 +8,7 @@ import {
 import type { OkHCLColor, OkHCLPayload } from '@open-pencil/scene-graph/color'
 import { parseVariableFormula } from '@open-pencil/scene-graph/variables'
 
+import { layoutGroupFitOptions } from '#core/canvas/boolean'
 import { exposeInstanceSwap } from '#core/figma-api/components'
 import { graphOf } from '#core/figma-api/graph'
 import type { FigmaAPI, FigmaNodeProxy } from '#core/figma-api/index'
@@ -81,6 +82,10 @@ export class OpenPencilAPI {
     this.#graph = graphOf(figma)
   }
 
+  #measuring() {
+    return layoutGroupFitOptions(this.#figma.renderer, this.#graph)
+  }
+
   /**
    * Set a token formula by collection, variable and optional mode names. References use
    * `{variable/name}` or `{Collection::variable/name}` and persist by ID; a true/false formula
@@ -111,7 +116,7 @@ export class OpenPencilAPI {
     const mode = modes.at(0)
     if (!mode || modes.length !== 1) throw new Error(`Unknown or ambiguous mode: ${modeName}`)
     const { value, resolved } = parseVariableFormula(graph, variable.id, mode.modeId, source)
-    writeVariableValue(graph, variable, mode.modeId, value)
+    writeVariableValue(graph, variable, mode.modeId, value, this.#measuring())
     return resolved
   }
 
@@ -122,12 +127,12 @@ export class OpenPencilAPI {
    * boolean, or text that shows the layer unless it is empty or reads false, no or off.
    */
   bindVariable(node: NodeRef, field: string, variable: VariableRef): void {
-    bindVariable(this.#graph, node, field, variable)
+    bindVariable(this.#graph, node, field, variable, this.#measuring())
   }
 
   /** Let a layer field go of its variable, keeping the value the variable last gave it. */
   unbindVariable(node: NodeRef, field: string): void {
-    unbindVariable(this.#graph, node, field)
+    unbindVariable(this.#graph, node, field, this.#measuring())
   }
 
   /** The behaviour kinds, after Reka UI's primitives, with the values and parts each binds. */
