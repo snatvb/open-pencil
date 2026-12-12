@@ -306,7 +306,6 @@ function keptShape({ start, placed }: OperandPlacement): boolean {
 /** Files save boxes with float rounding, a few thousandths of a pixel off their operands. */
 const SAVED_BOX_SLACK = 0.01
 
-/** Reads a layer as it was when the resize began. */
 export type StartLayerReader = (id: string) => SceneNode | undefined
 
 function strokeReach(shape: SceneNode): number {

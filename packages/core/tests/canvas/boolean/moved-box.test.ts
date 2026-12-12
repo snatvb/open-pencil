@@ -30,11 +30,7 @@ const stroke = {
   align: 'OUTSIDE'
 } as const
 
-/**
- * A union in a 200x100 frame, sized to its result by the renderer, then the frame 100 wider with no
- * renderer: every operand is pinned right, so the right box is the measured one moved by 100.
- */
-function widenedWithoutRenderer(
+function measuredUnionWidenedWithoutRenderer(
   addOperands: (graph: SceneGraph, booleanId: string) => void,
   saveStale?: (graph: SceneGraph, boolean: SceneNode) => void
 ) {
@@ -70,7 +66,7 @@ const thirtyWider = (graph: SceneGraph, boolean: SceneNode) =>
 describe('a boolean whose operands a resize only moves', () => {
   test('moves the box a rotated operand reaches with its stroke', () => {
     for (const operandStroke of [stroke, { ...stroke, align: 'CENTER', weight: 10 } as const]) {
-      const { planned, right } = widenedWithoutRenderer((graph, id) => {
+      const { planned, right } = measuredUnionWidenedWithoutRenderer((graph, id) => {
         graph.createNode('RECTANGLE', id, {
           x: 20,
           width: 30,
@@ -85,7 +81,7 @@ describe('a boolean whose operands a resize only moves', () => {
   })
 
   test('moves the box a stroke reaches by its own weight on a rectangle with sides', () => {
-    const { planned, right } = widenedWithoutRenderer((graph, id) => {
+    const { planned, right } = measuredUnionWidenedWithoutRenderer((graph, id) => {
       graph.createNode('RECTANGLE', id, {
         width: 40,
         height: 40,
@@ -103,7 +99,7 @@ describe('a boolean whose operands a resize only moves', () => {
 
   test('fits a box saved too wide when an operand is a boolean or a group', () => {
     for (const type of ['BOOLEAN_OPERATION', 'GROUP'] as const) {
-      const { planned, right } = widenedWithoutRenderer((graph, id) => {
+      const { planned, right } = measuredUnionWidenedWithoutRenderer((graph, id) => {
         const container = graph.createNode(type, id, { width: 40, height: 40, ...pinnedRight })
         graph.createNode('RECTANGLE', container.id, { width: 40, height: 40, ...pinnedRight })
       }, thirtyWider)
