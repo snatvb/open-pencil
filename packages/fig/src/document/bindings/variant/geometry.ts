@@ -121,9 +121,9 @@ function savedPath(node: SceneNode, rect: Partial<Rect>): Partial<SceneNode> {
 function savedGeometry(
   node: SceneNode,
   entry: DerivedSymbolOverride,
+  rect: Partial<Rect>,
   blobs: Uint8Array[]
 ): Partial<SceneNode> {
-  const rect = savedRect(node, entry)
   const layout =
     node.type === 'TEXT' ? savedTextLayout(node, entry, blobs) : savedBoxLayout(node, rect)
   return { ...rect, ...layout, ...savedPath(node, rect) }
@@ -147,11 +147,12 @@ export function applySavedGeometryOfSwitched(
       node.id === root.id ? undefined : instanceExportAddress(graph, root, node, resolveGuid)
     const entry = path && entries.get(pathKey(path))
     if (entry) {
-      graph.updateNode(node.id, savedGeometry(node, entry, blobs))
+      const rect = savedRect(node, entry)
+      graph.updateNode(node.id, savedGeometry(node, entry, rect, blobs))
       if (entry.size) {
         saved.sizes.add(node.id)
       }
-      if (entry.transform) {
+      if (rect.y !== undefined) {
         saved.placements.add(node.id)
       }
     }

@@ -417,4 +417,18 @@ describe('a layer of the variant a binding picks, under a box its bound height r
 
     expect([box.height, digit.y]).toEqual([30, 3])
   })
+
+  test.each([
+    ['turned', { m00: 0, m01: -1, m02: 15, m10: 1, m11: 0, m12: 3 }],
+    ['flipped', { m00: -1, m01: 0, m02: 15, m10: 0, m11: 1, m12: 3 }]
+  ])(
+    'follows its constraint when the file saved it %s, a position it does not take',
+    (_, transform) => {
+      const { box, digit } = importedWithBoundBoxHeight([
+        { guidPath: { guids: [PANEL_BADGE, LARGE_DOT_DIGIT] }, transform }
+      ])
+
+      expect([box.height, digit.y]).toEqual([30, 10])
+    }
+  )
 })
