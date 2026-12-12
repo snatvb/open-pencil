@@ -2,7 +2,7 @@ import { compact, isEqual, uniq } from 'es-toolkit'
 
 import { getAxisAlignedBoundsInParent, getNodeLocalMatrix, getNodeWorldBounds } from './coordinate'
 import { copyGeometryPaths } from './copy'
-import { computeBounds } from './geometry'
+import { computeBounds, strokeOverflow } from './geometry'
 import type { SceneGraph } from './graph'
 import { isEmptyBoolean } from './layout/flow'
 import { isVisibleMask, maskRuns } from './masks'
@@ -301,12 +301,27 @@ function keptShape({ start, placed }: OperandPlacement): boolean {
 /** Files save boxes with float rounding, a few thousandths of a pixel off their operands. */
 const SAVED_BOX_SLACK = 0.01
 
+function strokedBounds(operand: SceneNode): Rect {
+  const box = getNodeWorldBounds(operand)
+  const reach = strokeOverflow(operand.strokes, operand.strokeCap, operand.vectorNetwork, operand)
+  return {
+    x: box.x - reach,
+    y: box.y - reach,
+    width: box.width + 2 * reach,
+    height: box.height + 2 * reach
+  }
+}
+
 /**
- * Whether the boolean's box, in its own space, lies within its operands' boxes, as every result's
- * box does; one that does not was saved for operands placed elsewhere.
+ * Whether the boolean's box, in its own space, lies within its operands' stroked boxes, as every
+ * result's box does; one that does not was saved for operands placed elsewhere. An operand with
+ * layers draws them, wherever they reach, so with one the box cannot be judged and passes.
  */
 function boxFitsOperands(boolean: Rect, operands: readonly SceneNode[]): boolean {
-  const union = computeBounds(operands.map(getNodeWorldBounds))
+  if (operands.some((operand) => operand.childIds.length > 0)) {
+    return true
+  }
+  const union = computeBounds(operands.map(strokedBounds))
   return (
     union.x <= SAVED_BOX_SLACK &&
     union.y <= SAVED_BOX_SLACK &&
