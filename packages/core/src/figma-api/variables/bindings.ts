@@ -10,6 +10,7 @@ import {
   type Variable,
   type VariableType
 } from '@open-pencil/scene-graph'
+import type { GroupFitOptions } from '@open-pencil/scene-graph/group-bounds'
 import { recordInstanceOverride } from '@open-pencil/scene-graph/instances'
 import {
   effectBindableProperties,
@@ -169,7 +170,8 @@ export function setLayerBinding(
   graph: SceneGraph,
   node: SceneNode,
   field: FigmaBindableNodeField,
-  variable: Variable | null
+  variable: Variable | null,
+  measuring: GroupFitOptions = {}
 ): void {
   // Figma keeps the corners' own bindings when a script unbinds the radius as a whole.
   if (field === 'cornerRadius' && !variable) return
@@ -178,7 +180,7 @@ export function setLayerBinding(
     if (variable) graph.bindVariable(node.id, name, variable.id)
     else graph.unbindVariable(node.id, name)
   }
-  reconcileVariableLayouts(graph, { subtrees: [node.id] })
+  reconcileVariableLayouts(graph, { subtrees: [node.id] }, measuring)
 }
 
 /** Text style fields a text layer itself can hold a binding for. */
@@ -198,7 +200,8 @@ export function setLayerTextBinding(
   graph: SceneGraph,
   node: SceneNode,
   field: TextBindableField,
-  variable: Variable | null
+  variable: Variable | null,
+  measuring: GroupFitOptions = {}
 ): void {
   if (!LAYER_TEXT_FIELDS.has(field)) {
     throw new Error(
@@ -207,7 +210,7 @@ export function setLayerTextBinding(
   }
   if (variable) graph.bindVariable(node.id, field, variable.id)
   else graph.unbindVariable(node.id, field)
-  reconcileVariableLayouts(graph, { subtrees: [node.id] })
+  reconcileVariableLayouts(graph, { subtrees: [node.id] }, measuring)
 }
 
 /** Whether a text layer itself can hold a binding of this text style field. */
@@ -252,7 +255,8 @@ export function setPaintBindings(
   graph: SceneGraph,
   node: SceneNode,
   key: 'fills' | 'strokes',
-  paints: readonly FigmaPaint[]
+  paints: readonly FigmaPaint[],
+  measuring: GroupFitOptions = {}
 ): void {
   const current = paintBindings(node, key)
   const wanted = paintColorVariables(graph, paints)
@@ -262,7 +266,9 @@ export function setPaintBindings(
   for (const [index, id] of wanted) {
     if (current.get(index) !== id) graph.bindVariable(node.id, `${key}/${index}/color`, id)
   }
-  if (current.size > 0 || wanted.size > 0) reconcileVariableLayouts(graph, { subtrees: [node.id] })
+  if (current.size > 0 || wanted.size > 0) {
+    reconcileVariableLayouts(graph, { subtrees: [node.id] }, measuring)
+  }
 }
 
 /** The variables each effect's properties are bound to, by effect index. */
@@ -291,7 +297,8 @@ export function setEffectBindings(
   graph: SceneGraph,
   node: SceneNode,
   effects: readonly (FigmaEffect | FigmaShaderEffect | null)[],
-  replaced: ReplacedEffects
+  replaced: ReplacedEffects,
+  measuring: GroupFitOptions = {}
 ): void {
   const current = new Map(
     Object.entries(node.boundVariables).filter(([field]) => effectBindingTarget(field))
@@ -322,7 +329,9 @@ export function setEffectBindings(
       variableBindingScales: { ...scales, ...kept }
     })
   }
-  if (current.size > 0 || wanted.size > 0) reconcileVariableLayouts(graph, { subtrees: [node.id] })
+  if (current.size > 0 || wanted.size > 0) {
+    reconcileVariableLayouts(graph, { subtrees: [node.id] }, measuring)
+  }
 }
 
 type BoundEffect = { effect: Effect; variables: (string | undefined)[] }

@@ -8,6 +8,7 @@ import { regionFillsDiffer } from '@open-pencil/scene-graph/vector-network'
 
 import {
   fieldAccessor,
+  hostMeasuring,
   raw,
   strokeOwner,
   updateNode,
@@ -118,7 +119,13 @@ function setFills(
     ...(node.type === 'TEXT' ? textStyleChanges(node, { fills }) : { fills }),
     ...withWrittenShaders(node, { fills }, writes)
   })
-  setPaintBindings(graphOf(target), raw(target, internals), 'fills', value)
+  setPaintBindings(
+    graphOf(target),
+    raw(target, internals),
+    'fills',
+    value,
+    hostMeasuring(target, internals)
+  )
 }
 
 /** Figma paints carry no geometry; a stroke takes the weight, alignment, and dashes the node keeps. */
@@ -155,7 +162,13 @@ function setStrokes(
     strokeAlign: kept.align,
     ...withWrittenShaders(ownerNode, { strokes }, writes)
   })
-  setPaintBindings(graphOf(target), raw(owner, internals), 'strokes', value)
+  setPaintBindings(
+    graphOf(target),
+    raw(owner, internals),
+    'strokes',
+    value,
+    hostMeasuring(target, internals)
+  )
 }
 
 export function installVisualNodeProxyAccessors(
@@ -223,7 +236,13 @@ export function installVisualNodeProxyAccessors(
         const changes: Partial<SceneNode> = { effects }
         if (fills) changes.fills = fills
         updateNode(this, internals, { ...changes, ...withWrittenShaders(node, changes, writes) })
-        setEffectBindings(graphOf(this), raw(this, internals), firstTextureOnly(value), replaced)
+        setEffectBindings(
+          graphOf(this),
+          raw(this, internals),
+          firstTextureOnly(value),
+          replaced,
+          hostMeasuring(this, internals)
+        )
       }
     },
     // Applied shared styles, as Figma exposes them; an assignment inside an instance is an override.

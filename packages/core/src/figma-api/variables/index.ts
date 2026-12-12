@@ -23,7 +23,13 @@ import type { FigmaRectangleNode } from '#core/figma-api/node-types'
 type FigmaNodeEffect = FigmaRectangleNode['effects'][number]
 
 import { FIGMA_DEFAULT_VALUES, variableAlias, type FigmaVariableAlias } from './values'
-import { FigmaVariable, FigmaVariableCollection, assertLocal, assertVariableName } from './variable'
+import {
+  FigmaVariable,
+  FigmaVariableCollection,
+  assertLocal,
+  assertVariableName,
+  type RefitMeasuring
+} from './variable'
 
 export { FigmaVariable, FigmaVariableCollection, writeVariableValue } from './variable'
 export type { FigmaComposedColor, FigmaVariableAlias, FigmaVariableValue } from './values'
@@ -60,13 +66,17 @@ type FigmaSolidPaint = {
 /** `figma.variables`: the document's variables and collections, as Figma's plugin API has them. */
 export class FigmaVariablesAPI {
   readonly #graph: SceneGraph
+  readonly #measuring: RefitMeasuring
 
-  constructor(graph: SceneGraph) {
+  constructor(graph: SceneGraph, measuring: RefitMeasuring = () => ({})) {
     this.#graph = graph
+    this.#measuring = measuring
   }
 
   getVariableById(id: string): FigmaVariable | null {
-    return this.#graph.variables.has(id) ? new FigmaVariable(this.#graph, id) : null
+    return this.#graph.variables.has(id)
+      ? new FigmaVariable(this.#graph, id, this.#measuring)
+      : null
   }
 
   async getVariableByIdAsync(id: string): Promise<FigmaVariable | null> {
@@ -75,7 +85,7 @@ export class FigmaVariablesAPI {
 
   getVariableCollectionById(id: string): FigmaVariableCollection | null {
     return this.#graph.variableCollections.has(id)
-      ? new FigmaVariableCollection(this.#graph, id)
+      ? new FigmaVariableCollection(this.#graph, id, this.#measuring)
       : null
   }
 
@@ -89,7 +99,7 @@ export class FigmaVariablesAPI {
       .getLiveVariables()
       .filter((variable) => !isLibraryVariable(variable))
       .filter((variable) => wanted === undefined || variable.type === wanted)
-      .map((variable) => new FigmaVariable(this.#graph, variable.id))
+      .map((variable) => new FigmaVariable(this.#graph, variable.id, this.#measuring))
   }
 
   async getLocalVariablesAsync(type?: FigmaVariableResolvedType): Promise<FigmaVariable[]> {
@@ -100,7 +110,7 @@ export class FigmaVariablesAPI {
     return this.#graph
       .getLiveCollections()
       .filter((collection) => !isLibraryCollection(collection))
-      .map((collection) => new FigmaVariableCollection(this.#graph, collection.id))
+      .map((collection) => new FigmaVariableCollection(this.#graph, collection.id, this.#measuring))
   }
 
   async getLocalVariableCollectionsAsync(): Promise<FigmaVariableCollection[]> {
@@ -127,11 +137,15 @@ export class FigmaVariablesAPI {
       collectionId,
       structuredClone(FIGMA_DEFAULT_VALUES[type])
     )
-    return new FigmaVariable(this.#graph, variable.id)
+    return new FigmaVariable(this.#graph, variable.id, this.#measuring)
   }
 
   createVariableCollection(name: string): FigmaVariableCollection {
-    return new FigmaVariableCollection(this.#graph, this.#graph.createCollection(name).id)
+    return new FigmaVariableCollection(
+      this.#graph,
+      this.#graph.createCollection(name).id,
+      this.#measuring
+    )
   }
 
   createVariableAlias(variable: { readonly id: string }): FigmaVariableAlias {

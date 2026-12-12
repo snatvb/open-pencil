@@ -1,3 +1,4 @@
+import type { SceneGraph } from '@open-pencil/scene-graph'
 import { expectDefined } from '@open-pencil/test-support/assert'
 
 import { createEditor } from '#core/editor'
@@ -144,4 +145,13 @@ export function badgedCard() {
     badge,
     dotWidth
   }
+}
+
+export function hugRow(chipSet: { graph: SceneGraph }, id: string) {
+  chipSet.graph.updateNode(id, {
+    layoutMode: 'HORIZONTAL',
+    primaryAxisSizing: 'HUG',
+    counterAxisSizing: 'HUG',
+    itemSpacing: 10
+  })
 }

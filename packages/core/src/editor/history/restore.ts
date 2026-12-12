@@ -10,6 +10,7 @@ import { withLiveComments } from '@open-pencil/scene-graph/comments'
 import { keptNode, updateNodeOrKept } from '@open-pencil/scene-graph/instances'
 import { OPEN_PENCIL_PLUGIN_DATA, withPluginData } from '@open-pencil/scene-graph/plugin-data'
 
+import { layoutGroupFitOptions } from '#core/canvas/boolean'
 import type { EditorContext } from '#core/editor/types'
 import { computeAllLayouts } from '#core/layout'
 import { restoredHuggedSize } from '#core/layout/apply'
@@ -460,11 +461,16 @@ export function restoreDocumentChange(
   }
   // Layers on any page bound to a variable whose value the step changed take its value on this
   // side, in whatever mode they are in now, as the edit's own refresh gave them.
+  const measuring = layoutGroupFitOptions(ctx.getRenderer(), ctx.graph)
   const variables = changedVariableIds(ctx.graph, change)
-  if (variables.length > 0) reconcileVariableLayouts(ctx.graph, { variables })
+  if (variables.length > 0) {
+    reconcileVariableLayouts(ctx.graph, { variables }, measuring)
+  }
   // A binding brought back resolves against its variable as it is now, not as it was.
   const subtrees = rebound(change)
-  if (subtrees.length > 0) reconcileVariableLayouts(ctx.graph, { subtrees })
+  if (subtrees.length > 0) {
+    reconcileVariableLayouts(ctx.graph, { subtrees }, measuring)
+  }
   if (pageIds.has(ctx.state.currentPageId)) {
     const selected = selectedAfterReplay(ctx, selection, side)
     ctx.setSelectedIds(new Set([...selected].filter((id) => ctx.graph.getNode(id))))

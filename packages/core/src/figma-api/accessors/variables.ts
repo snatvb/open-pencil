@@ -4,6 +4,7 @@ import type { SceneGraph, Variable } from '@open-pencil/scene-graph'
 
 import {
   assertProxyEditable,
+  hostMeasuring,
   raw,
   updateNode,
   type NodeProxyInternals,
@@ -57,7 +58,11 @@ function setVariableModes(
 ): void {
   const node = raw(target, internals)
   updateNode(target, internals, { variableModes })
-  reconcileVariableLayouts(graphOf(target), { subtrees: [node.id] })
+  reconcileVariableLayouts(
+    graphOf(target),
+    { subtrees: [node.id] },
+    hostMeasuring(target, internals)
+  )
 }
 
 type RangeBinder = (start: number, end: number, field: string, variable: Variable | null) => void
@@ -126,6 +131,7 @@ export function installVariableModeNodeProxyAccessors(
           variable === null ? null : bindingVariable(sceneGraph, 'setBoundVariable', name, variable)
         const node = raw(this, internals)
         if (!hasBindableField(node, name)) return
+        const measuring = hostMeasuring(this, internals)
         assertProxyEditable(this, internals)
         if (isTextBindableField(name)) {
           // A text style field binds every character, as setting it on the whole text does.
@@ -137,11 +143,12 @@ export function installVariableModeNodeProxyAccessors(
           if (runs) {
             updateNode(this, internals, { styleRuns: runs })
           }
-          if (node.text === '' || styled) setLayerTextBinding(sceneGraph, node, name, bound)
+          if (node.text === '' || styled)
+            setLayerTextBinding(sceneGraph, node, name, bound, measuring)
           else this.setRangeBoundVariable(0, node.text.length, name, bound)
           return
         }
-        setLayerBinding(sceneGraph, node, name, bound)
+        setLayerBinding(sceneGraph, node, name, bound, measuring)
       }
     }
   })

@@ -1,4 +1,4 @@
-import { isEqual } from 'es-toolkit'
+import { compact, isEqual } from 'es-toolkit'
 
 import { getAxisAlignedBoundsInParent, getNodeLocalMatrix } from './coordinate'
 import { copyGeometryPaths } from './copy'
@@ -270,6 +270,16 @@ export function fitEnclosingGroups(
     else fitGroup(graph, group, children, fit, options)
   }
   return fit.before.size === 0 && fit.removed.length === 0 ? null : fit
+}
+
+/** As `fitEnclosingGroups`, for the groups and booleans holding these layers. */
+export function fitGroupsAroundLayers(
+  graph: SceneGraph,
+  layerIds: Iterable<string>,
+  options: GroupFitOptions = {}
+): GroupFit | null {
+  const parentIds = compact([...layerIds].map((id) => graph.getNode(id)?.parentId))
+  return fitEnclosingGroups(graph, parentIds, options)
 }
 
 /** Reapplies a fit after `undoGroupFit`. */

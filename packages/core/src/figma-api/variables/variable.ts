@@ -13,6 +13,7 @@ import {
   type VariableType,
   type VariableValue
 } from '@open-pencil/scene-graph'
+import type { GroupFitOptions } from '@open-pencil/scene-graph/group-bounds'
 import { everyVariableIdOf, updateTokenExpression } from '@open-pencil/scene-graph/variables'
 
 import { reconcileVariableLayouts } from '#core/layout/variables'
@@ -75,22 +76,28 @@ export function writeVariableValue(
   graph: SceneGraph,
   variable: Variable,
   modeId: string,
-  value: VariableValue
+  value: VariableValue,
+  measuring: GroupFitOptions = {}
 ): void {
   graph.willChangeVariable(variable.id)
   variable.valuesByMode[modeId] = structuredClone(value)
   updateTokenExpression(variable, modeId, value)
-  reconcileVariableLayouts(graph, { variables: [variable.id] })
+  reconcileVariableLayouts(graph, { variables: [variable.id] }, measuring)
 }
+
+/** How a refit a change starts measures booleans: by the plugin API's renderer, if it has one. */
+export type RefitMeasuring = () => GroupFitOptions
 
 /** A variable as Figma's plugin API hands it out, reading and writing the document's. */
 export class FigmaVariable {
   readonly id: string
   readonly #graph: SceneGraph
+  readonly #measuring: RefitMeasuring
 
-  constructor(graph: SceneGraph, id: string) {
+  constructor(graph: SceneGraph, id: string, measuring: RefitMeasuring) {
     this.#graph = graph
     this.id = id
+    this.#measuring = measuring
   }
 
   /** Figma throws on reading this of a deleted variable, though it still reads its other fields. */
@@ -203,7 +210,7 @@ export class FigmaVariable {
   setValueForMode(modeId: string, newValue: FigmaVariableValue): void {
     const variable = this.#editable('setValueForMode')
     const value = storedVariableValue(this.#graph, variable, modeId, newValue)
-    if (value !== null) writeVariableValue(this.#graph, variable, modeId, value)
+    if (value !== null) writeVariableValue(this.#graph, variable, modeId, value, this.#measuring())
   }
 
   /** The value the variable gives `consumer`, in the modes that layer resolves. */
@@ -243,10 +250,12 @@ export class FigmaVariableCollection {
   readonly id: string
   readonly isExtension = false
   readonly #graph: SceneGraph
+  readonly #measuring: RefitMeasuring
 
-  constructor(graph: SceneGraph, id: string) {
+  constructor(graph: SceneGraph, id: string, measuring: RefitMeasuring) {
     this.#graph = graph
     this.id = id
+    this.#measuring = measuring
   }
 
   get #collection(): VariableCollection {
@@ -320,9 +329,11 @@ export class FigmaVariableCollection {
     if (!collection.modes.some((mode) => mode.modeId === modeId))
       throw new Error('in removeMode: Could not find mode')
     this.#graph.removeMode(collection.id, modeId)
-    reconcileVariableLayouts(this.#graph, {
-      variables: everyVariableIdOf(this.#graph, collection.id)
-    })
+    reconcileVariableLayouts(
+      this.#graph,
+      { variables: everyVariableIdOf(this.#graph, collection.id) },
+      this.#measuring()
+    )
   }
 
   remove(): void {

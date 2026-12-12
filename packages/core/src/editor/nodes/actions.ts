@@ -4,6 +4,7 @@ import { styleDetachmentChanges } from '@open-pencil/scene-graph/shared-styles'
 import { strokeLineChanges } from '@open-pencil/scene-graph/strokes'
 import { regionFillChanges } from '@open-pencil/scene-graph/vector-network'
 
+import { layoutGroupFitOptions } from '#core/canvas/boolean'
 import {
   applyBoundVisibilityEdit,
   bindsVisibility
@@ -42,7 +43,12 @@ export function createNodeActions(ctx: EditorContext) {
 
   function runChangedLayout(id: string, changes: Partial<SceneNode>) {
     // A layer's modes reach the layers inside it.
-    if (changes.variableModes) reconcileVariableLayouts(ctx.graph, { subtrees: [id] })
+    if (changes.variableModes)
+      reconcileVariableLayouts(
+        ctx.graph,
+        { subtrees: [id] },
+        layoutGroupFitOptions(ctx.getRenderer(), ctx.graph)
+      )
     if (changes.visible !== undefined) refitGroupsAroundLayers(ctx, [id])
     if (changes.booleanOperation !== undefined) refitContainers(ctx, [id])
     if (changesMoreThanModes(changes)) {

@@ -13,6 +13,7 @@ import { styleDetachmentChanges } from '@open-pencil/scene-graph/shared-styles'
 import { claimSlotContent, slotScope } from '@open-pencil/scene-graph/slots'
 import { regionFillChanges } from '@open-pencil/scene-graph/vector-network'
 
+import { layoutGroupFitOptions } from '#core/canvas/boolean'
 import { assertNodeEditable } from '#core/editor/capabilities'
 import { bindGraph, graphOf } from '#core/figma-api/graph'
 import { flushPendingComponentSync } from '#core/figma-api/pending-sync'
@@ -122,6 +123,11 @@ export function fitGroupsAround(
 /** Refit options of the API a proxy belongs to. */
 export function hostFitOptions(target: ProxyThis, internals: NodeProxyInternals): GroupFitOptions {
   return (target[internals.api] as NodeProxyHost).groupFitOptions
+}
+
+/** Refit options for a layout pass the proxy's change starts, measured by its host's renderer. */
+export function hostMeasuring(target: ProxyThis, internals: NodeProxyInternals): GroupFitOptions {
+  return layoutGroupFitOptions((target[internals.api] as NodeProxyHost).renderer, graphOf(target))
 }
 
 export function updateNode(

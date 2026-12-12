@@ -6,8 +6,10 @@ import {
   captureTouchedCheckpoint,
   type TouchedCheckpoint
 } from '@open-pencil/scene-graph/checkpoint'
+import type { GroupFitOptions } from '@open-pencil/scene-graph/group-bounds'
 import { deferVariantSwaps } from '@open-pencil/scene-graph/variables'
 
+import { layoutGroupFitOptions } from '#core/canvas/boolean'
 import type { Editor } from '#core/editor/create'
 import { layerEditRefusal } from '#core/editor/read-only'
 import { resolveEditorProfile, type EditorProfileInputs } from '#core/editor/views'
@@ -61,6 +63,7 @@ interface AtomicCommit {
   records: ReturnType<typeof recordChanges>
   deferred: readonly string[]
   keptCopies: KeptCopiesCollector | null
+  measuring: GroupFitOptions
 }
 
 interface AtomicCommitted {
@@ -79,7 +82,7 @@ function assertWithinLayerLimit(graph: SceneGraph, checkpoint: TouchedCheckpoint
 
 function swapDeferredVariants(
   editor: MutationEditor,
-  { pageId, label, checkpoint, deferred, keptCopies }: AtomicCommit
+  { pageId, label, checkpoint, deferred, keptCopies, measuring }: AtomicCommit
 ): HeldBackSwapResult | null {
   if (deferred.length === 0 || !keptCopies) {
     return null
@@ -88,7 +91,8 @@ function swapDeferredVariants(
     label,
     pageId,
     checkAfterSwap: () => assertWithinLayerLimit(editor.graph, checkpoint),
-    keptCopies
+    keptCopies,
+    measuring
   })
 }
 
@@ -209,7 +213,8 @@ export function executeAtomicTool(
       checkpoint,
       records,
       deferred,
-      keptCopies
+      keptCopies,
+      measuring: layoutGroupFitOptions(figma.renderer, editor.graph)
     })
     recorded = committed.recorded ?? recorded
     return withSwapsReported(result, committed.swapped)

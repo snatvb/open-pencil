@@ -2,6 +2,7 @@ import { isEqual, uniq } from 'es-toolkit'
 
 import type { SceneGraph, SceneNode, Variable, VariableCollection } from '@open-pencil/scene-graph'
 
+import { layoutGroupFitOptions } from '#core/canvas/boolean'
 import { writeRecord } from '#core/editor/history/records'
 import type { EditorContext } from '#core/editor/types'
 import { computeAllLayouts } from '#core/layout'
@@ -92,7 +93,13 @@ export function restorePageFromSnapshot(ctx: EditorContext, snapshot: PageSnapsh
   ctx.graph.clearAbsPosCache()
   computeAllLayouts(ctx.graph, page.id)
   // Layers on other pages that bind a restored variable take its restored value.
-  if (variables.length > 0) reconcileVariableLayouts(ctx.graph, { variables })
+  if (variables.length > 0) {
+    reconcileVariableLayouts(
+      ctx.graph,
+      { variables },
+      layoutGroupFitOptions(ctx.getRenderer(), ctx.graph)
+    )
+  }
   if (page.id === ctx.state.currentPageId) {
     ctx.setSelectedIds(new Set())
     ctx.state.hoveredNodeId = null

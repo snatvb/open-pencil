@@ -1,4 +1,5 @@
 import type { SceneGraph } from '@open-pencil/scene-graph'
+import type { GroupFitOptions } from '@open-pencil/scene-graph/group-bounds'
 import { collectVariantSwaps } from '@open-pencil/scene-graph/variables'
 
 import type { Editor } from '#core/editor/create'
@@ -15,6 +16,8 @@ export interface HeldBackSwap {
   pageId: string
   checkAfterSwap: () => void
   keptCopies: ReturnType<typeof collectKeptCopiesMoved>
+  /** How the swap's refit measures booleans: by the caller's renderer, if it has one. */
+  measuring?: GroupFitOptions
 }
 
 export interface HeldBackSwapResult {
@@ -43,7 +46,7 @@ function outermostInstances(graph: SceneGraph, instanceIds: readonly string[]): 
 export function swapHeldBackVariants(
   editor: VariantSwapEditor,
   instanceIds: readonly string[],
-  { label, pageId, checkAfterSwap, keptCopies }: HeldBackSwap
+  { label, pageId, checkAfterSwap, keptCopies, measuring }: HeldBackSwap
 ): HeldBackSwapResult {
   const graph = editor.graph
   let change = emptyDocumentChange(pageId)
@@ -62,7 +65,11 @@ export function swapHeldBackVariants(
     () =>
       attempt(() => {
         const { swapped } = collectVariantSwaps(graph, () =>
-          reconcileVariableLayouts(graph, { subtrees: outermostInstances(graph, instanceIds) })
+          reconcileVariableLayouts(
+            graph,
+            { subtrees: outermostInstances(graph, instanceIds) },
+            measuring
+          )
         )
         checkAfterSwap()
         return swapped

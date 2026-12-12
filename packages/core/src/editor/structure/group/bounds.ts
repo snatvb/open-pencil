@@ -1,11 +1,10 @@
 import { compact } from 'es-toolkit/array'
 
-import { fitEnclosingGroups } from '@open-pencil/scene-graph/group-bounds'
+import { fitEnclosingGroups, fitGroupsAroundLayers } from '@open-pencil/scene-graph/group-bounds'
 
 import { groupFitOptions } from '#core/canvas/boolean'
 import { recordEdit } from '#core/editor/history/edit'
 import type { EditorContext } from '#core/editor/types'
-import { fitGroupsAroundLayers } from '#core/layout/enclosing-groups'
 
 /**
  * Refits the groups and booleans around these parents after their layers moved, came, or went, as

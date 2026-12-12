@@ -1,3 +1,4 @@
+import { layoutGroupFitOptions } from '#core/canvas/boolean'
 import { recordEdit } from '#core/editor/history/edit'
 import type { EditorContext } from '#core/editor/types'
 import { reconcileVariableLayouts } from '#core/layout/variables'
@@ -5,7 +6,11 @@ import { reconcileVariableLayouts } from '#core/layout/variables'
 export function createVariableBindingActions(ctx: EditorContext) {
   /** A binding change reaches only the layer it is on and the layers inside it. */
   function refreshBindings(nodeId: string) {
-    reconcileVariableLayouts(ctx.graph, { subtrees: [nodeId] })
+    reconcileVariableLayouts(
+      ctx.graph,
+      { subtrees: [nodeId] },
+      layoutGroupFitOptions(ctx.getRenderer(), ctx.graph)
+    )
     ctx.requestRender()
   }
 

@@ -482,6 +482,30 @@ export function booleanResultBounds(
   }
 }
 
+/**
+ * As `booleanResultBounds`, for a boolean measured while a layout pass changes its layers: the pass
+ * reports its updates, which drop the renderer's cached paths, only once it ends, so the paths of
+ * the boolean and its layers are dropped before each measure.
+ */
+export function layoutBooleanResultBounds(
+  r: SkiaRenderer,
+  graph: SceneGraph
+): NonNullable<GroupFitOptions['booleanBounds']> {
+  const measure = booleanResultBounds(r, graph)
+  return (node) => {
+    r.invalidateVectorPath(node.id)
+    for (const { node: layer } of graph.flattenTree(node.id)) {
+      r.invalidateVectorPath(layer.id)
+    }
+    return measure(node)
+  }
+}
+
+/** As `groupFitOptions`, for refits inside a layout pass (`layoutBooleanResultBounds`). */
+export function layoutGroupFitOptions(r: SkiaRenderer | null, graph: SceneGraph): GroupFitOptions {
+  return r ? { booleanBounds: layoutBooleanResultBounds(r, graph) } : {}
+}
+
 /** Group refit options that size booleans to their result when a renderer can measure it. */
 export function groupFitOptions(r: SkiaRenderer | null, graph: SceneGraph): GroupFitOptions {
   return r ? { booleanBounds: booleanResultBounds(r, graph) } : {}

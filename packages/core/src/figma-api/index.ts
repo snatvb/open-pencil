@@ -11,7 +11,7 @@ import type { SceneGraph, SceneNode as CoreSceneNode } from '@open-pencil/scene-
 import type { GroupFitOptions } from '@open-pencil/scene-graph/group-bounds'
 
 import type { SkiaRenderer } from '#core/canvas'
-import { groupFitOptions } from '#core/canvas/boolean'
+import { groupFitOptions, layoutGroupFitOptions } from '#core/canvas/boolean'
 import type { InterfaceTheme } from '#core/constants'
 import {
   invalidateBooleanAncestors,
@@ -174,7 +174,7 @@ export class FigmaAPI extends FigmaStructureMethods implements NodeProxyHost {
     if (options.renderer) this.#renderer = options.renderer
     if (options.loadPage)
       setPageHost(this, { load: options.loadPage, pageOfNode: options.pageOfNode })
-    this.variables = new FigmaVariablesAPI(graph)
+    this.variables = new FigmaVariablesAPI(graph, () => layoutGroupFitOptions(this.renderer, graph))
     startPendingComponentSync(graph, options.flushComponentSync)
     startPendingLayout(graph)
     const pages = graph.getPages()

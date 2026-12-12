@@ -2,7 +2,12 @@ import { pick } from 'es-toolkit'
 
 import type { ConstraintType, SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { SIZE_FIELDS } from '@open-pencil/scene-graph/fields'
-import { fitEnclosingGroups } from '@open-pencil/scene-graph/group-bounds'
+import {
+  fitEnclosingGroups,
+  fitGroupsAroundLayers,
+  type GroupFit,
+  type GroupFitOptions
+} from '@open-pencil/scene-graph/group-bounds'
 import { writeChanged } from '@open-pencil/scene-graph/instances'
 import {
   enforcedAspectRatio,
@@ -10,7 +15,7 @@ import {
   type LayoutSizingAxis
 } from '@open-pencil/scene-graph/layout'
 import { FITTED_CONTAINER_TYPES } from '@open-pencil/scene-graph/node-defaults'
-import type { Size } from '@open-pencil/scene-graph/primitives'
+import type { Rect, Size } from '@open-pencil/scene-graph/primitives'
 import {
   computeConstrainedResizeChanges,
   resizedGeometryChanges,
@@ -23,7 +28,7 @@ import {
 } from '@open-pencil/scene-graph/variables'
 
 import { computeLayout, computeSubtreeLayouts } from '#core/layout'
-import { fitGroupsAroundLayers } from '#core/layout/enclosing-groups'
+import { operandBooleanBounds } from '#core/layout/boolean-bounds'
 import { textAutoResizeChanges } from '#core/layout/text/auto-resize'
 
 import { measurePropertyText } from './property-text'
@@ -32,39 +37,117 @@ import { measurePropertyText } from './property-text'
  * Binding evaluation is derived work, not an additional history entry. The scope names what
  * changed, so only the layers that change can reach are resolved and laid out again.
  */
-export function reconcileVariableLayouts(graph: SceneGraph, scope: BindingScope): void {
+export function reconcileVariableLayouts(
+  graph: SceneGraph,
+  scope: BindingScope,
+  measuring: GroupFitOptions = {}
+): void {
+  withBoxesBefore(graph, (boxesBefore) => reconcile(graph, scope, measuring, boxesBefore))
+}
+
+/**
+ * `measuring` comes from a host whose renderer measures a boolean's result; without one a boolean
+ * takes a box from its operands' boxes.
+ */
+function reconcile(
+  graph: SceneGraph,
+  scope: BindingScope,
+  measuring: GroupFitOptions,
+  boxesBefore: ReadonlyMap<string, Rect>
+): void {
   const { updates, sizesBefore, swapped } = bindingUpdatesWithSizesBefore(graph, scope)
   if (updates.size === 0 && swapped.size === 0) {
     return
   }
+  const groupFit = measuring.booleanBounds ? measuring : operandBooleanBounds(graph, boxesBefore)
   graph.withLayoutMutations(() => {
-    resizeAutoResizingText(graph, updates)
-    placeLayersOfResized(graph, { updates, sizesBefore, swapped })
-    layOutChangedLayers(graph, new Set(updates.keys()))
-    layOutGroupsAroundSwapped(graph, swapped)
+    const resizedByLayout = layersInGroupsResizedBy(graph, () => {
+      resizeAutoResizingText(graph, updates)
+      placeLayersOfResized(graph, { updates, sizesBefore, swapped, groupFit })
+      layOutChangedLayers(graph, new Set(updates.keys()))
+    })
+    const resizedByBindings = [...updates.keys()].filter(
+      (id) => resizedSince(graph, id, sizesBefore.get(id)) && insideFittedContainer(graph, id)
+    )
+    fitGroupsUpTheTree(graph, [...swapped, ...resizedByBindings, ...resizedByLayout], groupFit)
   })
 }
 
-function layOutGroupsAroundSwapped(graph: SceneGraph, swapped: ReadonlySet<string>): void {
-  const fit = fitGroupsAroundLayers(graph, swapped)
-  if (fit) {
-    layOutChangedLayers(graph, new Set(fit.before.keys()))
+/** Each pass fits groups above the last, so the passes stop within the deepest layer's depth. */
+function fitGroupsUpTheTree(
+  graph: SceneGraph,
+  resizedLayers: readonly string[],
+  groupFit: GroupFitOptions
+): void {
+  const depth = depthOf(graph)
+  const passes = resizedLayers.reduce((deepest, id) => Math.max(deepest, depth(id)), 0)
+  let resized = resizedLayers
+  for (let pass = 0; pass < passes && resized.length > 0; pass++) {
+    const fit = fitGroupsAroundLayers(graph, resized, groupFit)
+    if (!fit) {
+      return
+    }
+    resized = layersInGroupsResizedBy(graph, () =>
+      layOutChangedLayers(graph, fittedContainers(graph, fit))
+    )
   }
 }
 
-function bindingUpdatesWithSizesBefore(graph: SceneGraph, scope: BindingScope) {
-  const sizesBefore = new Map<string, Size>()
-  const swapped = new Set<string>()
+function fittedContainers(graph: SceneGraph, fit: GroupFit): Set<string> {
+  return new Set([...fit.before.keys()].filter((id) => isFittedContainer(graph.getNode(id))))
+}
+
+function layersInGroupsResizedBy(graph: SceneGraph, write: () => void): string[] {
+  const { boxesBefore } = withBoxesBefore(graph, write)
+  return [...boxesBefore]
+    .filter(([id, before]) => resizedSince(graph, id, before) && insideFittedContainer(graph, id))
+    .map(([id]) => id)
+}
+
+function resizedSince(graph: SceneGraph, id: string, before: Size | undefined): boolean {
+  const node = graph.getNode(id)
+  return !!node && !!before && (node.width !== before.width || node.height !== before.height)
+}
+
+function isFittedContainer(node: SceneNode | undefined): boolean {
+  return !!node && FITTED_CONTAINER_TYPES.has(node.type)
+}
+
+/** The resize plan fits a boolean to its operands' union, which only a union or exclusion draws. */
+function booleanResizedByPlan(layer: SceneNode, written: Partial<SceneNode>): boolean {
+  return layer.type === 'BOOLEAN_OPERATION' && SIZE_FIELDS.some((side) => side in written)
+}
+
+function insideFittedContainer(graph: SceneGraph, id: string): boolean {
+  const parentId = graph.getNode(id)?.parentId
+  return !!parentId && isFittedContainer(graph.getNode(parentId))
+}
+
+/** Runs `write`, keeping the box each layer it changes had before, in its parent's space then. */
+function withBoxesBefore<T>(
+  graph: SceneGraph,
+  write: (boxesBefore: ReadonlyMap<string, Rect>) => T
+) {
+  const boxesBefore = new Map<string, Rect>()
   const stopObserving = graph.observeNodeChanges({
     before: (node) => {
-      if (!sizesBefore.has(node.id)) {
-        sizesBefore.set(node.id, { width: node.width, height: node.height })
+      if (!boxesBefore.has(node.id)) {
+        boxesBefore.set(node.id, pick(node, ['x', 'y', 'width', 'height']))
       }
     },
     created: () => undefined
   })
   try {
-    const updates = reconcileVariableBindingUpdates(graph, scope, {
+    return { result: write(boxesBefore), boxesBefore }
+  } finally {
+    stopObserving()
+  }
+}
+
+function bindingUpdatesWithSizesBefore(graph: SceneGraph, scope: BindingScope) {
+  const swapped = new Set<string>()
+  const { result: updates, boxesBefore: sizesBefore } = withBoxesBefore(graph, () =>
+    reconcileVariableBindingUpdates(graph, scope, {
       onVariantSwap: (instanceId, reapplied) => {
         swapped.add(instanceId)
         for (const definition of reapplied) {
@@ -72,16 +155,15 @@ function bindingUpdatesWithSizesBefore(graph: SceneGraph, scope: BindingScope) {
         }
       }
     })
-    return { updates, sizesBefore, swapped }
-  } finally {
-    stopObserving()
-  }
+  )
+  return { updates, sizesBefore, swapped }
 }
 
 interface BindingPass {
   updates: ReadonlyMap<string, Partial<SceneNode>>
   sizesBefore: ReadonlyMap<string, Size>
   swapped: ReadonlySet<string>
+  groupFit: GroupFitOptions
 }
 
 function placeLayersOfResized(graph: SceneGraph, pass: BindingPass): void {
@@ -171,11 +253,14 @@ function placeOwnLayers(
     if ((fixedSides(layer).length > 0 || remeasured) && layer.parentId) {
       groupsToRefit.add(layer.parentId)
     }
+    if (booleanResizedByPlan(layer, written)) {
+      groupsToRefit.add(layer.id)
+    }
     if (placesOwnLayers(layer)) {
       placeFrom(layer, size)
     }
   }
-  fitEnclosingGroups(graph, groupsToRefit)
+  fitEnclosingGroups(graph, groupsToRefit, pass.groupFit)
 }
 
 type Side = (typeof SIZE_FIELDS)[number]

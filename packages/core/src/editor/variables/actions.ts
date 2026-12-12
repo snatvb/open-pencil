@@ -16,6 +16,7 @@ import {
   type BindingScope
 } from '@open-pencil/scene-graph/variables'
 
+import { layoutGroupFitOptions } from '#core/canvas/boolean'
 import { recordEdit } from '#core/editor/history/edit'
 import type { EditorContext } from '#core/editor/types'
 import { reconcileVariableLayouts } from '#core/layout/variables'
@@ -60,7 +61,7 @@ export function createVariableActions(ctx: EditorContext) {
    * without an editor action, such as a collaborator's, take effect through it.
    */
   function refreshVariables(scope: BindingScope) {
-    reconcileVariableLayouts(ctx.graph, scope)
+    reconcileVariableLayouts(ctx.graph, scope, layoutGroupFitOptions(ctx.getRenderer(), ctx.graph))
     ctx.requestRender()
   }
 
