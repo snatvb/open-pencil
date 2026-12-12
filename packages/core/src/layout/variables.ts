@@ -8,7 +8,7 @@ import {
   type GroupFit,
   type GroupFitOptions
 } from '@open-pencil/scene-graph/group-bounds'
-import { writeChanged } from '@open-pencil/scene-graph/instances'
+import { hasInstanceOverride, writeChanged } from '@open-pencil/scene-graph/instances'
 import {
   enforcedAspectRatio,
   layoutSizing,
@@ -282,6 +282,7 @@ function sidesBindingsFix(graph: SceneGraph, pass: BindingPass, layer: SceneNode
 function boundToVariable(graph: SceneGraph, layer: SceneNode, side: Side): boolean {
   return (
     side in layer.boundVariables &&
+    !hasInstanceOverride(graph, layer.id, side) &&
     graph.resolveNumberVariableForNode(layer.id, layer.boundVariables[side]) !== undefined
   )
 }
