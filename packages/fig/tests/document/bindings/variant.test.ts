@@ -207,6 +207,21 @@ describe('overrides addressed into the variant a binding picks', () => {
     expect(digit().derivedLayout).toEqual({ width: 33, height: 24 })
   })
 
+  test('size a text that sizes to its lines to the lines the file saved, with no box saved', () => {
+    const path = [PANEL_BADGE, LARGE_DOT_DIGIT]
+    const lines = { guidPath: { guids: path }, derivedTextData: { layoutSize: { x: 33, y: 24 } } }
+    const sizedBy = (textAutoResize: SceneNode['textAutoResize']) => {
+      const { digit } = importedWith(ROOMY_PANEL, { guidPath: { guids: path }, textAutoResize }, [
+        lines
+      ])
+      return [digit().width, digit().height]
+    }
+
+    expect(sizedBy('WIDTH_AND_HEIGHT')).toEqual([33, 24])
+    expect(sizedBy('HEIGHT')).toEqual([10, 24])
+    expect(sizedBy('NONE')).toEqual([10, 20])
+  })
+
   test('also hide a layer of that variant', () => {
     const { digit } = importedWith(ROOMY_PANEL, {
       guidPath: { guids: [PANEL_BADGE, LARGE_DOT_DIGIT] },

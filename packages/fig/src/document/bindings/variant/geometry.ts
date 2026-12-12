@@ -5,7 +5,7 @@ import { pick } from 'es-toolkit/object'
 
 import type { GUID } from '@open-pencil/kiwi/fig'
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
-import type { Rect } from '@open-pencil/scene-graph/primitives'
+import type { Rect, Vector } from '@open-pencil/scene-graph/primitives'
 import { resizedGeometryChanges } from '@open-pencil/scene-graph/resize'
 
 export type DerivedByPath = Map<string, DerivedSymbolOverride>
@@ -56,9 +56,23 @@ function savedRect(node: SceneNode, entry: DerivedSymbolOverride): Partial<Rect>
   return { ...size, x: t.m02, y: t.m12 }
 }
 
-function savedTextLayout(entry: DerivedSymbolOverride): Partial<SceneNode> {
+function boxAroundLines(node: SceneNode, lines: Vector): Partial<Rect> {
+  if (node.textAutoResize === 'WIDTH_AND_HEIGHT') {
+    return { width: lines.x, height: lines.y }
+  }
+  if (node.textAutoResize === 'HEIGHT') {
+    return { height: lines.y }
+  }
+  return {}
+}
+
+function savedTextLayout(node: SceneNode, entry: DerivedSymbolOverride): Partial<SceneNode> {
   const lines = entry.derivedTextData?.layoutSize
-  return lines ? { derivedLayout: { width: lines.x, height: lines.y } } : {}
+  if (!lines) {
+    return {}
+  }
+  const box = entry.size ? {} : boxAroundLines(node, lines)
+  return { ...box, derivedLayout: { width: lines.x, height: lines.y } }
 }
 
 function savedBoxLayout(node: SceneNode, rect: Partial<Rect>): Partial<SceneNode> {
@@ -78,7 +92,7 @@ function savedPath(node: SceneNode, rect: Partial<Rect>): Partial<SceneNode> {
 
 function savedGeometry(node: SceneNode, entry: DerivedSymbolOverride): Partial<SceneNode> {
   const rect = savedRect(node, entry)
-  const layout = node.type === 'TEXT' ? savedTextLayout(entry) : savedBoxLayout(node, rect)
+  const layout = node.type === 'TEXT' ? savedTextLayout(node, entry) : savedBoxLayout(node, rect)
   return { ...rect, ...layout, ...savedPath(node, rect) }
 }
 
