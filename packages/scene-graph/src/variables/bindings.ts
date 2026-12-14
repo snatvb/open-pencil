@@ -74,6 +74,7 @@ export {
   BOUND_SIZE_TOLERANCE,
   boundSizeValue,
   isSizeField,
+  keepingBoundStrokeWeight,
   sizeFollowingLockedRatio,
   type SizeField
 } from './size'
