@@ -1,6 +1,7 @@
 import { compact, pick } from 'es-toolkit'
 
 import type { ConstraintType, SceneGraph, SceneNode } from '@open-pencil/scene-graph'
+import { writeChanged } from '@open-pencil/scene-graph/changed-fields'
 import { SIZE_FIELDS } from '@open-pencil/scene-graph/fields'
 import {
   fitEnclosingGroups,
@@ -18,8 +19,7 @@ import {
   computeConstrainedResizeChanges,
   resizedGeometryChanges,
   sharedResizeSnapshot,
-  type ResizeSnapshot,
-  writeChanged
+  type ResizeSnapshot
 } from '@open-pencil/scene-graph/resize'
 import {
   BOUND_SIZE_TOLERANCE,
