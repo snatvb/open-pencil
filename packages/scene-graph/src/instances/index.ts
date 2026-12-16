@@ -1,5 +1,6 @@
 import { isEqual } from 'es-toolkit/predicate'
 
+import { writeChanged } from '../changed-fields'
 import type { NodeCloneMode } from '../copy'
 import type { SceneGraph } from '../graph'
 import { fitPlacedBooleans } from '../group-bounds'
@@ -40,7 +41,6 @@ import {
   setInstanceOverride,
   type InstanceOverrideState
 } from './overrides'
-import { writeChanged } from './placement'
 import {
   bindingProtection,
   enclosingInstanceOverrideFields,
@@ -89,7 +89,6 @@ export {
   recordInstanceOverride
 } from './edit-records'
 export { copySources, findCopy, resolveCopyPath } from './lookup'
-export { writeChanged }
 export {
   INSTANCE_FOLLOWED_FIELDS,
   INSTANCE_OVERRIDE_FIELDS,
