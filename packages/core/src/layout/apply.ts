@@ -196,17 +196,26 @@ function rememberPlacedSize(frame: SceneNode): void {
   placed.height = frame.height
 }
 
-/** In Figma a frame's own Hug grows past an absolute group without moving it (live, 2026-12-16). */
-function groupPlacementStart(graph: SceneGraph, frame: SceneNode, before: Size): Size {
+function axesSizedByOwnLayout(frame: SceneNode): { width: boolean; height: boolean } {
   if (frame.layoutMode === 'NONE') {
-    return before
+    return { width: false, height: false }
   }
-  const parent = frame.parentId ? graph.getNode(frame.parentId) : undefined
-  const hugs = (axis: 'HORIZONTAL' | 'VERTICAL') =>
-    layoutSizingInParent(parent, frame, axis) === 'HUG'
+  if (frame.layoutMode === 'GRID') {
+    return { width: false, height: frame.gridTemplateRows.length === 0 }
+  }
+  const row = frame.layoutMode === 'HORIZONTAL'
   return {
-    width: hugs('HORIZONTAL') ? frame.width : before.width,
-    height: hugs('VERTICAL') ? frame.height : before.height
+    width: (row ? frame.primaryAxisSizing : frame.counterAxisSizing) === 'HUG',
+    height: (row ? frame.counterAxisSizing : frame.primaryAxisSizing) === 'HUG'
+  }
+}
+
+/** In Figma a frame's own Hug grows past an absolute group without moving it (live, 2026-12-16). */
+function groupPlacementStart(frame: SceneNode, before: Size): Size {
+  const own = axesSizedByOwnLayout(frame)
+  return {
+    width: own.width ? frame.width : before.width,
+    height: own.height ? frame.height : before.height
   }
 }
 
@@ -225,13 +234,7 @@ function constrainChildren(
   for (const child of graph.getChildren(frame.id)) {
     if (frame.layoutMode !== 'NONE' && child.layoutPositioning !== 'ABSOLUTE') continue
     if (FITTED_CONTAINER_TYPES.has(child.type)) {
-      placeLayersInGroup(
-        graph,
-        frame,
-        child,
-        groupPlacementStart(graph, frame, before),
-        computeLayout
-      )
+      placeLayersInGroup(graph, frame, child, groupPlacementStart(frame, before), computeLayout)
       continue
     }
     const size = { width: child.width, height: child.height }

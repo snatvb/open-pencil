@@ -94,17 +94,12 @@ describe('layers in an absolute group of an auto layout frame', () => {
       ]
     },
     {
-      name: 'a frame that fills over a saved Hug',
-      sizing: { counterAxisSizing: 'HUG' },
-      placed: [
-        [0, 0, 280, 130],
-        [0, 0, 280, 130],
-        [260, 0, 20, 20]
-      ]
-    },
-    {
-      name: 'a grid that hugs its width and fills its height',
-      sizing: { layoutMode: 'GRID', layoutGrow: 0, primaryAxisSizing: 'HUG' },
+      name: 'a grid with a row that fills its height',
+      sizing: {
+        layoutMode: 'GRID',
+        layoutGrow: 0,
+        gridTemplateRows: [{ sizing: 'FR', value: 1 }]
+      },
       placed: [
         [0, 0, 180, 130],
         [0, 0, 180, 130],
@@ -133,6 +128,30 @@ describe('layers in an absolute group of an auto layout frame', () => {
       expect(read()).toEqual(placed)
     })
   }
+
+  test('stay put as the content of a frame that fills over a saved Hug changes', () => {
+    const graph = new SceneGraph()
+    const row = graph.createNode('FRAME', graph.getPages()[0].id, {
+      width: 200,
+      height: 100,
+      layoutMode: 'HORIZONTAL'
+    })
+    const { frame, read } = autoLayoutFrameWithAbsoluteGroup(graph, row.id, {
+      layoutGrow: 1,
+      layoutAlignSelf: 'STRETCH',
+      primaryAxisSizing: 'HUG'
+    })
+    const content = graph.createNode('RECTANGLE', frame.id, { width: 50, height: 20 })
+    computeAllLayouts(graph)
+    const start = read()
+
+    for (const width of [40, 10]) {
+      graph.updateNode(content.id, { width })
+      computeAllLayouts(graph)
+      expect(frame.width).toBe(200)
+      expect(read()).toEqual(start)
+    }
+  })
 
   test('reshape a vector network as they stretch', () => {
     const graph = new SceneGraph()
@@ -186,6 +205,21 @@ describe('layers in an absolute group of an auto layout frame', () => {
     computeAllLayouts(graph)
 
     expect([frame.width, frame.height]).toEqual([300, 150])
+    expect(read()).toEqual(start)
+  })
+
+  test('stay where they are as a grid grows its auto rows around its content', () => {
+    const graph = new SceneGraph()
+    const { frame, read } = autoLayoutFrameWithAbsoluteGroup(graph, graph.getPages()[0].id, {
+      layoutMode: 'GRID',
+      height: 0
+    })
+    const start = read()
+    graph.createNode('RECTANGLE', frame.id, { width: 20, height: 100 })
+
+    computeAllLayouts(graph)
+
+    expect(frame.height).toBe(100)
     expect(read()).toEqual(start)
   })
 
