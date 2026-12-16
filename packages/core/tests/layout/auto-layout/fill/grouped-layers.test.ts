@@ -83,26 +83,92 @@ function autoLayoutFrameWithAbsoluteGroup(
 }
 
 describe('layers in an absolute group of an auto layout frame', () => {
-  test('follow their constraints as a row fills the fixed frame', () => {
+  const filledFrames: { name: string; sizing: Partial<SceneNode>; placed: number[][] }[] = [
+    {
+      name: 'a fixed frame',
+      sizing: {},
+      placed: [
+        [0, 0, 280, 130],
+        [0, 0, 280, 130],
+        [260, 0, 20, 20]
+      ]
+    },
+    {
+      name: 'a frame that fills over a saved Hug',
+      sizing: { counterAxisSizing: 'HUG' },
+      placed: [
+        [0, 0, 280, 130],
+        [0, 0, 280, 130],
+        [260, 0, 20, 20]
+      ]
+    },
+    {
+      name: 'a grid that hugs its width and fills its height',
+      sizing: { layoutMode: 'GRID', layoutGrow: 0, primaryAxisSizing: 'HUG' },
+      placed: [
+        [0, 0, 180, 130],
+        [0, 0, 180, 130],
+        [160, 0, 20, 20]
+      ]
+    }
+  ]
+  for (const { name, sizing, placed } of filledFrames) {
+    test(`follow their constraints as a row fills ${name}`, () => {
+      const graph = new SceneGraph()
+      const row = graph.createNode('FRAME', graph.getPages()[0].id, {
+        width: 200,
+        height: 100,
+        layoutMode: 'HORIZONTAL'
+      })
+      const { read } = autoLayoutFrameWithAbsoluteGroup(graph, row.id, {
+        layoutGrow: 1,
+        layoutAlignSelf: 'STRETCH',
+        ...sizing
+      })
+      computeAllLayouts(graph)
+
+      graph.updateNode(row.id, { width: 300, height: 150 })
+      computeAllLayouts(graph)
+
+      expect(read()).toEqual(placed)
+    })
+  }
+
+  test('reshape a vector network as they stretch', () => {
     const graph = new SceneGraph()
     const row = graph.createNode('FRAME', graph.getPages()[0].id, {
-      width: 200,
+      width: 100,
       height: 100,
       layoutMode: 'HORIZONTAL'
     })
-    const { read } = autoLayoutFrameWithAbsoluteGroup(graph, row.id, {
+    const { frame } = autoLayoutFrameWithAbsoluteGroup(graph, row.id, {
       layoutGrow: 1,
       layoutAlignSelf: 'STRETCH'
     })
+    const group = graph.getChildren(frame.id)[0]
+    const corner = { x: 0, y: 0 }
+    const line = graph.createNode('VECTOR', group.id, {
+      width: 100,
+      height: 100,
+      horizontalConstraint: 'STRETCH',
+      verticalConstraint: 'STRETCH',
+      vectorNetwork: {
+        vertices: [
+          { x: 0, y: 0 },
+          { x: 100, y: 100 }
+        ],
+        segments: [{ start: 0, end: 1, tangentStart: corner, tangentEnd: corner }],
+        regions: []
+      }
+    })
     computeAllLayouts(graph)
 
-    graph.updateNode(row.id, { width: 300, height: 150 })
+    graph.updateNode(row.id, { width: 200, height: 200 })
     computeAllLayouts(graph)
 
-    expect(read()).toEqual([
-      [0, 0, 280, 130],
-      [0, 0, 280, 130],
-      [260, 0, 20, 20]
+    expect(line.vectorNetwork?.vertices).toEqual([
+      { x: 0, y: 0 },
+      { x: 200, y: 200 }
     ])
   })
 

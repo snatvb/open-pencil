@@ -195,26 +195,17 @@ function rememberPlacedSize(frame: SceneNode): void {
   placed.height = frame.height
 }
 
-function huggedAxes(frame: SceneNode): { width: boolean; height: boolean } {
-  const row = frame.layoutMode === 'HORIZONTAL'
-  return {
-    width: (row ? frame.primaryAxisSizing : frame.counterAxisSizing) === 'HUG',
-    height: (row ? frame.counterAxisSizing : frame.primaryAxisSizing) === 'HUG'
-  }
-}
-
-/**
- * In Figma a frame's own Hug grows past an absolute group without moving its layers, while a
- * row that fills the frame or a resize on an axis it does not hug places them (live, 2026-12-16).
- */
-function groupPlacementStart(frame: SceneNode, before: Size): Size {
+/** In Figma a frame's own Hug grows past an absolute group without moving it (live, 2026-12-16). */
+function groupPlacementStart(graph: SceneGraph, frame: SceneNode, before: Size): Size {
   if (frame.layoutMode === 'NONE') {
     return before
   }
-  const hugs = huggedAxes(frame)
+  const parent = frame.parentId ? graph.getNode(frame.parentId) : undefined
+  const hugs = (axis: 'HORIZONTAL' | 'VERTICAL') =>
+    layoutSizingInParent(parent, frame, axis) === 'HUG'
   return {
-    width: hugs.width ? frame.width : before.width,
-    height: hugs.height ? frame.height : before.height
+    width: hugs('HORIZONTAL') ? frame.width : before.width,
+    height: hugs('VERTICAL') ? frame.height : before.height
   }
 }
 
@@ -233,7 +224,13 @@ function constrainChildren(
   for (const child of graph.getChildren(frame.id)) {
     if (frame.layoutMode !== 'NONE' && child.layoutPositioning !== 'ABSOLUTE') continue
     if (FITTED_CONTAINER_TYPES.has(child.type)) {
-      placeLayersInGroup(graph, frame, child, groupPlacementStart(frame, before), computeLayout)
+      placeLayersInGroup(
+        graph,
+        frame,
+        child,
+        groupPlacementStart(graph, frame, before),
+        computeLayout
+      )
       continue
     }
     const size = { width: child.width, height: child.height }
@@ -322,15 +319,17 @@ function writePlanAndListResizedLayouts(
  * to. An axis it does not hug keeps the size it has.
  */
 function hugStart(frame: SceneNode): { width: number; height: number } | null {
-  const hugs = huggedAxes(frame)
-  if (!hugs.width && !hugs.height) {
+  const row = frame.layoutMode === 'HORIZONTAL'
+  const hugsWidth = (row ? frame.primaryAxisSizing : frame.counterAxisSizing) === 'HUG'
+  const hugsHeight = (row ? frame.counterAxisSizing : frame.primaryAxisSizing) === 'HUG'
+  if (!hugsWidth && !hugsHeight) {
     huggedSizes.delete(frame)
     return null
   }
   const hugged = huggedSizes.get(frame)
   return {
-    width: hugs.width && hugged ? hugged.width : frame.width,
-    height: hugs.height && hugged ? hugged.height : frame.height
+    width: hugsWidth && hugged ? hugged.width : frame.width,
+    height: hugsHeight && hugged ? hugged.height : frame.height
   }
 }
 
