@@ -1,6 +1,9 @@
 <script setup lang="ts">
+import { computed } from 'vue'
+
 import { useMessages } from '@open-pencil/vue/i18n'
 
+import IconButton from '@/components/ui/button/IconButton.vue'
 import Tip from '@/components/ui/overlay/Tip.vue'
 
 import type { IssueRowView } from './types'
@@ -12,10 +15,16 @@ const emit = defineEmits<{
   hover: [hovered: boolean]
   fix: []
   ignore: []
+  restore: []
 }>()
 
 const messages = useMessages('design-check')
 const styles = designCheck()
+/** How many action buttons the row shows while hovered or focused: fix, then ignore or restore. */
+const actionCount = computed(() => {
+  if (row.missing) return row.action ? 1 : 0
+  return row.action ? 2 : 1
+})
 </script>
 
 <template>
@@ -29,12 +38,14 @@ const styles = designCheck()
   >
     <button
       type="button"
-      :data-issue-id="row.issue.id"
-      :data-node-id="row.issue.nodeId"
+      :data-issue-id="row.issue?.id"
+      :data-node-id="row.target.nodeId"
+      :data-rule-id="row.target.ruleId"
+      :data-ignored="row.ignored ? '' : undefined"
       :data-selected="row.selected ? '' : undefined"
       :data-missing="row.missing ? '' : undefined"
       :aria-current="row.selected ? 'true' : undefined"
-      :class="styles.row()"
+      :class="styles.row({ actions: actionCount })"
       @click="emit('open')"
     >
       <component :is="row.layerIcon" :class="styles.rowIcon()" aria-hidden="true" />
@@ -48,7 +59,7 @@ const styles = designCheck()
       <span v-if="row.pageLabel" :class="styles.rowTag()" data-slot="page">{{
         row.pageLabel
       }}</span>
-      <span v-if="row.detail" :class="styles.rowDetail()">
+      <span v-if="row.detail" :class="styles.rowDetail({ actions: actionCount })">
         <span
           v-if="row.swatch?.kind === 'color'"
           :class="styles.swatch()"
@@ -68,42 +79,28 @@ const styles = designCheck()
       </span>
     </button>
     <div :class="styles.rowActions()">
-      <Tip v-if="!row.missing" as-child :label="messages.ignoreIssue">
-        <button
-          type="button"
-          :aria-label="messages.ignoreIssue"
-          :class="styles.rowAction({ tone: 'muted' })"
-          data-action="ignore"
-          @click="emit('ignore')"
-        >
-          <icon-lucide-bell-off class="size-3" aria-hidden="true" />
-        </button>
-      </Tip>
-      <Tip v-if="row.action" as-child :label="row.action.label">
-        <button
-          type="button"
-          :aria-label="row.action.label"
-          :class="styles.rowAction()"
-          @click="emit('fix')"
-        >
-          <icon-lucide-link
-            v-if="row.action.kind === 'bind-variable'"
-            class="size-3"
-            aria-hidden="true"
-          />
-          <icon-lucide-frame
-            v-else-if="row.action.kind === 'convert-to-frame'"
-            class="size-3"
-            aria-hidden="true"
-          />
-          <icon-lucide-trash-2
-            v-else-if="row.action.kind === 'delete'"
-            class="size-3"
-            aria-hidden="true"
-          />
-          <icon-lucide-wand-sparkles v-else class="size-3" aria-hidden="true" />
-        </button>
-      </Tip>
+      <IconButton
+        v-if="row.action"
+        size="xs"
+        :label="row.action.label"
+        :class="styles.rowFix()"
+        @click="emit('fix')"
+      >
+        <icon-lucide-link v-if="row.action.kind === 'bind-variable'" class="size-3" />
+        <icon-lucide-frame v-else-if="row.action.kind === 'convert-to-frame'" class="size-3" />
+        <icon-lucide-trash-2 v-else-if="row.action.kind === 'delete'" class="size-3" />
+        <icon-lucide-wand-sparkles v-else class="size-3" />
+      </IconButton>
+      <IconButton
+        v-if="!row.missing"
+        size="xs"
+        :label="row.ignored ? messages.restoreIssue : messages.ignoreIssue"
+        :data-action="row.ignored ? 'restore' : 'ignore'"
+        @click="row.ignored ? emit('restore') : emit('ignore')"
+      >
+        <icon-lucide-eye v-if="row.ignored" class="size-3" />
+        <icon-lucide-eye-off v-else class="size-3" />
+      </IconButton>
     </div>
   </li>
 </template>

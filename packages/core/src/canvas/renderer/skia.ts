@@ -84,6 +84,7 @@ import * as Sections from '#core/canvas/sections'
 import { type EffectPass, renderEffects as renderShadowEffects } from '#core/canvas/shadows/render'
 import * as Shapes from '#core/canvas/shapes'
 import * as Strokes from '#core/canvas/strokes/draw'
+import { TextMatchStage } from '#core/canvas/text-matches/stage'
 import * as TextRender from '#core/canvas/text/draw/text'
 import type { WarmEffect } from '#core/canvas/warm-up'
 import {
@@ -230,7 +231,6 @@ export class SkiaRenderer {
   // Images and the geometry, pictures, and tiles that hold the drawn scene.
   readonly images = createRendererImages()
   viewportImageRendering = false
-  halfFloatLayers = false
   dithering = false
   nodePaths = new NodePathCaches()
   /** Each node's picture of itself with its effects, good for the font generation it was recorded at. */
@@ -279,6 +279,7 @@ export class SkiaRenderer {
   connectorLabelPlaceholder: string | null = null
   /** The marked layers staged in world space, placed anew each frame. */
   readonly issueMarkerStage = new IssueMarkerStage()
+  readonly textMatchStage = new TextMatchStage()
   /** Issue markers placed in the last overlay pass; hit testing reads the same layout. */
   issueMarkers: PlacedIssueMarker[] = []
   /** Status labels drawn in the last label pass; clicks on them open the status menu. */
@@ -973,9 +974,10 @@ export class SkiaRenderer {
     canvas: Canvas,
     node: SceneNode,
     effect: Pick<Effect, 'radius' | 'progressive'>,
-    shape?: Path | null
+    shape?: Path | null,
+    mask?: () => void
   ): void {
-    Effects.applyClippedBlur(this, canvas, node, effect, shape)
+    Effects.applyClippedBlur(this, canvas, node, effect, shape, mask)
   }
 
   destroy(): void {

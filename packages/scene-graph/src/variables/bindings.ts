@@ -4,7 +4,8 @@ import { isEmptyObject, isEqual } from 'es-toolkit/predicate'
 
 import type { SceneGraph } from '../graph'
 import type { Color } from '../primitives'
-import { scaledTextStyleLengths } from '../scaling/node'
+import { instanceScaleFactors } from '../scaling/levels'
+import { textStyleLengthsThrough } from '../scaling/node'
 import type { CharacterStyleOverride, Effect, SceneNode, StyleRun } from '../types'
 import {
   effectBindableProperties,
@@ -20,6 +21,7 @@ import {
 } from './numeric-bindings'
 import { refreshBoundPaints } from './paints'
 import { collectionsResolving } from './resolution'
+import { boundNumberAtScale } from './scale'
 import { resolvedValueBindings } from './shown-values'
 import {
   createStyleBindingLookup,
@@ -140,6 +142,7 @@ function withBoundEffectValue(
 
 /** A bound effect length in an occurrence's coordinates, which are 1:1 outside instances. */
 function scaledLength(
+  graph: SceneGraph,
   length: number | undefined,
   node: SceneNode,
   field: string
@@ -147,7 +150,7 @@ function scaledLength(
   if (length === undefined) {
     return undefined
   }
-  return length * (node.variableBindingScales[field] ?? 1) * node.componentScale
+  return boundNumberAtScale(graph, node, field, length, node.variableBindingScales[field])
 }
 
 /**
@@ -171,7 +174,7 @@ export function resolvedEffectBindings(
     const value =
       target.property === 'color'
         ? graph.resolveColorVariableForNode(node.id, variableId)
-        : scaledLength(graph.resolveNumberVariableForNode(node.id, variableId), node, field)
+        : scaledLength(graph, graph.resolveNumberVariableForNode(node.id, variableId), node, field)
     if (value == null || (typeof value === 'number' && !Number.isFinite(value))) continue
     const next = withBoundEffectValue(effect, target.property, value)
     if (isEqual(next, effect)) continue
@@ -325,7 +328,10 @@ function restyledValues(
   if (!style) {
     return undefined
   }
-  const styleValues = scaledTextStyleLengths(pick(style, NUMERIC_RUN_FIELDS), node.componentScale)
+  const styleValues = textStyleLengthsThrough(
+    pick(style, NUMERIC_RUN_FIELDS),
+    instanceScaleFactors(graph, node)
+  )
   return unboundStyleValues(styleValues, current, bound)
 }
 

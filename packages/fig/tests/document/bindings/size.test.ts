@@ -1,15 +1,13 @@
 import { expect, test } from 'bun:test'
 
-import { applyDocumentLayoutBindings, type SavedBoxes } from '#fig/document/bindings/layout'
+import { NOTHING_SAVED } from '#fig-tests/helpers/bindings/bound-parent'
+import { applyDocumentLayoutBindings } from '#fig/document/bindings/layout'
 import { materializeDocument } from '#fig/document/materialize'
-import { mapValues } from 'es-toolkit/object'
 
 import type { NodeChange } from '@open-pencil/kiwi/fig/codec'
-import { SceneGraph, type SceneNode } from '@open-pencil/scene-graph'
+import { SceneGraph } from '@open-pencil/scene-graph'
 import { setInstanceOverride } from '@open-pencil/scene-graph/instances/overrides'
 import { guid } from '@open-pencil/test-support/fig/guid'
-
-const NOTHING_SAVED: SavedBoxes = { sizes: new Set(), placements: new Set() }
 
 function boundFrame(savedWidth: number, boundWidth: number) {
   const graph = new SceneGraph()
@@ -233,7 +231,7 @@ test('a bound auto layout child places its own absolute children at its bound si
   expect(glyph.width).toBe(16)
 })
 
-test('a bound child placed before its own binding applies takes its bound size at its pinned edge', () => {
+test('a bound child moves with its bound parent at its old size, then takes its bound size from its left', () => {
   const { graph, page, variables } = sizeVariables(40, 30)
   const [frameWidth, edgeWidth] = variables
   const frame = graph.createNode('FRAME', page, {
@@ -248,10 +246,10 @@ test('a bound child placed before its own binding applies takes its bound size a
     boundVariables: { width: edgeWidth.id }
   })
   applyDocumentLayoutBindings(graph, NOTHING_SAVED, [frame, edge])
-  expect(edge).toMatchObject({ x: 5, width: 30 })
+  expect(edge).toMatchObject({ x: -10, width: 30 })
 })
 
-test('a bound child listed before its bound parent still ends at its pinned edge', () => {
+test('a bound child listed before its bound parent still moves at its old size first', () => {
   const { graph, page, variables } = sizeVariables(40, 30)
   const [frameWidth, edgeWidth] = variables
   const frame = graph.createNode('FRAME', page, {
@@ -266,7 +264,7 @@ test('a bound child listed before its bound parent still ends at its pinned edge
     boundVariables: { width: edgeWidth.id }
   })
   applyDocumentLayoutBindings(graph, NOTHING_SAVED, [edge, frame])
-  expect(edge).toMatchObject({ x: 5, width: 30 })
+  expect(edge).toMatchObject({ x: -10, width: 30 })
 })
 
 test('a bound size that resizes a layer still places a child whose size alone Figma saved', () => {
@@ -370,113 +368,6 @@ test('a bound width that resizes a layer still places a nested instance whose si
   expect(placedNested).toMatchObject({ x: 54, width: 10 })
 })
 
-type Constraint = SceneNode['horizontalConstraint']
-
-type BoundSize = { width: number } | { height: number } | { width: number; height: number }
-
-interface LockedChildCase {
-  parent: BoundSize
-  constraints: [Constraint, Constraint]
-  childBinding?: BoundSize
-  locked?: boolean
-  child?: Partial<SceneNode>
-}
-
-function childOfBoundParent({
-  parent,
-  constraints,
-  childBinding = { height: 20 },
-  locked = true,
-  child: props = {}
-}: LockedChildCase) {
-  const graph = new SceneGraph()
-  const collection = graph.createCollection('Sizes')
-  const variable = (name: string, value: number) =>
-    graph.createVariable(name, 'FLOAT', collection.id, value).id
-  const frame = graph.createNode('FRAME', graph.getPages()[0].id, {
-    width: 100,
-    height: 80,
-    boundVariables: mapValues(parent, (value, field) => variable(`Frame ${field}`, value))
-  })
-  const [horizontalConstraint, verticalConstraint] = constraints
-  const child = graph.createNode('RECTANGLE', frame.id, {
-    x: 10,
-    y: 10,
-    width: 40,
-    height: 20,
-    horizontalConstraint,
-    verticalConstraint,
-    targetAspectRatio: locked ? { x: 2, y: 1 } : null,
-    boundVariables: mapValues(childBinding, (value, field) => variable(`Child ${field}`, value)),
-    ...props
-  })
-  applyDocumentLayoutBindings(graph, NOTHING_SAVED, [frame, child])
-  return child
-}
-
-const WIDER = { width: 200 }
-const TALLER = { height: 160 }
-const BOTH = { ...WIDER, ...TALLER }
-
-test.each([
-  ['wider', 'STRETCH', 'MIN', WIDER, { height: 20 }, { x: 10, y: 10, width: 140, height: 70 }],
-  ['wider', 'SCALE', 'MIN', WIDER, { height: 20 }, { x: 20, y: 10, width: 80, height: 40 }],
-  ['taller', 'MIN', 'STRETCH', TALLER, { width: 40 }, { x: 10, y: 10, width: 200, height: 100 }],
-  ['taller', 'MIN', 'SCALE', TALLER, { width: 40 }, { x: 10, y: 20, width: 80, height: 40 }],
-  ['both', 'STRETCH', 'MIN', BOTH, { height: 20 }, { width: 140, height: 70 }],
-  ['both', 'MIN', 'SCALE', BOTH, { width: 40 }, { width: 80, height: 40 }]
-] satisfies [
-  string,
-  Constraint,
-  Constraint,
-  LockedChildCase['parent'],
-  LockedChildCase['childBinding'],
-  object
-][])(
-  'a locked child bound to its own size keeps its ratio when its bound parent grows %s (%s/%s)',
-  (_growth, horizontal, vertical, parent, childBinding, box) => {
-    const child = childOfBoundParent({ parent, constraints: [horizontal, vertical], childBinding })
-    expect(child).toMatchObject(box)
-  }
-)
-
-test('a locked child bound to a new size takes it when a bound parent resizes it', () => {
-  const child = childOfBoundParent({
-    parent: WIDER,
-    constraints: ['STRETCH', 'MIN'],
-    childBinding: { height: 30 }
-  })
-  expect(child.height).toBe(30)
-})
-
-test('a child bound to its own width stretches with a bound parent', () => {
-  const child = childOfBoundParent({
-    parent: WIDER,
-    constraints: ['STRETCH', 'MIN'],
-    childBinding: { width: 40 },
-    locked: false
-  })
-  expect(child).toMatchObject({ x: 10, width: 140, height: 20 })
-})
-
-test('a locked child bound within float noise of its own size keeps its ratio', () => {
-  const child = childOfBoundParent({
-    parent: WIDER,
-    constraints: ['STRETCH', 'MIN'],
-    child: { height: Math.fround(20.000001) }
-  })
-  expect(child).toMatchObject({ width: 140, height: 70 })
-})
-
-test('a locked child bound to a missing variable keeps that side when a bound parent resizes it', () => {
-  const child = childOfBoundParent({
-    parent: WIDER,
-    constraints: ['STRETCH', 'MIN'],
-    child: { boundVariables: { height: 'VariableID:missing' } }
-  })
-  expect(child).toMatchObject({ x: 10, width: 140, height: 20 })
-})
-
 test('a bound child keeps the size its instance overrides when a bound parent resizes it', () => {
   const { graph, page, variables } = sizeVariables(64, 20)
   const [frameWidth, barWidth] = variables
@@ -499,18 +390,102 @@ test('a bound child keeps the size its instance overrides when a bound parent re
   expect(bar.width).toBe(44)
 })
 
-test.each([
-  ['STRETCH', { x: 10, width: 60, height: 30 }],
-  ['MAX', { x: 90, width: 60, height: 30 }],
-  ['CENTER', { x: 50, width: 60, height: 30 }]
-] satisfies [Constraint, object][])(
-  'a locked child bound to a new height keeps its ratio when a bound parent grows wider (%s)',
-  (horizontal, box) => {
-    const child = childOfBoundParent({
-      parent: WIDER,
-      constraints: [horizontal, 'MIN'],
-      childBinding: { height: 30 }
-    })
-    expect(child).toMatchObject(box)
-  }
-)
+function labelUnderBoundBox(
+  saved: (box: number, label: number) => NodeChange['derivedSymbolData']
+) {
+  const [sizes, regular, compact, height, card, box, label, outer] = [3, 10, 11, 4, 5, 6, 7, 8]
+  const at = (y: number) => ({ m00: 1, m01: 0, m02: 0, m10: 0, m11: 1, m12: y })
+  const under = (parent: number, position: string) => ({
+    parentIndex: { guid: guid(parent), position }
+  })
+  const changes = [
+    { guid: guid(1), type: 'DOCUMENT' },
+    { guid: guid(2), type: 'CANVAS', ...under(1, '!') },
+    {
+      guid: guid(sizes),
+      type: 'VARIABLE_SET',
+      variableSetModes: [
+        { id: guid(regular), name: 'Regular', sortPosition: 'a' },
+        { id: guid(compact), name: 'Compact', sortPosition: 'b' }
+      ]
+    },
+    {
+      guid: guid(height),
+      type: 'VARIABLE',
+      variableResolvedType: 'FLOAT',
+      variableSetID: { guid: guid(sizes) },
+      variableDataValues: {
+        entries: [
+          [regular, 24],
+          [compact, 20]
+        ].map(([mode, value]) => ({
+          modeID: guid(mode),
+          variableData: { dataType: 'FLOAT', value: { floatValue: value } }
+        }))
+      }
+    },
+    { guid: guid(card), type: 'SYMBOL', size: { x: 24, y: 24 }, ...under(2, 'a') },
+    {
+      guid: guid(box),
+      type: 'FRAME',
+      size: { x: 24, y: 24 },
+      transform: at(0),
+      ...under(card, 'a'),
+      variableConsumptionMap: {
+        entries: [
+          {
+            variableField: 'HEIGHT',
+            variableData: { dataType: 'ALIAS', value: { alias: { guid: guid(height) } } }
+          }
+        ]
+      }
+    },
+    {
+      guid: guid(label),
+      type: 'ROUNDED_RECTANGLE',
+      size: { x: 24, y: 10 },
+      transform: at(14),
+      horizontalConstraint: 'STRETCH',
+      verticalConstraint: 'MAX',
+      ...under(box, 'a')
+    },
+    {
+      guid: guid(outer),
+      type: 'INSTANCE',
+      size: { x: 24, y: 24 },
+      transform: at(0),
+      ...under(2, 'b'),
+      symbolData: { symbolID: guid(card), symbolOverrides: [] },
+      variableModeBySetMap: {
+        entries: [{ variableSetID: { guid: guid(sizes) }, variableModeID: guid(compact) }]
+      },
+      derivedSymbolData: saved(box, label)
+    }
+  ] as NodeChange[]
+  const { graph, sources } = materializeDocument(changes, [], { derivedBounds: true })
+  const [placedBox] = graph.getChildren(sources.get(`1:${outer}`) ?? '')
+  const [placedLabel] = graph.getChildren(placedBox.id)
+  return { box: placedBox, label: placedLabel }
+}
+
+const LABEL_SAVED_AT_10 = { m00: 1, m01: 0, m02: 0, m10: 0, m11: 1, m12: 10 }
+
+test('a bound height that resizes a layer leaves a child where Figma saved its position alone', () => {
+  // Figma saves only what changed: the label kept its width, so its position alone.
+  const { box, label } = labelUnderBoundBox((boxId, labelId) => [
+    { guidPath: { guids: [guid(boxId), guid(labelId)] }, transform: LABEL_SAVED_AT_10 }
+  ])
+  expect(box.height).toBe(20)
+  expect(label).toMatchObject({ y: 10, width: 24, height: 10 })
+})
+
+test('a size-only record after a saved position keeps the child where Figma saved it', () => {
+  const { label } = labelUnderBoundBox((boxId, labelId) => {
+    const guidPath = { guids: [guid(boxId), guid(labelId)] }
+    return [
+      { guidPath, transform: LABEL_SAVED_AT_10 },
+      { guidPath, size: { x: 24, y: 10 } }
+    ]
+  })
+  expect(label).toMatchObject({ y: 10, width: 24, height: 10 })
+})

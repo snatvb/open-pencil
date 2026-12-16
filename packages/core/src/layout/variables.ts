@@ -1,10 +1,9 @@
-import { pick } from 'es-toolkit'
+import { compact, pick } from 'es-toolkit'
 
 import type { ConstraintType, SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { SIZE_FIELDS } from '@open-pencil/scene-graph/fields'
 import {
   fitEnclosingGroups,
-  fitGroupsAroundLayers,
   type GroupFit,
   type GroupFitOptions
 } from '@open-pencil/scene-graph/group-bounds'
@@ -83,7 +82,8 @@ function fitGroupsUpTheTree(
   const passes = resizedLayers.reduce((deepest, id) => Math.max(deepest, depth(id)), 0)
   let resized = resizedLayers
   for (let pass = 0; pass < passes && resized.length > 0; pass++) {
-    const fit = fitGroupsAroundLayers(graph, resized, groupFit)
+    const parentIds = compact(resized.map((id) => graph.getNode(id)?.parentId))
+    const fit = fitEnclosingGroups(graph, parentIds, groupFit)
     if (!fit) {
       return
     }

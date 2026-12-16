@@ -1,14 +1,18 @@
+import { uniq } from 'es-toolkit/array'
+
 import type { SceneGraph } from '../graph'
 import { changesMoreThanStrokeLines } from '../strokes'
 import type { SceneNode } from '../types'
 import { INSTANCE_OVERRIDE_FIELDS } from './fields'
 import { findInstanceAncestor } from './main-component'
 import {
+  bindingOverrideField,
   cloneInstanceOverrideState,
   deleteInstanceOverride,
   editedOverrideValue,
   getInstanceOverride,
   hasInstanceOverride as hasNodeInstanceOverride,
+  overriddenBindingField,
   picksNoLongerHeld,
   setInstanceOverride,
   variableModeOverrideCollection,
@@ -20,9 +24,47 @@ import {
  * layer's line fields say override those fields, not the paints (`changesMoreThanStrokeLines`).
  */
 export function instanceOverrideFields(node: SceneNode, changes: Partial<SceneNode>): string[] {
-  const fields = [...Object.keys(changes), ...pickedVariableModeFields(node, changes)]
-  if (!changes.strokes || changesMoreThanStrokeLines(node, changes)) return fields
-  return fields.filter((field) => field !== 'strokes')
+  const keys = Object.keys(changes)
+  const fields =
+    !changes.strokes || changesMoreThanStrokeLines(node, changes)
+      ? keys
+      : keys.filter((field) => field !== 'strokes')
+  return [
+    ...fields,
+    ...pickedVariableModeFields(node, changes),
+    ...bindingOverrideFields(node, changes)
+  ]
+}
+
+/**
+ * The override field of each binding `changes` sets or removes on the layer, which an edit claims
+ * beside `boundVariables`, as `unbindVariable` does, so the layer's other bindings keep following
+ * the component.
+ */
+export function bindingOverrideFields(node: SceneNode, changes: Partial<SceneNode>): string[] {
+  const bindings = changes.boundVariables
+  if (!bindings) return []
+  return uniq([...Object.keys(node.boundVariables), ...Object.keys(bindings)])
+    .filter((field) => node.boundVariables[field] !== bindings[field])
+    .map(bindingOverrideField)
+}
+
+/**
+ * Drops `field` from every instance that claims it for the layer, as a binding authored on the
+ * layer takes over from a literal value its instance kept.
+ */
+export function forgetInstanceOverride(graph: SceneGraph, nodeId: string, field: string): void {
+  graph.closest(nodeId, (owner) => {
+    if (
+      owner.type === 'INSTANCE' &&
+      hasNodeInstanceOverride(owner.instanceOverrides, owner.id, nodeId, field)
+    ) {
+      const overrides = cloneInstanceOverrideState(owner.instanceOverrides)
+      deleteInstanceOverride(overrides, owner.id, nodeId, field)
+      graph.updateNode(owner.id, { instanceOverrides: overrides })
+    }
+    return false
+  })
 }
 
 export function pickedVariableModeFields(node: SceneNode, changes: Partial<SceneNode>): string[] {
@@ -51,7 +93,8 @@ function unpickedVariableModes(
 function overridable(field: string): boolean {
   return (
     (INSTANCE_OVERRIDE_FIELDS as readonly string[]).includes(field) ||
-    variableModeOverrideCollection(field) !== undefined
+    variableModeOverrideCollection(field) !== undefined ||
+    overriddenBindingField(field) !== null
   )
 }
 

@@ -258,6 +258,8 @@ function defaultFields(type: NodeType) {
     minHeight: null,
     maxHeight: null,
     targetAspectRatio: null,
+    relativeWidth: null,
+    relativeHeight: null,
     connectorStart: null,
     connectorEnd: null,
     connectorLineType: 'ELBOWED',

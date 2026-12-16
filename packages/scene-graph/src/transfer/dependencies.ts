@@ -5,6 +5,7 @@ import { transitionVariableIds } from '../behaviours/transition'
 import type { SceneGraph } from '../graph'
 import { imagePaintHashes } from '../images'
 import { overriddenBindingField } from '../instances/overrides'
+import { lottieSourceImages } from '../lottie/model'
 import { keyframeVariableIds } from '../motion/variables'
 import { shaderEffectImages } from '../shaders/model'
 import { referencedStyleIds, sharedStyleLayers } from '../shared-styles'
@@ -66,7 +67,8 @@ export function layerImageHashes(node: SceneNode): string[] {
         ...(run.style.textDecorationFills ?? [])
       ])
     ]),
-    ...shaderEffectImages(node.effects)
+    ...shaderEffectImages(node.effects),
+    ...lottieSourceImages(node)
   ]
 }
 

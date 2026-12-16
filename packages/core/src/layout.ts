@@ -19,7 +19,7 @@ import {
 import { routeShownConnectors } from './layout/connectors'
 import { usesDetachedDerivedLayout } from './layout/derived'
 import { applyEffectiveGeneratedTextLayout } from './layout/effective-generated-text'
-import { insertFlowBox, mayShrinkPastPadding, setFlexFlow, setFlowEdges } from './layout/flow-edges'
+import { insertFlowBox, setFlexFlow, setFlowEdges } from './layout/flow-edges'
 import { buildGridTree, createGridChildNode } from './layout/grid'
 import { configureChildAsLeaf } from './layout/leaf'
 import { sizeAutoResizingText } from './layout/text/auto-resize'
@@ -50,12 +50,7 @@ export {
 } from './layout/text/measurement'
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { connectorsAffectedBy, layoutConnector } from '@open-pencil/scene-graph/connectors'
-import {
-  heldHugAxes,
-  inLayoutFlow,
-  layoutSizing,
-  layoutSizingInParent
-} from '@open-pencil/scene-graph/layout'
+import { heldHugAxes, inLayoutFlow, layoutSizing } from '@open-pencil/scene-graph/layout'
 import {
   createSceneMutationImpact,
   recordSceneMutations
@@ -66,6 +61,8 @@ import {
   alignCappedFill,
   applyMinMaxConstraints,
   applyLockedAspectRatio,
+  applyRelativeSize,
+  atObliqueShares,
   configureAbsoluteChild,
   createLayoutNode,
   mapAlignSelf,
@@ -200,13 +197,14 @@ export function layOutPreparedText(
 export function layOutScopesOnce(
   graph: SceneGraph,
   scopes: readonly string[],
-  relaidInstances: ReadonlySet<string> = new Set()
+  relaidInstances: ReadonlySet<string> = new Set(),
+  boundaries?: ReadonlySet<string>
 ): void {
   const depths = new Map<string, number>()
   for (const id of scopes) {
     computeSubtreeLayouts(graph, id, relaidInstances)
     const chain: SceneNode[] = []
-    for (let node = graph.getNode(id); node?.parentId;) {
+    for (let node = graph.getNode(id); node?.parentId && !boundaries?.has(node.id);) {
       const parent = graph.getNode(node.parentId)
       // An imported instance keeps the layout its file saved, so nothing above it moves either.
       if (!parent || (preservesImportedInstanceLayout(parent) && !relaidInstances.has(parent.id)))
@@ -383,21 +381,23 @@ function buildFlexTree(
   if (heldAxes.includes('height')) root.style.height = frame.height
 
   configureFlexContainer(root, frame, direction)
-  const takesPadding = mayShrinkPastPadding(root, frame, () => false)
-  insertFlexChildren(root, frame, graph, direction, sizeAlone, takesPadding)
+  const box = insertFlowBox(root, frame, {
+    width: layoutSizing(graph, frame, 'HORIZONTAL'),
+    height: layoutSizing(graph, frame, 'VERTICAL')
+  })
+  insertFlexChildren(root, box, frame, graph, direction, sizeAlone)
 
   return root
 }
 
 function insertFlexChildren(
   parentNode: LayoutNode,
+  box: LayoutNode,
   parent: SceneNode,
   graph: SceneGraph,
   direction: 'LTR' | 'RTL',
-  sizeAlone: SizeAlone,
-  takesPadding: boolean
+  sizeAlone: SizeAlone
 ): void {
-  const box = insertFlowBox(parentNode, parent, takesPadding)
   const flow: LayoutNode[] = []
   const sizedAcross = once(() => parentSizedAcross(graph, parent))
   for (const listed of graph.getChildren(parent.id)) {
@@ -410,8 +410,9 @@ function insertFlexChildren(
     } else if (!inLayoutFlow(child)) {
       item.style.display = 'none'
     } else {
-      const laidOut = asTurnedInLayout(child, parent)
+      const laidOut = asTurnedInLayout(atObliqueShares(item, graph, child), parent)
       configureInFlowChild(item, laidOut, parent, graph, direction, sizeAlone)
+      applyRelativeSize(item, graph, child)
       measureTurnedText(item, child)
       holdFillMinimum(item, laidOut, parent)
       alignCappedFill(item, laidOut, parent, sizedAcross)
@@ -472,12 +473,10 @@ function configureChildAsGrid(
   item.style.display = 'grid'
   item.style.direction = direction === 'RTL' ? 'rtl' : 'ltr'
 
-  if (child.gridTemplateColumns.length > 0) {
+  if (child.gridTemplateColumns.length > 0)
     item.style.gridTemplateColumns = child.gridTemplateColumns.map(mapGridTrack)
-  }
-  if (child.gridTemplateRows.length > 0) {
+  if (child.gridTemplateRows.length > 0)
     item.style.gridTemplateRows = child.gridTemplateRows.map(mapGridTrack)
-  }
 
   item.style.columnGap = child.gridColumnGap
   item.style.rowGap = child.gridRowGap
@@ -560,13 +559,7 @@ function configureChildAsAutoLayout(
   if (heldAxes.includes('width') && widthSizing === 'HUG') item.style.width = child.width
   if (heldAxes.includes('height') && heightSizing === 'HUG') item.style.height = child.height
 
-  const takesPadding =
-    child.shrinksPastPadding &&
-    mayShrinkPastPadding(
-      item,
-      child,
-      (axis) =>
-        layoutSizingInParent(parent, child, axis === 'width' ? 'HORIZONTAL' : 'VERTICAL') === 'FILL'
-    )
-  insertFlexChildren(item, child, graph, direction, sizeAlone, takesPadding)
+  applyRelativeSize(item, graph, child)
+  const box = insertFlowBox(item, child, { width: widthSizing, height: heightSizing }, parent)
+  insertFlexChildren(item, box, child, graph, direction, sizeAlone)
 }

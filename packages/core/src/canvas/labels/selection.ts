@@ -30,7 +30,8 @@ function accumulateSelectionBounds(
     .map((id) => graph.getNode(id))
     .filter((node): node is SceneNode => node !== undefined)
   const geometry = createSceneGeometry(graph, overlays?.rotationPreview, overlays?.motion)
-  return { nodes, ...rectToVisualBounds(selectionBounds(geometry, nodes)) }
+  const bounds = selectionBounds(geometry, nodes)
+  return { nodes, ...rectToVisualBounds(bounds) }
 }
 
 function drawSizePill(

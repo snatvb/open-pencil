@@ -2,6 +2,7 @@ import { isEqual } from 'es-toolkit/predicate'
 
 import type { NodeCloneMode } from '../copy'
 import type { SceneGraph } from '../graph'
+import { fitPlacedBooleans } from '../group-bounds'
 import {
   collectResizeDescendants,
   computeConstrainedResizeChanges,
@@ -20,6 +21,7 @@ import {
 } from '../variables/paints'
 import { collectionsReachedBy } from '../variables/reach'
 import { keepOwnContentSize } from './content-size'
+import { sourceInTargetCoordinates } from './coordinates'
 import {
   createInstanceSyncContext,
   groupCopyRemovals,
@@ -45,13 +47,13 @@ import {
   isProtectedSyncField,
   syncBindingFields
 } from './protection'
+import { keepOwnShareSizes } from './shares'
 import { followComponentLayers, type KeepsBoundVariant } from './swap'
 import { modesOfSwappedInstance } from './swapped-modes'
 import {
   applySyncedStrokeLines,
   cloneChildrenWithMapping,
   copyProp,
-  sourceInTargetCoordinates,
   syncChildren,
   updateSyncedProps
 } from './sync'
@@ -80,6 +82,8 @@ export { keepUsedMainComponents, unusedKeptComponents, usedMainComponents } from
 export { hasInstanceOverride } from './enclosing-overrides'
 export { findInstanceAncestor, instanceMainComponent } from './main-component'
 export {
+  bindingOverrideFields,
+  forgetInstanceOverride,
   instanceOverrideFields,
   pickedVariableModeFields,
   recordInstanceOverride
@@ -154,8 +158,10 @@ function placeCopiedChildrenForSize(
     const changes = computeConstrainedResizeChanges(graph, instance.id, from, instance, originals)
     const resizesLayout = [...changes].some(([id, change]) => resizesLayoutFrame(graph, id, change))
     for (const [id, change] of changes) writeChanged(graph, id, change)
-    if (!resizesLayout) return
+    if (!resizesLayout) break
   }
+  // The booleans placed take their results' boxes, as a resize of the instance gives them.
+  fitPlacedBooleans(graph, originals)
 }
 
 function resizesLayoutFrame(graph: SceneGraph, id: string, change: Partial<SceneNode>): boolean {
@@ -394,7 +400,7 @@ export function swapInstanceComponent(
   const replaced = instanceMainComponent(graph, instance)
   adoptTemplateOverrides(graph, instance, keepsInheritedOverrides ? undefined : replaced)
   const nested = recordNestedSwap(graph, instance, componentId, authored)
-  const source = sourceInTargetCoordinates(component, instance.componentScale)
+  const source = sourceInTargetCoordinates(component, instance.componentScale, instance)
   const own = ownSyncedProps(graph, instance, source)
   const modes = own.kept('variableModes')
     ? modesOfSwappedInstance(graph, instance, replaced, source)
@@ -472,6 +478,7 @@ function ownSyncedProps(
       copyProp(updates, source, key)
     }
   }
+  keepOwnShareSizes(graph, updates, instance)
   return { updates, kept }
 }
 
@@ -542,7 +549,7 @@ function syncInstancesOf(
     withSyncedStyleBindings(graph, () => {
       groupCopyRemovals(graph, (removals) => {
         for (const instance of instances) {
-          const source = sourceInTargetCoordinates(component, instance.componentScale)
+          const source = sourceInTargetCoordinates(component, instance.componentScale, instance)
           const { updates, kept } = ownSyncedProps(graph, instance, source)
           // An instance that hugs its layers sizes to what it shows, not to the component.
           keepOwnContentSize(graph, updates, instance, source)

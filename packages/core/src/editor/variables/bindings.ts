@@ -1,4 +1,4 @@
-import { fixSideBoundToVariable } from '@open-pencil/scene-graph/variables'
+import { adjustLayerForNewBinding } from '@open-pencil/scene-graph/variables'
 
 import { layoutGroupFitOptions } from '#core/canvas/boolean'
 import { recordEdit } from '#core/editor/history/edit'
@@ -27,7 +27,7 @@ export function createVariableBindingActions(ctx: EditorContext) {
         ctx.graph.unbindVariable(nodeId, path)
       } else {
         ctx.graph.bindVariable(nodeId, path, variableId)
-        fixSideBoundToVariable(ctx.graph, nodeId, path)
+        adjustLayerForNewBinding(ctx.graph, nodeId, path)
       }
       refreshBindings(nodeId)
     })

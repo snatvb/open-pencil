@@ -7,6 +7,7 @@ import { createSelectedNodeState } from '@open-pencil/vue/editor/selection-state
 import { createDocumentExportActions } from '@/app/document/export'
 import { createDocumentIOActions } from '@/app/document/io'
 import { createDesignCheck } from '@/app/editor/design-check/session'
+import { createFind } from '@/app/editor/find/session'
 import { createFlashActions } from '@/app/editor/flash'
 import { createMobileClipboardActions } from '@/app/editor/mobile-clipboard'
 import type { EditorPreparationController } from '@/app/editor/preparation/controller'
@@ -62,6 +63,7 @@ export function createEditorStoreModules(
   const mobileClipboard = createMobileClipboardActions(editor)
   const profiler = createProfilerActions(editor)
   const designCheck = createDesignCheck(editor, state, switchPage)
+  const find = createFind(editor, state, switchPage)
   // A document opens with the panels its kind starts with: a board on the canvas alone.
   watch(
     () => state.documentKind,
@@ -78,6 +80,8 @@ export function createEditorStoreModules(
     importDOMText: documentIO.importDOMText,
     fitCurrentPageToViewport: documentIO.fitCurrentPageToViewport,
     hasUnsavedChanges: documentIO.hasUnsavedChanges,
+    /** Unsaved edits to the visible graph, excluding the installation of imported layers. */
+    hasUnsavedDocumentEdits: documentIO.hasUnsavedDocumentEdits,
     lastEditedAt: documentIO.lastEditedAt,
     renameDocument: documentIO.renameDocument,
     /** Calls back with each name the person gives the document. */
@@ -116,8 +120,10 @@ export function createEditorStoreModules(
     startWatchingCurrentFile: documentIO.startWatchingCurrentFile,
     reloadFromDisk: documentIO.reloadFromDisk,
     designCheck,
+    find,
     dispose: () => {
       designCheck.dispose()
+      find.dispose()
       editor.releaseGraphResources()
       editor.dispose()
       editor.clearPageViewports()

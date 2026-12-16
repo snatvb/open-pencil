@@ -1,10 +1,11 @@
 import { isEqual } from 'es-toolkit/predicate'
 
+import { resizedChildRect } from '../constraints'
 import { copyDerivedGlyphs, markCopySource } from '../copy'
 import { TEXT_SHAPING_FIELDS } from '../fields/text'
 import type { SceneGraph } from '../graph'
 import { layoutSizing } from '../layout/sizing'
-import { resizedChildRect, resizedGeometryChanges } from '../resize'
+import { resizedGeometryChanges } from '../resize'
 import type { SceneNode } from '../types'
 
 const SAVED_TEXT_BOX_FIELDS = ['width', 'height', 'textAutoResize', 'maxLines', 'textTruncation']

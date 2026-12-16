@@ -4,7 +4,6 @@ import { isEqual } from 'es-toolkit/predicate'
 import { cloneNodeProps, copyEffects, copyFills, copyStrokes, copyStyleRuns } from '../copy'
 import type { NodeCloneMode } from '../copy'
 import type { SceneGraph } from '../graph'
-import { scaleNodeChanges } from '../scaling/node'
 import { ownsSlotContent, slotPropertyId } from '../slots/frames'
 import {
   STROKE_LINE_FIELDS,
@@ -19,10 +18,10 @@ import {
   copyAppliedBoundPaints,
   keepCopyBoundPaints
 } from '../variables/paints'
-import { scaleVariableBindingUnits } from '../variables/units'
 import { applyEnclosingAssignments, assignedFieldValues, propertyDrivenFields } from './assignments'
 import { syncedContentMarks } from './content-marks'
 import { keepOwnContentSize, remeasureChangedText, type SyncedPlacement } from './content-size'
+import { sourceInTargetCoordinates } from './coordinates'
 import {
   createInstanceSyncContext,
   hasUnplacedCopiesBelow,
@@ -30,18 +29,16 @@ import {
   unplacedCopy,
   type InstanceSyncContext
 } from './copies'
+import { sourceWithEffectiveComponent } from './effective-source'
 import { INSTANCE_SYNC_FIELD_OWNERS, INSTANCE_SYNC_FIELDS } from './fields'
-import {
-  followSourceVariant,
-  showsBoundVariant,
-  sourceWithEffectiveComponent
-} from './main-component'
+import { followSourceVariant, showsBoundVariant } from './main-component'
 import { matchFallbackChildren, matchLinkedChildren } from './matching'
 import {
   copiedComponentLayerId,
   hasInstanceOverride as hasNodeInstanceOverride,
   type InstanceOverrideState
 } from './overrides'
+import { followPathLettering } from './path-lettering'
 import { fitCopiedGroup, PLACEMENT_FIELDS, placedByConstraints } from './placement'
 import {
   childBindingProtection,
@@ -99,17 +96,6 @@ export function copyProp(
   }
 }
 
-export function sourceInTargetCoordinates(source: SceneNode, targetScale: number): SceneNode {
-  const factor = targetScale / source.componentScale
-  if (!Number.isFinite(factor) || factor <= 0) throw new Error('Invalid component coordinate scale')
-  if (factor === 1) return source
-  return {
-    ...source,
-    ...scaleNodeChanges(source, factor, true),
-    ...scaleVariableBindingUnits(source, factor)
-  }
-}
-
 const SYNCED_FIELDS = INSTANCE_SYNC_FIELDS.filter((key) => key !== 'boundVariables').map((key) => ({
   key,
   owner: INSTANCE_SYNC_FIELD_OWNERS[key],
@@ -162,7 +148,9 @@ export function updateSyncedProps(
   target: SceneNode,
   updates: Partial<SceneNode>,
   /** A field the copy keeps as its own, which the sync leaves as it is. */
-  kept: (field: string) => boolean = () => false
+  kept: (field: string) => boolean = () => false,
+  /** The component's layer, whose letters a text on a path takes while it looks the same. */
+  source?: SceneNode
 ): void {
   resolveBoundNumbersInPlace(graph, target, updates, kept)
   resolveBoundValuesInPlace(graph, target, updates, kept)
@@ -172,6 +160,8 @@ export function updateSyncedProps(
   }
   // After the copy's own bound paints, which can bring its strokes into the write.
   applySyncedStrokeLines(target, updates, kept)
+  // Once the copy's words, style, and strokes are its own: a variable can resolve otherwise here.
+  if (source) followPathLettering(updates, target, source)
   let changed: Partial<SceneNode> | undefined
   for (const key of Object.keys(updates)) {
     const current = target[key as keyof SceneNode]
@@ -326,7 +316,7 @@ export function syncCopy(
           sourceWithEffectiveComponent(graph, compChild, instChild),
           instChild
         )
-  const source = sourceInTargetCoordinates(keepModes(effectiveSource), componentScale)
+  const source = sourceInTargetCoordinates(keepModes(effectiveSource), componentScale, instChild)
   // Which properties a layer serves is the component's to say; a slot or exposed layer
   // created on the component becomes one in every instance.
   const updates: Partial<SceneNode> = {}
@@ -364,7 +354,7 @@ export function syncCopy(
   keepOwnContentSize(graph, updates, instChild, source, placement)
   // The path is drawn at the size the copy ends up with, which content sizing can keep as its own.
   followVectorGeometry(updates, instChild, source)
-  updateSyncedProps(graph, instChild, updates, kept)
+  updateSyncedProps(graph, instChild, updates, kept, source)
   return placement.placed !== source
 }
 
