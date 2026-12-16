@@ -213,3 +213,75 @@ describe('a nested instance a mode switch swaps along with its variant', () => {
     expect([placedPicture().width, placedPicture().height]).toEqual([60, 60])
   })
 })
+
+function dotInHolder() {
+  const editor = createEditor()
+  const { graph } = editor
+  const page = editor.state.currentPageId
+  const density = graph.createCollection('Density')
+  const roomy = expectDefined(graph.createMode(density.id, 'Roomy'))
+  const size = graph.createVariable('Size', 'STRING', density.id, 'sm')
+  size.valuesByMode[roomy] = 'lg'
+  const side = graph.createVariable('Side', 'FLOAT', density.id, 48)
+  side.valuesByMode[roomy] = 56
+  const dots = graph.createNode('COMPONENT_SET', page, {
+    name: 'Dot',
+    componentPropertyDefinitions: [
+      { id: 'dot:size', name: 'Size', type: 'VARIANT', defaultValue: '' }
+    ]
+  })
+  const dot = (value: string, length: number) =>
+    graph.createNode('COMPONENT', dots.id, {
+      name: `Size=${value}`,
+      width: length,
+      height: length,
+      componentPropertyValues: { Size: value }
+    })
+  const smallDot = dot('sm', 48)
+  const largeDot = dot('lg', 56)
+  const card = graph.createNode('COMPONENT', page, { name: 'Card', width: 100, height: 100 })
+  const holder = graph.createNode('FRAME', card.id, {
+    name: 'Holder',
+    width: 48,
+    height: 48,
+    boundVariables: { width: side.id, height: side.id }
+  })
+  const dotInCard = expectDefined(
+    graph.createInstance(smallDot.id, holder.id, {
+      name: 'Dot',
+      horizontalConstraint: 'STRETCH',
+      verticalConstraint: 'STRETCH',
+      variantBindings: { 'dot:size': size.id }
+    })
+  )
+  recordInstanceOverride(graph, dotInCard.id, ['width', 'height'])
+  const placed = expectDefined(graph.createInstance(card.id, page, { x: 500 }))
+  const placedHolder = () => expectDefined(graph.getChildren(placed.id)[0])
+  const placedDot = () => expectDefined(graph.getChildren(placedHolder().id)[0])
+  const setMode = (modeId: string) =>
+    editor.updateNodeWithUndo(placed.id, { variableModes: { [density.id]: modeId } })
+  return { graph, density, roomy, largeDot, placedHolder, placedDot, setMode }
+}
+
+describe('a nested instance that keeps its own size through a mode swap', () => {
+  test('stretches with the frame the mode resizes, as in Figma', () => {
+    const { graph, roomy, largeDot, placedHolder, placedDot, setMode } = dotInHolder()
+
+    setMode(roomy)
+
+    expect([placedHolder().width, placedHolder().height]).toEqual([56, 56])
+    expect(instanceMainComponent(graph, placedDot())?.id).toBe(largeDot.id)
+    expect([placedDot().width, placedDot().height]).toEqual([56, 56])
+  })
+
+  test('shrinks back with the frame when the mode switches back', () => {
+    const { density, roomy, placedDot, setMode } = dotInHolder()
+
+    setMode(roomy)
+    const grown = [placedDot().width, placedDot().height]
+    setMode(density.defaultModeId)
+
+    expect(grown).toEqual([56, 56])
+    expect([placedDot().width, placedDot().height]).toEqual([48, 48])
+  })
+})

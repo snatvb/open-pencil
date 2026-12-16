@@ -268,15 +268,26 @@ function placeOwnLayers(
 type Side = (typeof SIZE_FIELDS)[number]
 
 /**
- * The sides bindings set: a bound side, the side a locked ratio sizes from it, and both sides of
- * an instance a mode swapped, which take its variant's size as in Figma.
+ * The sides bindings set: a bound side, the side a locked ratio sizes from it, and the sides of an
+ * instance a mode swapped that take its variant's size as in Figma.
  */
 function sidesBindingsFix(graph: SceneGraph, pass: BindingPass, layer: SceneNode): Side[] {
-  if (pass.swapped.has(layer.id)) {
-    return [...SIZE_FIELDS]
-  }
   const written = pass.updates.get(layer.id) ?? {}
-  return SIZE_FIELDS.filter((side) => boundToVariable(graph, layer, side) || side in written)
+  return SIZE_FIELDS.filter(
+    (side) =>
+      takesVariantSize(graph, pass, layer, side) ||
+      boundToVariable(graph, layer, side) ||
+      side in written
+  )
+}
+
+function takesVariantSize(
+  graph: SceneGraph,
+  pass: BindingPass,
+  layer: SceneNode,
+  side: Side
+): boolean {
+  return pass.swapped.has(layer.id) && !hasInstanceOverride(graph, layer.id, side)
 }
 
 function boundToVariable(graph: SceneGraph, layer: SceneNode, side: Side): boolean {
@@ -289,10 +300,9 @@ function boundToVariable(graph: SceneGraph, layer: SceneNode, side: Side): boole
 
 /** A side that follows a locked ratio still stretches first, as Figma sizes it after placing. */
 function sidesBindingsPin(graph: SceneGraph, pass: BindingPass, layer: SceneNode): Side[] {
-  if (pass.swapped.has(layer.id)) {
-    return [...SIZE_FIELDS]
-  }
-  return SIZE_FIELDS.filter((side) => boundToVariable(graph, layer, side))
+  return SIZE_FIELDS.filter(
+    (side) => takesVariantSize(graph, pass, layer, side) || boundToVariable(graph, layer, side)
+  )
 }
 
 /**
