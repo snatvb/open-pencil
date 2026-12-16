@@ -122,6 +122,36 @@ describe('layers in an absolute group of an auto layout frame', () => {
     expect([frame.width, frame.height]).toEqual([300, 150])
     expect(read()).toEqual(start)
   })
+
+  test('follow the width a row fills but not the height the frame hugs', () => {
+    const graph = new SceneGraph()
+    const row = graph.createNode('FRAME', graph.getPages()[0].id, {
+      width: 200,
+      height: 300,
+      layoutMode: 'HORIZONTAL'
+    })
+    const { frame, read } = autoLayoutFrameWithAbsoluteGroup(graph, row.id, {
+      layoutMode: 'VERTICAL',
+      primaryAxisSizing: 'HUG',
+      layoutGrow: 1
+    })
+    const content = graph.createNode('RECTANGLE', frame.id, { width: 50, height: 100 })
+    computeAllLayouts(graph)
+
+    graph.updateNode(row.id, { width: 300 })
+    computeAllLayouts(graph)
+    const filled = [
+      [0, 0, 280, 80],
+      [0, 0, 280, 80],
+      [260, 0, 20, 20]
+    ]
+    expect(read()).toEqual(filled)
+
+    graph.updateNode(content.id, { height: 150 })
+    computeAllLayouts(graph)
+    expect([frame.width, frame.height]).toEqual([300, 150])
+    expect(read()).toEqual(filled)
+  })
 })
 
 describe('layers grouped in a frame that auto layout fills follow their constraints', () => {

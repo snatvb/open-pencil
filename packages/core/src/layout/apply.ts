@@ -195,13 +195,27 @@ function rememberPlacedSize(frame: SceneNode): void {
   placed.height = frame.height
 }
 
+function huggedAxes(frame: SceneNode): { width: boolean; height: boolean } {
+  const row = frame.layoutMode === 'HORIZONTAL'
+  return {
+    width: (row ? frame.primaryAxisSizing : frame.counterAxisSizing) === 'HUG',
+    height: (row ? frame.counterAxisSizing : frame.primaryAxisSizing) === 'HUG'
+  }
+}
+
 /**
- * In Figma a Hug frame grows past an absolute group without moving it, while a fixed auto layout
- * frame that a row fills or a variable sizes places the group's layers (live, 2026-12-16).
+ * In Figma a frame's own Hug grows past an absolute group without moving its layers, while a
+ * row that fills the frame or a resize on an axis it does not hug places them (live, 2026-12-16).
  */
-function placesGroupedLayers(frame: SceneNode): boolean {
-  const hugs = frame.primaryAxisSizing === 'HUG' || frame.counterAxisSizing === 'HUG'
-  return frame.layoutMode === 'NONE' || !hugs
+function groupPlacementStart(frame: SceneNode, before: Size): Size {
+  if (frame.layoutMode === 'NONE') {
+    return before
+  }
+  const hugs = huggedAxes(frame)
+  return {
+    width: hugs.width ? frame.width : before.width,
+    height: hugs.height ? frame.height : before.height
+  }
 }
 
 /**
@@ -219,9 +233,7 @@ function constrainChildren(
   for (const child of graph.getChildren(frame.id)) {
     if (frame.layoutMode !== 'NONE' && child.layoutPositioning !== 'ABSOLUTE') continue
     if (FITTED_CONTAINER_TYPES.has(child.type)) {
-      if (placesGroupedLayers(frame)) {
-        placeLayersInGroup(graph, frame, child, before, computeLayout)
-      }
+      placeLayersInGroup(graph, frame, child, groupPlacementStart(frame, before), computeLayout)
       continue
     }
     const size = { width: child.width, height: child.height }
@@ -258,10 +270,14 @@ function placeLayersInGroup(
   before: Size,
   computeLayout: ComputeLayoutFn
 ): void {
+  const resized = before.width !== frame.width || before.height !== frame.height
+  if (!resized) {
+    return
+  }
   const originals = collectResizeDescendants(graph, group.id, sharedResizeSnapshot) ?? new Map()
   originals.set(group.id, sharedResizeSnapshot(group))
   const changes = computeConstrainedResizeChanges(graph, frame.id, before, frame, originals)
-  const resizedLayouts = writePlannedChanges(graph, changes)
+  const resizedLayouts = writePlanAndListResizedLayouts(graph, changes)
   for (const { node, size } of resizedLayouts) {
     constrainChildren(graph, node, size, computeLayout)
     rememberPlacedSize(node)
@@ -274,8 +290,7 @@ function placeLayersInGroup(
   )
 }
 
-/** The plan places an auto layout frame's absolute layers for the size it had. */
-function writePlannedChanges(
+function writePlanAndListResizedLayouts(
   graph: SceneGraph,
   changes: ReadonlyMap<string, Partial<SceneNode>>
 ): { node: SceneNode; size: Size }[] {
@@ -307,17 +322,15 @@ function writePlannedChanges(
  * to. An axis it does not hug keeps the size it has.
  */
 function hugStart(frame: SceneNode): { width: number; height: number } | null {
-  const row = frame.layoutMode === 'HORIZONTAL'
-  const hugsWidth = (row ? frame.primaryAxisSizing : frame.counterAxisSizing) === 'HUG'
-  const hugsHeight = (row ? frame.counterAxisSizing : frame.primaryAxisSizing) === 'HUG'
-  if (!hugsWidth && !hugsHeight) {
+  const hugs = huggedAxes(frame)
+  if (!hugs.width && !hugs.height) {
     huggedSizes.delete(frame)
     return null
   }
   const hugged = huggedSizes.get(frame)
   return {
-    width: hugsWidth && hugged ? hugged.width : frame.width,
-    height: hugsHeight && hugged ? hugged.height : frame.height
+    width: hugs.width && hugged ? hugged.width : frame.width,
+    height: hugs.height && hugged ? hugged.height : frame.height
   }
 }
 
