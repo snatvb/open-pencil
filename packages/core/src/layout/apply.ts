@@ -272,7 +272,8 @@ function placeLayersInGroups(
   }
   const changes = computeConstrainedResizeChanges(graph, frame.id, before, frame, originals)
   const resizedLayouts = writePlanAndListResizedLayouts(graph, changes)
-  for (const { node, size } of resizedLayouts) {
+  const innermostFirst = resizedLayouts.toReversed()
+  for (const { node, size } of innermostFirst) {
     constrainChildren(graph, node, size, computeLayout, 'constraints')
     rememberPlacedSize(node)
     markResizedByLayout(graph, node.id, size)
