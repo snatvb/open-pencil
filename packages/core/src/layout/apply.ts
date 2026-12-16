@@ -195,9 +195,13 @@ function rememberPlacedSize(frame: SceneNode): void {
   placed.height = frame.height
 }
 
-/** In Figma a Hug frame grows past an absolute group without moving it (live, 2026-11-08). */
+/**
+ * In Figma a Hug frame grows past an absolute group without moving it, while a fixed auto layout
+ * frame that a row fills or a variable sizes places the group's layers (live, 2026-12-16).
+ */
 function placesGroupedLayers(frame: SceneNode): boolean {
-  return frame.layoutMode === 'NONE'
+  const hugs = frame.primaryAxisSizing === 'HUG' || frame.counterAxisSizing === 'HUG'
+  return frame.layoutMode === 'NONE' || !hugs
 }
 
 /**

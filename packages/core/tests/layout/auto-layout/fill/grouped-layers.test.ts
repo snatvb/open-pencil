@@ -50,6 +50,80 @@ function filledFrame(graph: SceneGraph, holder: Holder, rowProps: Partial<SceneN
   return { row, group, read }
 }
 
+function autoLayoutFrameWithAbsoluteGroup(
+  graph: SceneGraph,
+  parentId: string,
+  sizing: Partial<SceneNode>
+) {
+  const frame = graph.createNode('FRAME', parentId, {
+    width: 200,
+    height: 100,
+    layoutMode: 'HORIZONTAL',
+    ...sizing
+  })
+  const group = graph.createNode('GROUP', frame.id, {
+    width: 180,
+    height: 80,
+    layoutPositioning: 'ABSOLUTE'
+  })
+  const cover = graph.createNode('RECTANGLE', group.id, {
+    width: 180,
+    height: 80,
+    horizontalConstraint: 'STRETCH',
+    verticalConstraint: 'STRETCH'
+  })
+  const badge = graph.createNode('RECTANGLE', group.id, {
+    x: 160,
+    width: 20,
+    height: 20,
+    horizontalConstraint: 'MAX',
+    verticalConstraint: 'MIN'
+  })
+  return { frame, read: () => [boxOf(group), boxOf(cover), boxOf(badge)] }
+}
+
+describe('layers in an absolute group of an auto layout frame', () => {
+  test('follow their constraints as a row fills the fixed frame', () => {
+    const graph = new SceneGraph()
+    const row = graph.createNode('FRAME', graph.getPages()[0].id, {
+      width: 200,
+      height: 100,
+      layoutMode: 'HORIZONTAL'
+    })
+    const { read } = autoLayoutFrameWithAbsoluteGroup(graph, row.id, {
+      layoutGrow: 1,
+      layoutAlignSelf: 'STRETCH'
+    })
+    computeAllLayouts(graph)
+
+    graph.updateNode(row.id, { width: 300, height: 150 })
+    computeAllLayouts(graph)
+
+    expect(read()).toEqual([
+      [0, 0, 280, 130],
+      [0, 0, 280, 130],
+      [260, 0, 20, 20]
+    ])
+  })
+
+  test('stay where they are as a Hug frame grows past them', () => {
+    const graph = new SceneGraph()
+    const { frame, read } = autoLayoutFrameWithAbsoluteGroup(graph, graph.getPages()[0].id, {
+      primaryAxisSizing: 'HUG',
+      counterAxisSizing: 'HUG'
+    })
+    const content = graph.createNode('RECTANGLE', frame.id, { width: 200, height: 100 })
+    computeAllLayouts(graph)
+    const start = read()
+
+    graph.updateNode(content.id, { width: 300, height: 150 })
+    computeAllLayouts(graph)
+
+    expect([frame.width, frame.height]).toEqual([300, 150])
+    expect(read()).toEqual(start)
+  })
+})
+
 describe('layers grouped in a frame that auto layout fills follow their constraints', () => {
   test('an auto layout frame in a group carries its pinned badge as it stretches', () => {
     const graph = new SceneGraph()
