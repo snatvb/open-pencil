@@ -1,7 +1,8 @@
-import { compact, isEmptyObject } from 'es-toolkit'
+import { compact, isEmptyObject, omit, omitBy } from 'es-toolkit'
 
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { CONSTRAINT_PARENT_TYPES } from '@open-pencil/scene-graph/constraints'
+import { fitEnclosingGroups, fitPlacedBooleans } from '@open-pencil/scene-graph/group-bounds'
 import {
   enforcedAspectRatio,
   inLayoutFlow,
@@ -12,11 +13,14 @@ import {
   viewportOf
 } from '@open-pencil/scene-graph/layout'
 import { FITTED_CONTAINER_TYPES } from '@open-pencil/scene-graph/node-defaults'
-import type { Vector } from '@open-pencil/scene-graph/primitives'
+import type { Size, Vector } from '@open-pencil/scene-graph/primitives'
 import {
+  collectResizeDescendants,
+  computeConstrainedResizeChanges,
   constrainedChildRect,
   flipChanges,
-  resizedGeometryChanges
+  resizedGeometryChanges,
+  sharedResizeSnapshot
 } from '@open-pencil/scene-graph/resize'
 import type { Box, LayoutNode } from '@open-pencil/taffy'
 
@@ -51,7 +55,9 @@ function preservesImportedHugCrossSize(
  */
 const LAYOUT_PRECISION = 1e-3
 
-type LayoutGeometry = Partial<Pick<SceneNode, 'x' | 'y' | 'width' | 'height' | 'flipX' | 'flipY'>>
+const LAYOUT_GEOMETRY_KEYS = ['x', 'y', 'width', 'height', 'flipX', 'flipY'] as const
+
+type LayoutGeometry = Partial<Pick<SceneNode, (typeof LAYOUT_GEOMETRY_KEYS)[number]>>
 
 /**
  * The geometry changes to write back: only the values that differ, and none that layout could not
@@ -189,6 +195,11 @@ function rememberPlacedSize(frame: SceneNode): void {
   placed.height = frame.height
 }
 
+/** In Figma a Hug frame grows past an absolute group without moving it (live, 2026-11-08). */
+function placesGroupedLayers(frame: SceneNode): boolean {
+  return frame.layoutMode === 'NONE'
+}
+
 /**
  * Places the children of a frame layout resized by their constraints: every child of a frame
  * without auto layout, and those that ignore an auto layout, as Figma keeps a badge pinned to the
@@ -203,9 +214,12 @@ function constrainChildren(
 ): void {
   for (const child of graph.getChildren(frame.id)) {
     if (frame.layoutMode !== 'NONE' && child.layoutPositioning !== 'ABSOLUTE') continue
-    // A group or boolean owns no constraints, and layout leaves the layers in it where they are:
-    // in Figma a Hug frame grows past an absolute group without moving it (live, 2026-11-08).
-    if (FITTED_CONTAINER_TYPES.has(child.type)) continue
+    if (FITTED_CONTAINER_TYPES.has(child.type)) {
+      if (placesGroupedLayers(frame)) {
+        placeLayersInGroup(graph, frame, child, before, computeLayout)
+      }
+      continue
+    }
     const size = { width: child.width, height: child.height }
     const { flipsX, flipsY, ...box } = relativeChildRect(
       child,
@@ -231,6 +245,55 @@ function constrainChildren(
     const resized = child.width !== size.width || child.height !== size.height
     if (resized && child.layoutMode !== 'NONE') computeLayout(graph, child.id)
   }
+}
+
+function placeLayersInGroup(
+  graph: SceneGraph,
+  frame: SceneNode,
+  group: SceneNode,
+  before: Size,
+  computeLayout: ComputeLayoutFn
+): void {
+  const originals = collectResizeDescendants(graph, group.id, sharedResizeSnapshot) ?? new Map()
+  originals.set(group.id, sharedResizeSnapshot(group))
+  const changes = computeConstrainedResizeChanges(graph, frame.id, before, frame, originals)
+  const resizedLayouts = writePlannedChanges(graph, changes)
+  for (const { node, size } of resizedLayouts) {
+    constrainChildren(graph, node, size, computeLayout)
+    rememberPlacedSize(node)
+    computeLayout(graph, node.id)
+  }
+  fitPlacedBooleans(graph, originals)
+  fitEnclosingGroups(
+    graph,
+    resizedLayouts.flatMap(({ node }) => node.parentId ?? [])
+  )
+}
+
+/** The plan places an auto layout frame's absolute layers for the size it had. */
+function writePlannedChanges(
+  graph: SceneGraph,
+  changes: ReadonlyMap<string, Partial<SceneNode>>
+): { node: SceneNode; size: Size }[] {
+  const resizedLayouts: { node: SceneNode; size: Size }[] = []
+  for (const [id, change] of changes) {
+    const node = graph.getNode(id)
+    if (!node) {
+      continue
+    }
+    const geometry = layoutGeometryChanges(node, change)
+    if (isEmptyObject(geometry)) {
+      continue
+    }
+    const size = { width: node.width, height: node.height }
+    const outlines = omitBy(omit(change, LAYOUT_GEOMETRY_KEYS), (value, key) => node[key] === value)
+    graph.updateNode(id, { ...outlines, ...geometry })
+    const resized = node.width !== size.width || node.height !== size.height
+    if (resized && node.layoutMode !== 'NONE') {
+      resizedLayouts.push({ node, size })
+    }
+  }
+  return resizedLayouts
 }
 
 /**
