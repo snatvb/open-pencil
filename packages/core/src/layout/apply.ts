@@ -24,7 +24,7 @@ import {
 } from '@open-pencil/scene-graph/resize'
 import type { Box, LayoutNode } from '@open-pencil/taffy'
 
-import { ownAxisSizingField } from './axis-sizing'
+import { axesSizedByOwnLayout, ownAxisSizingField } from './axis-sizing'
 import { keepsSavedLayout, usesDetachedDerivedLayout } from './derived'
 import { flowOriginOf, laidOutFlowBox } from './flow-edges'
 import { layoutPadding, obliqueSizeOf, ratioRoomShift, sharesInPixels } from './node'
@@ -193,20 +193,6 @@ function rememberPlacedSize(frame: SceneNode): void {
   }
   placed.width = frame.width
   placed.height = frame.height
-}
-
-function axesSizedByOwnLayout(frame: SceneNode): { width: boolean; height: boolean } {
-  if (frame.layoutMode === 'NONE') {
-    return { width: false, height: false }
-  }
-  if (frame.layoutMode === 'GRID') {
-    return { width: false, height: frame.gridTemplateRows.length === 0 }
-  }
-  const row = frame.layoutMode === 'HORIZONTAL'
-  return {
-    width: (row ? frame.primaryAxisSizing : frame.counterAxisSizing) === 'HUG',
-    height: (row ? frame.counterAxisSizing : frame.primaryAxisSizing) === 'HUG'
-  }
 }
 
 /** In Figma a frame's own Hug grows past an absolute group without moving it (live, 2026-12-16). */
