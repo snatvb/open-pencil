@@ -28,12 +28,6 @@ import {
   mapInstanceSourceChildren,
   type MaterializedComponentOccurrence
 } from '../instance-overrides/source-children'
-import {
-  derivedSymbolDataOf,
-  symbolOverridesOf,
-  type DerivedSymbolOverride,
-  type SymbolOverride
-} from '../instance-overrides/types'
 import { nodeChangeToProps } from '../node-change'
 import { generatedFrameCodec } from '../node-change/generated/codecs'
 import {
@@ -51,7 +45,7 @@ import { applyDocumentPaintBindings } from './bindings/paint'
 import type { BindingReferenceDiagnostic } from './bindings/references'
 import { applyDocumentTextStyleBindings } from './bindings/style'
 import { applyDocumentValueBindings } from './bindings/values'
-import { showDocumentVariantBindings } from './bindings/variant'
+import { createPlacedRecords, showDocumentVariantBindings } from './bindings/variant'
 import { foldVariantPropertyCopies, type PropertyCopies } from './component/links'
 import { linkComponentPropertyValues, resolveVariantPropertyValues } from './component/values'
 import type { ComponentConstruction } from './components'
@@ -366,18 +360,10 @@ function assembleReader(
   const savedPlacements = new Set<string>()
   /** The sizes Figma derived for this pass's instance layers, as materialized. */
   const derivedSizes = new Map<string, { width: number; height: number }>()
-  const placedGeometry = new Map<string, readonly DerivedSymbolOverride[]>()
-  const placedOverrides = new Map<string, readonly SymbolOverride[]>()
+  const placed = createPlacedRecords()
   const rememberDerivedSizes = (nodes: ReadonlyMap<InstanceOccurrence, SceneNode>): void => {
     for (const [occurrence, node] of nodes) {
-      const derived = derivedSymbolDataOf(occurrence.properties)
-      if (node.type === 'INSTANCE' && derived.length > 0) {
-        placedGeometry.set(node.id, derived)
-      }
-      const overrides = symbolOverridesOf(occurrence.properties)
-      if (node.type === 'INSTANCE' && overrides.length > 0) {
-        placedOverrides.set(node.id, overrides)
-      }
+      placed.remember(occurrence, node)
       if (occurrence.derivedSize) {
         savedSizeNodes.add(node.id)
         derivedSizes.set(node.id, { width: node.width, height: node.height })
@@ -585,24 +571,18 @@ function assembleReader(
     })
   }
   // These passes apply to the nodes this page added, not to the whole graph.
-  const isNew = (node: SceneNode): boolean => !layers.has(node.id)
   const materialized = layers.created()
   state.definitionTypes ??= seedDefinitionTypes(graph)
   linkComponentPropertyValues(graph, sources, materialized, state.definitionTypes)
   graph.preserveSourceMetadataDuring(() => {
     resolveVariantPropertyValues(graph, materialized)
-    const shown = showDocumentVariantBindings(
-      graph,
-      materialized,
-      isNew,
-      { sizes: savedSizeNodes, placements: savedPlacements, placed: placedGeometry },
-      {
-        byOwner: placedOverrides,
-        derived: placedGeometry,
-        blobs,
-        componentOf: (sourceId) => componentIds.get(sourceId) ?? sources.get(sourceId)
-      }
-    )
+    const isNew = (node: SceneNode): boolean => !layers.has(node.id)
+    const shown = showDocumentVariantBindings(graph, materialized, isNew, {
+      saved: { sizes: savedSizeNodes, placements: savedPlacements },
+      placed,
+      blobs,
+      componentOf: (sourceId) => componentIds.get(sourceId) ?? sources.get(sourceId)
+    })
     applyDocumentLayoutBindings(
       graph,
       { sizes: savedSizeNodes, placements: savedPlacements },
