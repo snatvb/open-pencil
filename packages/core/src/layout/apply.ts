@@ -1,6 +1,7 @@
-import { compact, isEmptyObject, omit, omitBy } from 'es-toolkit'
+import { compact, isEmptyObject, omit } from 'es-toolkit'
 
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
+import { writeChanged } from '@open-pencil/scene-graph/changed-fields'
 import { CONSTRAINT_PARENT_TYPES } from '@open-pencil/scene-graph/constraints'
 import { fitEnclosingGroups, fitPlacedBooleans } from '@open-pencil/scene-graph/group-bounds'
 import {
@@ -289,8 +290,7 @@ function writePlannedChanges(
       continue
     }
     const size = { width: node.width, height: node.height }
-    const outlines = omitBy(omit(change, LAYOUT_GEOMETRY_KEYS), (value, key) => node[key] === value)
-    graph.updateNode(id, { ...outlines, ...geometry })
+    writeChanged(graph, id, { ...omit(change, LAYOUT_GEOMETRY_KEYS), ...geometry })
     const resized = node.width !== size.width || node.height !== size.height
     if (resized && node.layoutMode !== 'NONE') {
       resizedLayouts.push({ node, size })
