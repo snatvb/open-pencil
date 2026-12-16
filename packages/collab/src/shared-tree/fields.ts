@@ -9,8 +9,8 @@ import { randomIndex } from '@open-pencil/std/random'
  * fractional position among siblings, and `page`, the page this peer last placed it on, where it
  * goes once no recorded parent is left; `parentId` and `childIds` are derived on each peer
  * (`src/app/collab/tree/layer-tree.ts`). The document-wide `meta` map holds the room's root and
- * name, the move clock, and the tree format. The document node's plugin data, comments, design
- * check ignores, libraries, and settings live in their own maps (`src/app/collab/document/sync.ts`).
+ * name, the move clock, and the tree format. The document node's plugin data, comments,
+ * libraries, and settings live in their own maps (`src/app/collab/document/sync.ts`).
  */
 export const TREE_FORMAT = 10
 export const PARENTS_FIELD = 'parents'

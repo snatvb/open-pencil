@@ -258,7 +258,6 @@ export interface NodeChange {
   stackLayoutVersion?: number
   stackReverseZIndex?: boolean
   bordersTakeSpace?: boolean
-  stackLayoutVersion?: number
   minSize?: { value?: Vector }
   maxSize?: { value?: Vector }
   targetAspectRatio?: { value?: Vector }
