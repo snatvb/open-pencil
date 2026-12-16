@@ -70,13 +70,17 @@ export function findInstanceAncestor(
   nodeId: string,
   includeKept = false
 ): SceneNode | undefined {
-  const lookup = (id: string) =>
-    graph.nodes.get(id) ?? (includeKept ? keptNode(graph, id) : undefined)
+  if (!includeKept) {
+    return graph.closest(nodeId, (node) => node.type === 'INSTANCE')
+  }
+  const lookup = (id: string) => graph.nodes.get(id) ?? keptNode(graph, id)
+  const visited = new Set<string>()
   let current = lookup(nodeId)
-  while (current) {
+  while (current && !visited.has(current.id)) {
     if (current.type === 'INSTANCE') {
       return current
     }
+    visited.add(current.id)
     current = current.parentId ? lookup(current.parentId) : undefined
   }
   return undefined
