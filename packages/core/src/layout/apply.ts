@@ -269,6 +269,7 @@ function placeLayersInGroup(
   for (const { node, size } of resizedLayouts) {
     constrainChildren(graph, node, size, computeLayout)
     rememberPlacedSize(node)
+    markResizedByLayout(graph, node.id, size)
     computeLayout(graph, node.id)
   }
   fitPlacedBooleans(graph, originals)
