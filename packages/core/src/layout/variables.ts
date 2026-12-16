@@ -8,6 +8,7 @@ import {
   type GroupFit,
   type GroupFitOptions
 } from '@open-pencil/scene-graph/group-bounds'
+import { hasInstanceOverride } from '@open-pencil/scene-graph/instances'
 import {
   enforcedAspectRatio,
   layoutSizing,
@@ -271,25 +272,34 @@ function placeOwnLayers(
 }
 
 /**
- * The sides bindings set: a bound side, the side a locked ratio sizes from it, and both sides of
- * an instance a mode swapped, which take its variant's size as in Figma.
+ * The sides bindings set: a bound side, the side a locked ratio sizes from it, and the sides of an
+ * instance a mode swapped that take its variant's size as in Figma.
  */
 function sidesBindingsFix(graph: SceneGraph, pass: BindingPass, layer: SceneNode): SizeField[] {
-  if (pass.swapped.has(layer.id)) {
-    return [...SIZE_FIELDS]
-  }
   const written = pass.updates.get(layer.id) ?? {}
   return SIZE_FIELDS.filter(
-    (side) => boundSizeValue(graph, layer, side) !== undefined || side in written
+    (side) =>
+      takesVariantSize(graph, pass, layer, side) ||
+      boundSizeValue(graph, layer, side) !== undefined ||
+      side in written
   )
+}
+
+function takesVariantSize(
+  graph: SceneGraph,
+  pass: BindingPass,
+  layer: SceneNode,
+  side: SizeField
+): boolean {
+  return pass.swapped.has(layer.id) && !hasInstanceOverride(graph, layer.id, side)
 }
 
 /** A side that follows a locked ratio still stretches first, as Figma sizes it after placing. */
 function sidesBindingsPin(graph: SceneGraph, pass: BindingPass, layer: SceneNode): SizeField[] {
-  if (pass.swapped.has(layer.id)) {
-    return [...SIZE_FIELDS]
-  }
-  return SIZE_FIELDS.filter((side) => boundSizeValue(graph, layer, side) !== undefined)
+  return SIZE_FIELDS.filter(
+    (side) =>
+      takesVariantSize(graph, pass, layer, side) || boundSizeValue(graph, layer, side) !== undefined
+  )
 }
 
 /**
