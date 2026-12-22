@@ -62,7 +62,7 @@ export {
   sourceLayerId,
   type OverrideTarget
 } from './addressing'
-export { adoptCopies, lineageOverrides, ownOverrides, recordedVariantSource } from './adopt'
+export { adoptCopies, adoptedSource, lineageOverrides, ownOverrides } from './adopt'
 export { propertyDrivenFields } from './assignments'
 export { copyLayerTrees } from './copy-trees'
 export { renameKeptOverrides } from './kept-overrides'
@@ -81,6 +81,12 @@ export {
   type InstanceLayerAddress,
   type InstanceScope
 } from './layer-ids'
+export {
+  MISSING_COMPONENT_FIELDS,
+  savedMissingComponentId,
+  showNoComponent,
+  shownMissingComponentId
+} from './missing-component'
 export { isLegacyInstanceLayer, migrateInstanceLayers } from './migrate'
 export { applySyncedStrokeLines } from './synced-fields'
 export {

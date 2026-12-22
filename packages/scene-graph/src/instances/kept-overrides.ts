@@ -13,11 +13,13 @@ import { propertyDrivenFields } from './assignments'
 import { copyPath } from './build'
 import { overridePathKey } from './layer-ids'
 import { instanceMainComponent } from './main-component'
+import { showNoComponent } from './missing-component'
 import {
   bindingOverrideField,
   claimsEveryBinding,
   instanceOverridesAt,
-  overriddenAssignmentId
+  overriddenAssignmentId,
+  swappedInMissingComponent
 } from './overrides'
 import {
   appliedOverrideValue,
@@ -131,8 +133,9 @@ function keptFields(
 ): KeptOverrides | undefined {
   const kept = new Map<string, unknown>()
   for (const [field, value] of fields) {
-    if (field !== SWAP_FIELD)
+    if (field !== SWAP_FIELD || swappedInMissingComponent(value)) {
       kept.set(field, value === undefined ? layerOverrideValue(node, field) : value)
+    }
   }
   const swappedTo = fields.has(SWAP_FIELD) ? swappedComponent(graph, node, fields) : undefined
   if (kept.size === 0 && !swappedTo) return undefined
@@ -194,7 +197,9 @@ export function keepOverrides(scope: OverrideScope, copy: SceneNode): void {
  */
 function switchAsKept(scope: OverrideScope, copy: SceneNode, kept: KeptOverrides) {
   const { swappedTo } = kept
-  if (
+  if (copy.componentId !== null && swappedInMissingComponent(kept.fields.get(SWAP_FIELD))) {
+    showNoComponent(scope.graph, copy)
+  } else if (
     swappedTo &&
     copy.type === 'INSTANCE' &&
     scope.graph.getNode(swappedTo) &&

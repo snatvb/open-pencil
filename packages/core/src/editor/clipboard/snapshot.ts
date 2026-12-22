@@ -1,6 +1,10 @@
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { copyImages } from '@open-pencil/scene-graph/images'
-import { ownOverrides, parseInstanceLayerId } from '@open-pencil/scene-graph/instances'
+import {
+  adoptedSource,
+  ownOverrides,
+  parseInstanceLayerId
+} from '@open-pencil/scene-graph/instances'
 import { layerDependencies } from '@open-pencil/scene-graph/transfer'
 import {
   captureAppliedBoundPaints,
@@ -53,12 +57,14 @@ export function captureClipboardSnapshot(
       ...structuredClone(node),
       children: graph.getChildren(node.id).map((child) => capture(child, inside))
     }
-    if (owner && address)
+    if (owner && address) {
+      Object.assign(tree, structuredClone(adoptedSource(graph, node)))
       tree.instanceOverrides = ownOverrides(
         graph,
         { node, prefix: address.path },
         owner.instanceOverrides
       )
+    }
     return tree
   }
   const nodes = roots.map((root) => capture(root, new Set()))

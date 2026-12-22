@@ -5,6 +5,7 @@ import type { SceneGraph } from '../graph'
 import type { SceneNode } from '../types'
 import { instanceLayerLineage, overrideTarget, recordedComponent } from './addressing'
 import { instanceLayerId, overridePathKey, parseInstanceLayerId, pathStartsWith } from './layer-ids'
+import { adoptedMissingComponent } from './missing-component'
 import {
   createInstanceOverrideState,
   forEachInstanceOverride,
@@ -87,13 +88,19 @@ export function ownOverrides(
 }
 
 /** What names a nested instance's copies once it is its own: the variant its owner recorded. */
-export function recordedVariantSource(graph: SceneGraph, instance: SceneNode): Partial<SceneNode> {
+function recordedVariantSource(graph: SceneGraph, instance: SceneNode): Partial<SceneNode> {
   const recorded = recordedComponent(graph, instance)
   if (!recorded || recorded.id === instance.componentId) {
     return {}
   }
   const { source } = instance
   return { source: { ...source, fig: { ...source.fig, savedComponentId: recorded.id } } }
+}
+
+/** What a nested instance keeps in its source metadata of the component it showed as a copy. */
+export function adoptedSource(graph: SceneGraph, instance: SceneNode): Partial<SceneNode> {
+  const source = adoptedMissingComponent(graph, instance)
+  return source ? { source } : recordedVariantSource(graph, instance)
 }
 
 /**
@@ -151,9 +158,9 @@ export function adoptLayers(
       return address ? [overridePathKey(address.path)] : []
     })
   )
-  const variants = adopted.map(({ node }) => recordedVariantSource(graph, node))
+  const sources = adopted.map(({ node }) => adoptedSource(graph, node))
   graph.renameNodes(renames)
-  adopted.forEach(({ node }, index) => graph.updateNode(node.id, variants[index]))
+  adopted.forEach(({ node }, index) => graph.updateNode(node.id, sources[index]))
   if (!owner) return renames
 
   adopted.forEach((instance, index) =>

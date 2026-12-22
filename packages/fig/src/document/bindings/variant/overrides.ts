@@ -1,3 +1,4 @@
+import { recordMissingComponentSwap } from '#fig/document/component/missing'
 import { OVERRIDE_FIELDS } from '#fig/instance-overrides/fields'
 import {
   claimedOverrideFields,
@@ -12,6 +13,7 @@ import { omit, pick } from 'es-toolkit/object'
 import type { NodeChange } from '@open-pencil/kiwi/fig/codec'
 import { guidToString } from '@open-pencil/kiwi/fig/guid'
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
+import { showNoComponent } from '@open-pencil/scene-graph/instances'
 
 import { derivedTextOf } from '../saved-text'
 import { derivedByPath, layerGuidResolver, pathKey, type DerivedByPath } from './geometry'
@@ -79,8 +81,14 @@ function swapClaimed(
   placed: PlacedOverrides
 ): void {
   const swap = override.overriddenSymbolID
-  const componentId = swap ? placed.componentOf(guidToString(swap)) : undefined
-  if (node.type === 'INSTANCE' && componentId && node.componentId !== componentId) {
+  if (node.type !== 'INSTANCE' || !swap) {
+    return
+  }
+  const componentId = placed.componentOf(guidToString(swap))
+  if (!componentId) {
+    showNoComponent(graph, node)
+    recordMissingComponentSwap(graph, node, swap)
+  } else if (node.componentId !== componentId) {
     graph.swapInstanceComponent(node.id, componentId)
   }
 }

@@ -11,7 +11,8 @@ import {
   summarizeLibraryUpdate
 } from '@open-pencil/core/library'
 import { SceneGraph, type SceneNode } from '@open-pencil/scene-graph'
-import { instanceMainComponent } from '@open-pencil/scene-graph/instances'
+import { instanceMainComponent, setLayerOverride } from '@open-pencil/scene-graph/instances'
+import { expectDefined } from '@open-pencil/test-support/assert'
 
 import { reconcileVariableLayouts } from '#core/layout/variables'
 
@@ -245,5 +246,58 @@ describe('library updates', () => {
       variantOf(consumer, newSetId, 'Large').id
     )
     expect(recordedFor(occurrence, copy.id)?.has('componentId')).toBeFalsy()
+  })
+
+  test('keeps what a nested copy records for a layer the new revision lacks', async () => {
+    const first = await createLibraryRevision({
+      libraryId: 'design-system',
+      name: 'Design system',
+      graph: revisionGraph('Old')
+    })
+    const withoutLabels = revisionGraph('New')
+    for (const label of [...withoutLabels.getAllNodes()].filter(({ type }) => type === 'TEXT')) {
+      withoutLabels.deleteNode(label.id)
+    }
+    const next = await createLibraryRevision({
+      libraryId: 'design-system',
+      name: 'Design system',
+      graph: withoutLabels,
+      previousRevisionId: first.manifest.revisionId
+    })
+    const consumer = new SceneGraph()
+    const pageId = consumer.getPages()[0]?.id ?? ''
+    const oldSetId = materializeLibraryAsset(consumer, first, 'button-set').componentSetId
+    const panel = consumer.createNode('COMPONENT', pageId, { name: 'Panel' })
+    consumer.createInstance(variantOf(consumer, oldSetId, 'Small').id, panel.id)
+    const occurrence = expectDefined(consumer.createInstance(panel.id, pageId))
+    const copy = expectDefined(consumer.getChildren(occurrence.id)[0])
+    const label = expectDefined(consumer.getChildren(copy.id)[0])
+    consumer.updateNode(label.id, { text: 'Edited' })
+    setLayerOverride(consumer, label, 'text')
+    materializeLibraryAsset(consumer, next, 'button-set')
+    const plans = planLibraryInstanceUpdates(
+      consumer,
+      'design-system',
+      first.manifest.revisionId,
+      next.manifest.revisionId,
+      next.manifest.assets
+    )
+    for (const plan of plans) {
+      showLibraryComponent(consumer, plan.instanceId, plan.componentId, plan.savedComponentId)
+    }
+
+    expect(consumer.getChildren(copy.id)).toEqual([])
+    expect(recordedFor(occurrence, label.id)?.get('text')).toBe('Edited')
+
+    for (const plan of plans) {
+      showLibraryComponent(
+        consumer,
+        plan.instanceId,
+        plan.previousComponentId,
+        plan.previousSavedComponentId
+      )
+    }
+
+    expect(consumer.getChildren(copy.id).map(({ text }) => text)).toEqual(['Edited'])
   })
 })

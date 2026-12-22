@@ -31,11 +31,12 @@ export function showsBoundVariant(
   source: SceneNode,
   target: SceneNode
 ): boolean {
-  return (
-    hasVariantBindings(target) &&
-    source.type === 'INSTANCE' &&
-    instanceMainComponent(graph, target)?.id !== instanceMainComponent(graph, source)?.id
-  )
+  if (!hasVariantBindings(target) || source.type !== 'INSTANCE') {
+    return false
+  }
+  const shown = instanceMainComponent(graph, target)
+  const placed = instanceMainComponent(graph, source)
+  return !!shown && !!placed && shown.id !== placed.id && isVariantBeside(graph, placed, shown)
 }
 
 /**

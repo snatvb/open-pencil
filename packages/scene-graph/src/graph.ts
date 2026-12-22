@@ -1160,13 +1160,16 @@ export class SceneGraph {
     ids: ReadonlyMap<string, string>
   ): SceneNode {
     const props = cloneNodeProps(src, null)
+    const cloneId = ids.get(src.id)
+    if (cloneId && !Instances.isInstanceLayerId(cloneId)) {
+      Object.assign(props, Instances.adoptedSource(this, src))
+    }
     // Null out Figma source identifiers so the clone is treated as local.
     if (props.source) props.source = { ...props.source, id: null, orderKey: null }
     // A copy is a new design nobody has reviewed: Figma's duplicate and clone() drop the status.
     props.status = null
     const own = Instances.clonedLayerOverrides(this, src, ids)
-    if (own)
-      Object.assign(props, Instances.recordedVariantSource(this, src), { instanceOverrides: own })
+    if (own) props.instanceOverrides = own
     const clone = this.createNode(src.type, parentId, { ...props, ...overrides }, ids.get(src.id))
     Variables.copyAppliedBoundPaints(src, clone)
     if (src.status) markSourceFieldsEdited(clone, ['status'])
