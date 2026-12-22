@@ -17,7 +17,7 @@ import {
   refreshOpenedFigCover
 } from '@/app/tabs/open/cover'
 
-import { drawTiles, pageRenderer } from '#tests/helpers/tabs/page-tiles'
+import { drawTileFrame, drawTiles, pageRenderer } from '#tests/helpers/tabs/page-tiles'
 
 let ck: Awaited<ReturnType<typeof getCanvasKit>>
 const cleanups: Array<() => void> = []
@@ -216,9 +216,11 @@ describe('cover from the shown canvas', () => {
     expect(counted.steps).toBe(20)
   })
 
-  test('composes the cover while the shown level is still filling in', async () => {
+  test('composes the cover at once while a zoom still draws the tiles of its level', async () => {
     const { document, renderer, pageId } = openedDocument({ drawn: true })
-    renderer.tiledSceneCovered = false
+    renderer.navigationPhase = 'zoom'
+    renderer.zoom = 0.4
+    expect(drawTileFrame(renderer, document.graph).covered).toBe(false)
     const { wait, counted } = steppedWait()
 
     expect(await coverFromShownTiles(document, renderer, pageId, wait)).toBeInstanceOf(Uint8Array)
