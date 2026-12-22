@@ -25,7 +25,11 @@ import { scaleFieldValue, scaleNodeChanges } from '@open-pencil/scene-graph/scal
 import { ownsSlotContent } from '@open-pencil/scene-graph/slots'
 import { paintBindingTarget, savedVariantUnderBinding } from '@open-pencil/scene-graph/variables'
 
-import { forEachExportedOverride, instanceExportAddress } from '../instance/geometry'
+import {
+  forEachExportedOverride,
+  instanceExportAddress,
+  setAsideLayersToExport
+} from '../instance/geometry'
 import { mergeVariableConsumptionMaps, overrideVariableBindingEntry } from '../variable/bindings'
 import { mergeVariableModeClaims } from '../variable/maps'
 import { variantBindingsClaimEntry } from '../variable/variants'
@@ -259,6 +263,14 @@ function bindingClaim(
   return entry ? { parameterConsumptionMap: { entries: [entry] } } : undefined
 }
 
+function assignsSlotContent(context: SceneNodeToKiwiContext, field: string): boolean {
+  const propertyId = overriddenAssignmentId(field)
+  return (
+    propertyId !== undefined &&
+    context.componentPropertyDefinitionsById.get(propertyId)?.type === 'SLOT'
+  )
+}
+
 function overrideClaim(
   claimed: Omit<ClaimInput, 'nodeFields'> & {
     records: Map<string, KiwiNodeChange>
@@ -389,6 +401,25 @@ export function serializeRuntimePropertyOverrides(
     )
     if (claim) result.push(claim)
   })
+  for (const { layer, address, overrides } of setAsideLayersToExport(context.graph, instance, {
+    layerGuid: resolveGuid,
+    recordGuid: (id) => getOrCreateNodeGuid(context, id, localIdCounter)
+  })) {
+    for (const [field, value] of overrides) {
+      if (assignsSlotContent(context, field)) {
+        continue
+      }
+      const claim = overrideClaim(
+        { context, instance, target: layer, records, writeNodeFields, value },
+        field,
+        [...address],
+        localIdCounter
+      )
+      if (claim) {
+        result.push(claim)
+      }
+    }
+  }
   const visit = (node: SceneNode): void => {
     if (node.type === 'INSTANCE' && node.id !== instance.id) {
       const address = addressOf(node)

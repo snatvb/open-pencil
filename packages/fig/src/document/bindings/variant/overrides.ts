@@ -7,8 +7,13 @@ import {
 import type { DerivedSymbolOverride, SymbolOverride } from '#fig/instance-overrides/types'
 import { nodeChangeToProps } from '#fig/node-change/convert'
 import { instanceExportAddress } from '#fig/node-change/instance/geometry'
+import {
+  VARIABLE_BINDING_FIELDS_INVERSE,
+  variableConsumptionEntries
+} from '#fig/node-change/variable/bindings'
 import { setsVariantBindings, variantBindingsOf } from '#fig/node-change/variable/variants'
-import { omit, pick } from 'es-toolkit/object'
+import { omit, pick, pickBy } from 'es-toolkit/object'
+import { isEmptyObject } from 'es-toolkit/predicate'
 
 import type { NodeChange } from '@open-pencil/kiwi/fig/codec'
 import { guidToString } from '@open-pencil/kiwi/fig/guid'
@@ -58,7 +63,7 @@ function instancesFromInnermost(graph: SceneGraph, node: SceneNode): SceneNode[]
   return instances
 }
 
-function recordTypeOf(node: SceneNode): NodeChange['type'] {
+export function recordTypeOf(node: SceneNode): NodeChange['type'] {
   return node.type === 'TEXT' || node.type === 'INSTANCE' ? node.type : 'FRAME'
 }
 
@@ -93,12 +98,25 @@ function swapClaimed(
   }
 }
 
-function claimedValues(
+function boundFieldsClaimed(record: NodeChange): string[] {
+  return variableConsumptionEntries(record).flatMap(({ variableField }) =>
+    variableField ? (VARIABLE_BINDING_FIELDS_INVERSE[variableField] ?? []) : []
+  )
+}
+
+const BOUND_LISTS = { fillPaints: 'fills', strokePaints: 'strokes', effects: 'effects' } as const
+
+function bindingsOfReplacedLists(bound: SceneNode['boundVariables'], record: NodeChange): string[] {
+  const replaced = Object.values(pickBy(BOUND_LISTS, (_list, raw) => !!record[raw]))
+  return Object.keys(bound).filter((field) => replaced.some((list) => field.startsWith(`${list}/`)))
+}
+
+export function claimedValues(
   node: SceneNode,
   record: NodeChange,
-  placed: PlacedOverrides
+  { blobs }: Pick<PlacedOverrides, 'blobs'>
 ): Partial<SceneNode> {
-  const converted = nodeChangeToProps(record, placed.blobs, 'occurrence')
+  const converted = nodeChangeToProps(record, blobs, 'occurrence')
   const values: Partial<SceneNode> = {}
   for (const raw of claimedOverrideFields(record, { textStyleId: converted.textStyleId ?? null })) {
     const field = OVERRIDE_FIELDS[raw]
@@ -111,8 +129,15 @@ function claimedValues(
       Object.assign(values, derivedTextOf(converted))
     }
   }
-  if (record.variableConsumptionMap) {
-    values.boundVariables = { ...node.boundVariables, ...converted.boundVariables }
+  const claimedBindings = [
+    ...boundFieldsClaimed(record),
+    ...bindingsOfReplacedLists(node.boundVariables, record)
+  ]
+  if (claimedBindings.length > 0 || !isEmptyObject(converted.boundVariables ?? {})) {
+    values.boundVariables = {
+      ...omit(node.boundVariables, claimedBindings),
+      ...converted.boundVariables
+    }
   }
   if (node.type === 'INSTANCE' && setsVariantBindings(record)) {
     values.variantBindings = variantBindingsOf(record)

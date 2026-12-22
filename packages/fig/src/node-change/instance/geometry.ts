@@ -1,4 +1,5 @@
 import type { DerivedSymbolOverride } from '#fig/instance-overrides/types'
+import { compact } from 'es-toolkit/array'
 
 import type { GUID } from '@open-pencil/kiwi/fig'
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
@@ -7,12 +8,15 @@ import {
   instanceLayerSource,
   instanceScope,
   parseInstanceLayerId,
+  parseOverridePathKey,
   pathStartsWith,
+  setAsideLayer,
   shownLayerAddress
 } from '@open-pencil/scene-graph/instances'
 import {
   forEachInstanceOverride,
-  type InstanceOverrideField
+  type InstanceOverrideField,
+  type OverridePath
 } from '@open-pencil/scene-graph/instances/overrides'
 import { ownsSlotContent } from '@open-pencil/scene-graph/slots'
 
@@ -133,6 +137,62 @@ export function forEachExportedOverride(
     if (target && (target === instance || !inOwnedSlot(graph, instance, target)))
       callback(target, field, value)
   })
+}
+
+export interface ExportedSetAsideLayer {
+  layer: SceneNode
+  address: GUID[]
+  overrides: ReadonlyMap<InstanceOverrideField, unknown>
+}
+
+function addressGuids(segments: readonly string[], resolveGuid: ResolveGuid): GUID[] | undefined {
+  const guids = compact(segments.map(resolveGuid))
+  return guids.length === segments.length ? guids : undefined
+}
+
+interface SetAsideGuids {
+  layerGuid: ResolveGuid
+  recordGuid: ResolveGuid
+}
+
+function sharesOverrideKeyInSet(graph: SceneGraph, id: string): boolean {
+  const key = graph.getNode(id)?.overrideKey
+  const set = key ? graph.closest(id, (node) => node.type === 'COMPONENT_SET') : undefined
+  return (
+    !!set &&
+    graph.flattenTree(set.id).some(({ node }) => node.id !== id && node.overrideKey === key)
+  )
+}
+
+export function setAsideLayersToExport(
+  graph: SceneGraph,
+  instance: SceneNode,
+  { layerGuid, recordGuid }: SetAsideGuids
+): ExportedSetAsideLayer[] {
+  const scope = instanceScope(instance)
+  const owner = graph.getNode(scope.owner)
+  if (!owner) {
+    return []
+  }
+  const exported = (path: OverridePath, overrides: ExportedSetAsideLayer['overrides']) => {
+    if (!pathStartsWith(path, scope.prefix)) {
+      return []
+    }
+    const aside = setAsideLayer(graph, owner, path)
+    if (!aside || (aside.holder !== instance && inOwnedSlot(graph, instance, aside.holder))) {
+      return []
+    }
+    const holder = addressGuids(aside.holderAddress.slice(scope.prefix.length), layerGuid)
+    const inside = addressGuids(aside.addressInside, (id) =>
+      sharesOverrideKeyInSet(graph, id) ? recordGuid(id) : layerGuid(id)
+    )
+    return holder && inside
+      ? [{ layer: aside.layer, address: [...holder, ...inside], overrides }]
+      : []
+  }
+  return [...owner.instanceOverrides.layers].flatMap(([key, overrides]) =>
+    exported(parseOverridePathKey(key), overrides)
+  )
 }
 
 /** Derived geometry is a snapshot, not an authored size or position claim. */

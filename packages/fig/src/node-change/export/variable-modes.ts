@@ -1,5 +1,5 @@
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
-import { instanceLayerSource, overriddenFields } from '@open-pencil/scene-graph/instances'
+import { overriddenFields, recordedLayerSource } from '@open-pencil/scene-graph/instances'
 import { variableModeOverrideCollection } from '@open-pencil/scene-graph/instances/overrides'
 
 import type { FigVariableModeMap } from '../variable/maps'
@@ -46,7 +46,7 @@ export function applyVariableModes(
 
 /** The layer a copy shows before its overrides, or the component an instance shows. */
 function sourceLayer(graph: SceneGraph, layer: SceneNode): SceneNode | undefined {
-  const source = instanceLayerSource(graph, layer)
+  const source = recordedLayerSource(graph, layer)
   if (source) return source
   return layer.componentId ? graph.getNode(layer.componentId) : undefined
 }

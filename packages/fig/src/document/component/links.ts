@@ -1,4 +1,8 @@
-import { stringToGuid } from '@open-pencil/kiwi/fig/guid'
+import { effectiveFigmaRawNodeFields } from '#fig/source-metadata'
+import { mapKeys } from 'es-toolkit/object'
+
+import type { GUID } from '@open-pencil/kiwi/fig'
+import { guidToString, stringToGuid } from '@open-pencil/kiwi/fig/guid'
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { instanceMainComponent } from '@open-pencil/scene-graph/instances'
 
@@ -12,6 +16,11 @@ import { instanceMainComponent } from '@open-pencil/scene-graph/instances'
 
 /** A variant's copies, each by its own id to the id of the set property it copies. */
 export type PropertyCopies = ReadonlyMap<string, string>
+
+interface SavedPropertyCopy {
+  id?: GUID
+  parentPropDefId?: GUID
+}
 
 /** The set a variant belongs to, or none for any other node. */
 export function variantSet(graph: SceneGraph, node: SceneNode): SceneNode | undefined {
@@ -65,6 +74,27 @@ function keepCopyGuids(variant: SceneNode, copies: ReadonlyMap<string, string>):
       rawNodeFields: { ...variant.source.fig.rawNodeFields, componentPropDefs }
     }
   }
+}
+
+function keptPropertyCopies(variant: SceneNode): PropertyCopies {
+  const saved = effectiveFigmaRawNodeFields(variant).componentPropDefs
+  return new Map(
+    (Array.isArray(saved) ? (saved as SavedPropertyCopy[]) : []).flatMap((copy) =>
+      copy.id && copy.parentPropDefId
+        ? [[guidToString(copy.id), guidToString(copy.parentPropDefId)]]
+        : []
+    )
+  )
+}
+
+export function withSetPropertyIds(
+  graph: SceneGraph,
+  instance: SceneNode,
+  assignments: Record<string, string>
+): Record<string, string> {
+  const variant = instanceVariant(graph, instance)
+  const copies = variant ? keptPropertyCopies(variant) : undefined
+  return mapKeys(assignments, (_value, propertyId) => copies?.get(propertyId) ?? propertyId)
 }
 
 /**

@@ -8,6 +8,7 @@ import { pickedVariantOverrideApplier } from './overrides'
 import type { PlacedRecords } from './placed'
 
 export { createPlacedRecords } from './placed'
+export { recordSetAsideOverrides } from './set-aside'
 
 /** What a page load knows of its instances' saved records, for the variants bindings pick. */
 export interface VariantBindingRecords {

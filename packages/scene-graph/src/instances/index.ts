@@ -106,6 +106,13 @@ export {
   swapInstanceComponent,
   type SwapInstanceOptions
 } from './component-swap'
+export {
+  recordedLayerSource,
+  setAsideLayer,
+  setAsidePath,
+  type LayerCandidates,
+  type SetAsideLayer
+} from './set-aside'
 export { walkInstanceSources } from './source-walk'
 export {
   appliesRecordedValue,

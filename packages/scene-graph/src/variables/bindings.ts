@@ -45,6 +45,7 @@ import {
 } from './variant-reconcile'
 export type { ReconcileOptions } from './variant-reconcile'
 export {
+  hasVariantBindings,
   savedVariantIds,
   savedVariantUnderBinding,
   unbindSwapPropertyTargets,

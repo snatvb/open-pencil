@@ -10,6 +10,7 @@ import {
   instanceScope,
   isInstanceLayerId,
   parseInstanceLayerId,
+  recordedLayerSource,
   setLayerOverride
 } from '@open-pencil/scene-graph/instances'
 import {
@@ -436,6 +437,15 @@ function claimApplies(
   return true
 }
 
+function recordRemovedBindings(graph: SceneGraph, target: SceneNode, list: keyof SceneNode): void {
+  const bound = recordedLayerSource(graph, target)?.boundVariables ?? {}
+  for (const field of Object.keys(bound)) {
+    if (field.startsWith(`${list}/`) && !Object.hasOwn(target.boundVariables, field)) {
+      setLayerOverride(graph, target, bindingOverrideField(field), null)
+    }
+  }
+}
+
 /**
  * A claimed paint carries its colour alias inside the paint, so the binding it declares is
  * part of the claim too; otherwise a later component sync restores the component's binding.
@@ -447,6 +457,7 @@ function recordPaintBindingClaims(
   paints: unknown
 ): void {
   if (!Array.isArray(paints)) return
+  recordRemovedBindings(graph, target, scene)
   let declared = false
   for (const [index, paint] of paints.entries()) {
     const alias = (paint as Paint).colorVar?.value?.alias
@@ -466,7 +477,7 @@ function recordVariableModeClaims(graph: SceneGraph, target: SceneNode, claim: N
   if (!claim.variableModeBySetMap) {
     return
   }
-  const source = instanceLayerSource(graph, target) ?? graph.getNode(target.componentId ?? '')
+  const source = recordedLayerSource(graph, target) ?? graph.getNode(target.componentId ?? '')
   for (const collection of variableModeLayer(claim).keys()) {
     const cleared = !Object.hasOwn(target.variableModes, collection)
     if (cleared || target.variableModes[collection] !== source?.variableModes[collection]) {
@@ -478,6 +489,7 @@ function recordVariableModeClaims(graph: SceneGraph, target: SceneNode, claim: N
 /** A claimed effect carries its properties' aliases, so its bindings are part of the claim too. */
 function recordEffectBindingClaims(graph: SceneGraph, target: SceneNode, effects: unknown): void {
   if (!Array.isArray(effects)) return
+  recordRemovedBindings(graph, target, 'effects')
   let declared = false
   const indexes = modeledEffectIndexes(effects as KiwiEffect[])
   for (const [rawIndex, effect] of (effects as KiwiEffect[]).entries()) {

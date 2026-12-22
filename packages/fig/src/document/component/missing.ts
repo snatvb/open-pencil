@@ -14,9 +14,9 @@ import { mapValues, pick, pickBy } from 'es-toolkit/object'
 import type { GUID } from '@open-pencil/kiwi/fig'
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import {
-  instanceLayerSource,
   isInstanceLayerId,
   MISSING_COMPONENT_FIELDS,
+  recordedLayerSource,
   setLayerOverride,
   shownMissingComponentId
 } from '@open-pencil/scene-graph/instances'
@@ -46,7 +46,7 @@ export function recordMissingComponentSwap(
   copy: SceneNode,
   component: GUID | undefined
 ): void {
-  const layer = instanceLayerSource(graph, copy)
+  const layer = recordedLayerSource(graph, copy)
   if (component && layer && !sameGuid(shownMissingComponentId(graph, layer), component)) {
     setLayerOverride(graph, copy, 'componentId', missingComponentSwap(component))
   }

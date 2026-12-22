@@ -6,7 +6,6 @@ import {
   type SceneNode,
   type VectorNetwork
 } from '@open-pencil/scene-graph'
-import { isInstanceLayerId, takeOverrideValuesFromLayers } from '@open-pencil/scene-graph/instances'
 import { SHAPE_ADDRESS } from '@open-pencil/scene-graph/motion'
 import { OPEN_PENCIL_PLUGIN_DATA } from '@open-pencil/scene-graph/plugin-data'
 import { internalCanvas } from '@open-pencil/scene-graph/shared-styles'
@@ -40,16 +39,15 @@ import {
 import { extractShapeTrack, readNodeChangePluginData } from '../node-change/plugin-data'
 import { linkSlideAnimations } from '../node-change/slides'
 import type { BindingReferenceDiagnostic } from './bindings/references'
-import { applyDocumentBindings } from './bindings/resolved'
-import { createPlacedRecords, showDocumentVariantBindings } from './bindings/variant'
+import { createPlacedRecords } from './bindings/variant'
 import { foldVariantPropertyCopies, type PropertyCopies } from './component/links'
 import { keepMissingComponent, missingComponentProps } from './component/missing'
-import { linkComponentPropertyValues, resolveVariantPropertyValues } from './component/values'
+import { linkComponentPropertyValues } from './component/values'
 import type { ComponentConstruction } from './components'
 import { applyDocumentMetadata } from './metadata'
 import { createArchiveDocumentReader, createDocumentReader } from './read'
 import { mergeSavedOrder } from './saved-order'
-import { restoreBakedShaderEffects } from './shaders/effects'
+import { settleShownValues, type PassLayers } from './shown-values'
 import {
   materializeVariableResources,
   type UnsupportedVariableExpressionDiagnostic
@@ -314,17 +312,6 @@ function definitionInstances(
   })
 }
 
-/**
- * The layers a pass creates, recorded as it creates them: telling them apart by the layers the
- * graph held before would copy every layer id of the document for each page it loads.
- */
-interface PassLayers {
-  /** Whether the graph held the layer before this pass, as `mergeSavedOrder` reads it. */
-  has(id: string): boolean
-  /** The layers this pass created, in the order it created them. */
-  created(): SceneNode[]
-}
-
 function materializeReaderInto(
   pages: InstanceOccurrence[],
   plan: ComponentConstruction[],
@@ -575,23 +562,13 @@ function assembleReader(
   // Once assignments are linked, nested copies' slots that show content of their own are told
   // apart from those showing their component's.
   recordOwnedSlots(graph, materialized)
-  graph.preserveSourceMetadataDuring(() => {
-    resolveVariantPropertyValues(graph, materialized)
-    const isNew = (node: SceneNode): boolean => !layers.has(node.id)
-    const saved = { sizes: savedSizeNodes, placements: savedPlacements }
-    const shown = showDocumentVariantBindings(graph, materialized, isNew, {
-      saved,
-      placed,
-      blobs,
-      componentOf: (sourceId) => componentIds.get(sourceId) ?? sources.get(sourceId)
-    })
-    applyDocumentBindings(graph, saved, shown, layoutScales)
-    restoreBakedShaderEffects(graph, materialized)
+  settleShownValues(graph, layers, {
+    saved: { sizes: savedSizeNodes, placements: savedPlacements },
+    placed,
+    blobs,
+    componentOf: (sourceId) => componentIds.get(sourceId) ?? sources.get(sourceId),
+    propertyTypes: state.definitionTypes,
+    layoutScales
   })
-  // Overrides are recorded while the copies are built; the values they hold are what the layers
-  // show once the passes above resolve their styles and bindings.
-  for (const node of materialized)
-    if (node.type === 'INSTANCE' && !isInstanceLayerId(node.id))
-      takeOverrideValuesFromLayers(graph, node)
   return state
 }
