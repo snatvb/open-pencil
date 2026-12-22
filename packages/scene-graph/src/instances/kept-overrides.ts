@@ -17,7 +17,8 @@ import {
   bindingOverrideField,
   claimsEveryBinding,
   instanceOverridesAt,
-  overriddenAssignmentId
+  overriddenAssignmentId,
+  swappedInMissingComponent
 } from './overrides'
 import {
   appliedOverrideValue,
@@ -131,8 +132,9 @@ function keptFields(
 ): KeptOverrides | undefined {
   const kept = new Map<string, unknown>()
   for (const [field, value] of fields) {
-    if (field !== SWAP_FIELD)
+    if (field !== SWAP_FIELD || swappedInMissingComponent(value)) {
       kept.set(field, value === undefined ? layerOverrideValue(node, field) : value)
+    }
   }
   const swappedTo = fields.has(SWAP_FIELD) ? swappedComponent(graph, node, fields) : undefined
   if (kept.size === 0 && !swappedTo) return undefined
