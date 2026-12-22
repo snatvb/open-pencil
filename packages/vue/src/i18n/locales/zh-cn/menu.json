@@ -34,6 +34,7 @@
   "language": "语言",
   "moveToPage": "移动到页面",
   "autoArrange": "自动排列",
+  "isometric": "等轴测",
   "createInstance": "创建实例",
   "hide": "隐藏",
   "show": "显示",
@@ -114,5 +115,6 @@
   "community": "Discord 社区",
   "github": "GitHub 上的 OpenPencil",
   "newBoard": "新建白板",
-  "toggleAIChat": "切换 AI 聊天"
+  "toggleAIChat": "切换 AI 聊天",
+  "playSelectedFrame": "播放选中的画框"
 }

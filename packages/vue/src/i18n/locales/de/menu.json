@@ -34,6 +34,7 @@
   "language": "Sprache",
   "moveToPage": "Auf Seite verschieben",
   "autoArrange": "Automatisch anordnen",
+  "isometric": "Isometrisch",
   "createInstance": "Instanz erstellen",
   "hide": "Ausblenden",
   "show": "Einblenden",
@@ -114,5 +115,6 @@
   "community": "Community auf Discord",
   "github": "OpenPencil auf GitHub",
   "newBoard": "Neues Board",
-  "toggleAIChat": "KI-Chat umschalten"
+  "toggleAIChat": "KI-Chat umschalten",
+  "playSelectedFrame": "Ausgewählten Rahmen abspielen"
 }

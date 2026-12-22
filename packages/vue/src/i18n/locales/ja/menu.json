@@ -33,6 +33,7 @@
   "toggleUI": "UIの切り替え",
   "moveToPage": "ページへ移動",
   "autoArrange": "自動配置",
+  "isometric": "アイソメトリック",
   "createInstance": "インスタンスを作成",
   "hide": "非表示",
   "show": "表示",
@@ -114,5 +115,6 @@
   "community": "Discord コミュニティ",
   "github": "GitHub の OpenPencil",
   "newBoard": "新規ボード",
-  "toggleAIChat": "AIチャットの切り替え"
+  "toggleAIChat": "AIチャットの切り替え",
+  "playSelectedFrame": "選択したフレームを再生"
 }

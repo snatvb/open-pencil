@@ -66,6 +66,7 @@
   "checkUpdates": "Verificar atualizações…",
   "moveToPage": "Mover para a página",
   "autoArrange": "Organizar automaticamente",
+  "isometric": "Isométrico",
   "createInstance": "Criar instância",
   "hide": "Ocultar",
   "show": "Mostrar",
@@ -114,5 +115,6 @@
   "closeView": "Fechar visualização",
   "removeGuide": "Remover guia",
   "newBoard": "Novo quadro",
-  "toggleAIChat": "Alternar chat de IA"
+  "toggleAIChat": "Alternar chat de IA",
+  "playSelectedFrame": "Reproduzir frame selecionado"
 }

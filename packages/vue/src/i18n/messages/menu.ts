@@ -71,6 +71,7 @@ export const menuMessageDefaults = {
 
   moveToPage: 'Move to page',
   autoArrange: 'Auto arrange',
+  isometric: 'Isometric',
   createInstance: 'Create instance',
   hide: 'Hide',
   show: 'Show',
@@ -81,6 +82,7 @@ export const menuMessageDefaults = {
   back: 'Back',
   toggleUI: 'Toggle UI',
   togglePreview: 'Preview',
+  playSelectedFrame: 'Play Selected Frame',
   toggleAIChat: 'Toggle AI chat',
 
   bold: 'Bold',
