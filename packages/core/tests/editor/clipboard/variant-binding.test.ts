@@ -29,11 +29,14 @@ function badgeHost(placed: 'nested' | 'top'): SceneGraph {
       { id: '8:1', name: 'Size', type: 'VARIANT', defaultValue: 'small' }
     ]
   })
-  const variant = (value: string) =>
-    graph.createNode('COMPONENT', set.id, {
+  const variant = (value: string) => {
+    const component = graph.createNode('COMPONENT', set.id, {
       name: `Size=${value}`,
       componentPropertyValues: { Size: value }
     })
+    graph.createNode('TEXT', component.id, { name: 'Label', text: value })
+    return component
+  }
   const small = variant('small')
   const medium = variant('medium')
   variant('large')
@@ -55,9 +58,17 @@ function badgeHost(placed: 'nested' | 'top'): SceneGraph {
   return graph
 }
 
-async function copiedHost(placed: 'nested' | 'top') {
+function hostLabel(graph: SceneGraph): SceneNode {
+  const host = expectDefined([...graph.getAllNodes()].find(({ name }) => name === 'Host'))
+  return expectDefined(graph.flattenTree(host.id).find(({ node }) => node.name === 'Label')).node
+}
+
+async function copiedHost(placed: 'nested' | 'top', typed?: string) {
   const graph = await parseFigFile((await exportFigFile(badgeHost(placed))).slice().buffer)
   const editor = createEditor({ graph })
+  if (typed !== undefined) {
+    editor.updateNodeWithUndo(hostLabel(graph).id, { text: typed })
+  }
   const host = expectDefined(
     [...graph.getAllNodes()].find((node: SceneNode) => node.name === 'Host')
   )
@@ -118,5 +129,17 @@ for (const collide of [false, true]) {
     const top = expectDefined(records.find((record) => record.name === 'Top badge'))
 
     expect(recordName(records, symbolDataOf(top)?.symbolID)).toBe('Size=large')
+  })
+}
+
+for (const placed of ['nested', 'top'] as const) {
+  test(`text typed on a bound ${placed} instance stays on it in a file without its set`, async () => {
+    const { copy } = await copiedHost(placed, 'Typed')
+    const target = new SceneGraph()
+    await createEditor({ graph: target }).pasteSnapshot(expectDefined(copy.snapshot))
+    expect(hostLabel(target).text).toBe('Typed')
+
+    const reopened = await parseFigFile((await exportFigFile(target)).slice().buffer)
+    expect(hostLabel(reopened).text).toBe('Typed')
   })
 }

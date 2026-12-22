@@ -1,7 +1,11 @@
 import { expect, test } from 'bun:test'
 
 import { SceneGraph, type SceneNode } from '@open-pencil/scene-graph'
-import { instanceMainComponent, recordInstanceOverride } from '@open-pencil/scene-graph/instances'
+import {
+  instanceLayerSource,
+  instanceMainComponent,
+  recordInstanceOverride
+} from '@open-pencil/scene-graph/instances'
 import { reconcileVariableBindings, showBoundVariants } from '@open-pencil/scene-graph/variables'
 
 function nestedBadges() {
@@ -65,7 +69,7 @@ test('a nested copy whose binding picks what its new layer shows takes that laye
   const shield = graph.getChildren(placed.id)[0]
   const digit = graph.getChildren(shield.id)[0]
 
-  expect(shield.componentId).toBe(largeShield.id)
+  expect(instanceLayerSource(graph, shield)?.id).toBe(largeShield.id)
   expect([digit.x, digit.y]).toEqual([7, 3])
 })
 

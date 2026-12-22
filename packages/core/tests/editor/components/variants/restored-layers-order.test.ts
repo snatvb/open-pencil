@@ -1,9 +1,15 @@
 import { describe, expect, test } from 'bun:test'
 
-import { layerNamed, showMode, withOwnLayers } from '#core-tests/helpers/bound-variants'
+import {
+  layerNamed,
+  recordedLayerIds,
+  setAside,
+  setAsideCount,
+  showMode,
+  withOwnLayers
+} from '#core-tests/helpers/bound-variants'
 
 import { FigmaAPI } from '@open-pencil/core/figma-api'
-import { keptNode, keptNodeCount } from '@open-pencil/scene-graph/instances'
 import { expectDefined } from '@open-pencil/test-support/assert'
 
 import { createEditor } from '#core/editor'
@@ -95,13 +101,13 @@ describe('layers one step sets aside inside each other', () => {
       scene.hideRing()
       scene.hideBoth()
     })
-    const keptAfter = keptNodeCount(scene.graph)
+    const keptAfter = setAsideCount(scene.graph)
 
     scene.editor.undo.undo()
     expect(scene.graph.getNode(scene.ring.id)?.opacity).toBe(0.3)
     scene.editor.undo.redo()
-    expect(keptNodeCount(scene.graph)).toBe(keptAfter)
-    expect(keptNode(scene.graph, scene.ring.id)?.opacity).toBe(0.3)
+    expect(setAsideCount(scene.graph)).toBe(keptAfter)
+    expect(setAside(scene.graph, scene.ring.id)?.get('opacity')).toBe(0.3)
 
     scene.editor.recordEdit({ label: 'Back' }, () => scene.showBoth())
     const ring = layerNamed(scene.graph, layerNamed(scene.graph, scene.card.id, 'Badge').id, 'Ring')
@@ -127,28 +133,26 @@ describe('a set-aside layer moved while an agent edit waits outside', () => {
       await scene.graph.waitOutsideEdit(Promise.resolve().then(() => scene.setMode(scene.roomy)))
       scene.graph.updateNode(scene.frame.id, { opacity: 0.5 })
     })
-    const keptAfter = keptNodeCount(scene.graph)
+    const keptAfter = setAsideCount(scene.graph)
 
     scene.editor.undo.undo()
     scene.editor.undo.undo()
     const shown = scene.graph.getNode(scene.badgeId)
-    expect(shown?.opacity ?? keptNode(scene.graph, scene.badgeId)?.opacity).toBe(0.3)
-    expect(!!shown && !!keptNode(scene.graph, scene.badgeId)).toBe(false)
+    expect(shown?.opacity ?? setAside(scene.graph, scene.badgeId)?.get('opacity')).toBe(0.3)
+    expect(!!shown && !!setAside(scene.graph, scene.badgeId)).toBe(false)
 
     scene.editor.undo.redo()
     scene.editor.undo.redo()
-    expect(keptNodeCount(scene.graph)).toBe(keptAfter)
+    expect(setAsideCount(scene.graph)).toBe(keptAfter)
     expect(scene.graph.getNode(scene.badgeId)).toBeUndefined()
-    expect(keptNode(scene.graph, scene.badgeId)?.opacity).toBe(0.3)
+    expect(setAside(scene.graph, scene.badgeId)?.get('opacity')).toBe(0.3)
   })
 })
 
 describe('a set-aside layer a failed inner edit dropped and the outer edit brought back', () => {
   test('keeps its instance override through undo and redo', () => {
     const scene = withFadedBadge()
-    const overridesOf = () => [
-      ...expectDefined(scene.graph.getNode(scene.chip.id)).instanceOverrides.descendants.keys()
-    ]
+    const overridesOf = () => recordedLayerIds(expectDefined(scene.graph.getNode(scene.chip.id)))
     scene.editor.recordEdit({ label: 'Script' }, () => {
       expect(() =>
         scene.editor.recordEdit({ label: 'Inner' }, () => {

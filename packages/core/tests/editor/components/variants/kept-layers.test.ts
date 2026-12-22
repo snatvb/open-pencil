@@ -1,9 +1,17 @@
 import { describe, expect, test } from 'bun:test'
 
-import { badgedCard, layerNamed, showMode, withOwnLayers } from '#core-tests/helpers/bound-variants'
+import {
+  badgedCard,
+  layerNamed,
+  recordedFor,
+  recordedLayerIds,
+  setAsideCount,
+  showMode,
+  withOwnLayers
+} from '#core-tests/helpers/bound-variants'
 
 import { FigmaAPI } from '@open-pencil/core/figma-api'
-import { instanceMainComponent, keptNodeCount } from '@open-pencil/scene-graph/instances'
+import { instanceMainComponent } from '@open-pencil/scene-graph/instances'
 import { DEFAULT_HISTORY_LIMIT } from '@open-pencil/scene-graph/undo'
 import { reconcileVariableBindings } from '@open-pencil/scene-graph/variables'
 import { expectDefined } from '@open-pencil/test-support/assert'
@@ -22,7 +30,7 @@ describe('layers a mode switch sets aside', () => {
 
     expect(layerNamed(graph, chip.id, 'Badge').id).toBe(badgeId)
     expect(layerNamed(graph, chip.id, 'Badge').opacity).toBe(1)
-    expect(chip.instanceOverrides.descendants.get(badgeId)?.has('opacity')).not.toBe(true)
+    expect(recordedFor(chip, badgeId)?.has('opacity')).not.toBe(true)
   })
 
   test('redoing an edit on a layer a mode switch set aside reaches it when it comes back', () => {
@@ -36,7 +44,7 @@ describe('layers a mode switch sets aside', () => {
     showMode(editor, collection.id, compact)
 
     expect(layerNamed(graph, chip.id, 'Badge').opacity).toBe(0.3)
-    expect(chip.instanceOverrides.descendants.get(badgeId)?.has('opacity')).toBe(true)
+    expect(recordedFor(chip, badgeId)?.has('opacity')).toBe(true)
   })
 
   test('a layer set aside by a mode switch outlives a variant chosen and undone meanwhile', () => {
@@ -108,7 +116,7 @@ describe('layers a mode switch sets aside', () => {
 
     editor.select([chip.id])
     editor.detachInstance()
-    expect(keptNodeCount(graph)).toBe(0)
+    expect(setAsideCount(graph)).toBe(0)
     editor.undo.undo()
     showMode(editor, collection.id, compact)
 
@@ -122,15 +130,15 @@ describe('layers a mode switch sets aside', () => {
     const badgeId = layerNamed(graph, chip.id, 'Badge').id
     editor.updateNodeWithUndo(badgeId, { opacity: 0.3 })
     showMode(editor, collection.id, roomy)
-    const keptBefore = keptNodeCount(graph)
+    const keptBefore = setAsideCount(graph)
 
     editor.select([chip.id])
     editor.detachInstance()
     editor.undo.undo()
-    expect(keptNodeCount(graph)).toBe(keptBefore)
+    expect(setAsideCount(graph)).toBe(keptBefore)
     editor.undo.redo()
     expect(chip.type).toBe('FRAME')
-    expect(keptNodeCount(graph)).toBe(0)
+    expect(setAsideCount(graph)).toBe(0)
     editor.undo.undo()
     showMode(editor, collection.id, compact)
 
@@ -143,16 +151,16 @@ describe('layers a mode switch sets aside', () => {
     const badgeId = layerNamed(graph, chip.id, 'Badge').id
     editor.updateNodeWithUndo(badgeId, { opacity: 0.3 })
     showMode(editor, collection.id, roomy)
-    const keptBefore = keptNodeCount(graph)
+    const keptBefore = setAsideCount(graph)
 
     editor.recordEdit({ label: 'Script' }, () => {
       expectDefined(new FigmaAPI(graph).getNodeById(chip.id)).detachInstance()
     })
-    expect(keptNodeCount(graph)).toBe(0)
+    expect(setAsideCount(graph)).toBe(0)
     editor.undo.undo()
-    expect(keptNodeCount(graph)).toBe(keptBefore)
+    expect(setAsideCount(graph)).toBe(keptBefore)
     editor.undo.redo()
-    expect(keptNodeCount(graph)).toBe(0)
+    expect(setAsideCount(graph)).toBe(0)
     editor.undo.undo()
     showMode(editor, collection.id, compact)
 
@@ -166,7 +174,7 @@ describe('layers a mode switch sets aside', () => {
     const badgeId = layerNamed(graph, chip.id, 'Badge').id
     editor.updateNodeWithUndo(badgeId, { opacity: 0.3 })
     showMode(editor, collection.id, roomy)
-    const keptBefore = keptNodeCount(graph)
+    const keptBefore = setAsideCount(graph)
 
     expect(() =>
       editor.recordEdit({ label: 'Script' }, () => {
@@ -174,7 +182,7 @@ describe('layers a mode switch sets aside', () => {
         throw new Error('Script failed')
       })
     ).toThrow('Script failed')
-    expect(keptNodeCount(graph)).toBe(keptBefore)
+    expect(setAsideCount(graph)).toBe(keptBefore)
     showMode(editor, collection.id, compact)
 
     expect(chip.type).toBe('INSTANCE')
@@ -230,8 +238,8 @@ describe('layers a mode switch sets aside', () => {
     const restored = expectDefined(graph.getNode(chip.id))
     expect(layerNamed(graph, chip.id, 'Badge').id).toBe(badgeId)
     expect(layerNamed(graph, chip.id, 'Badge').opacity).toBe(0.3)
-    expect(restored.instanceOverrides.descendants.get(badgeId)?.has('opacity')).toBe(true)
-    const targets = [...restored.instanceOverrides.descendants.keys()]
+    expect(recordedFor(restored, badgeId)?.has('opacity')).toBe(true)
+    const targets = recordedLayerIds(restored)
     expect(targets.every((id) => graph.getNode(id))).toBe(true)
   })
 
@@ -280,7 +288,7 @@ describe('layers a mode switch sets aside', () => {
     const ringBack = layerNamed(graph, layerNamed(graph, chip.id, 'Dot').id, 'Ring')
     expect(ringBack.id).toBe(ring.id)
     expect(ringBack.opacity).toBe(0.25)
-    expect(dot.instanceOverrides.descendants.get(ring.id)?.has('opacity')).toBe(true)
+    expect(recordedFor(chip, ring.id)?.has('opacity')).toBe(true)
   })
 
   test('a nested instance kept on its variant follows its source switched by hand', () => {
@@ -326,7 +334,7 @@ describe('layers a mode switch sets aside', () => {
     showMode(editor, collection.id, compact)
 
     expect(layerNamed(graph, chip.id, 'Badge').opacity).toBe(1)
-    expect(chip.instanceOverrides.descendants.get(badgeId)?.has('opacity')).not.toBe(true)
+    expect(recordedFor(chip, badgeId)?.has('opacity')).not.toBe(true)
   })
 
   test('undoing a delete again after a redo brings back the layers a mode switch set aside', () => {
@@ -345,7 +353,7 @@ describe('layers a mode switch sets aside', () => {
     const restored = expectDefined(graph.getNode(chip.id))
     expect(layerNamed(graph, chip.id, 'Badge').id).toBe(badgeId)
     expect(layerNamed(graph, chip.id, 'Badge').opacity).toBe(0.3)
-    expect(restored.instanceOverrides.descendants.get(badgeId)?.has('opacity')).toBe(true)
+    expect(recordedFor(restored, badgeId)?.has('opacity')).toBe(true)
   })
 
   test('undoing a paste that replaced an instance brings back the layers a mode switch set aside', async () => {
@@ -426,8 +434,6 @@ describe('layers a mode switch sets aside', () => {
 
     expect(chips.map((placed) => layerNamed(graph, placed.id, 'Badge').id)).toEqual(badgeIds)
     expect(layerNamed(graph, chip.id, 'Badge').opacity).toBe(0.3)
-    expect(chip.instanceOverrides.descendants.get(expectDefined(badgeIds[0]))?.has('opacity')).toBe(
-      true
-    )
+    expect(recordedFor(chip, expectDefined(badgeIds[0]))?.has('opacity')).toBe(true)
   })
 })

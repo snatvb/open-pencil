@@ -1,3 +1,4 @@
+import { uniq } from 'es-toolkit/array'
 import { isEqual } from 'es-toolkit/predicate'
 
 import { writeChanged } from '../changed-fields'
@@ -9,86 +10,91 @@ import {
   computeConstrainedResizeChanges,
   sharedResizeSnapshot
 } from '../resize'
-import {
-  detachOwnedSlotContent,
-  restoreOwnedSlotContent,
-  type ParkedSlotContent
-} from '../slots/frames'
+import { changesMoreThanStrokeLines } from '../strokes'
 import type { SceneNode } from '../types'
-import {
-  applyBoundPaintColorsIn,
-  keepCopyBoundPaints,
-  refreshBoundPaints
-} from '../variables/paints'
-import { collectionsReachedBy } from '../variables/reach'
+import { applyBoundPaintColorsIn } from '../variables/paints'
+import { instanceLayerLineage, overrideTarget } from './addressing'
+import { adoptCopies } from './adopt'
+import { copyScopeOf, createCopies, syncsFromComponent } from './build'
 import { keepOwnContentSize } from './content-size'
 import { sourceInTargetCoordinates } from './coordinates'
-import {
-  createInstanceSyncContext,
-  groupCopyRemovals,
-  hasDoubledCopies,
-  removeLeftoverCopies
-} from './copies'
+import { groupCopyRemovals, type CopyRemovals } from './copies'
 import { canCreateInstance } from './cycles'
 import { INSTANCE_OVERRIDE_FIELDS, INSTANCE_ROOT_SYNC_PROPS } from './fields'
-import { copySources } from './lookup'
-import { findInstanceAncestor, instanceMainComponent } from './main-component'
+import { parseInstanceLayerId } from './layer-ids'
 import {
   cloneInstanceOverrideState,
-  getInstanceOverride,
-  hasInstanceOverride as hasNodeInstanceOverride,
+  copyInstanceOverrideState,
+  bindingOverrideField,
+  createInstanceOverrideState,
+  deleteInstanceOverride,
+  getInstanceOverride as getOverrideAt,
+  hasInstanceOverride as hasOverrideAt,
   overriddenBindingField,
   setInstanceOverride,
-  type InstanceOverrideState
+  variableModeOverrideCollection,
+  variableModeOverrideField
 } from './overrides'
-import {
-  bindingProtection,
-  enclosingInstanceOverrideFields,
-  isProtectedSyncField,
-  syncBindingFields
-} from './protection'
-import { keepOwnShareSizes } from './shares'
-import { followComponentLayers, type KeepsBoundVariant } from './swap'
-import { modesOfSwappedInstance } from './swapped-modes'
-import {
-  applySyncedStrokeLines,
-  cloneChildrenWithMapping,
-  copyProp,
-  syncChildren,
-  updateSyncedProps
-} from './sync'
-import { applySyncedModes, withSyncedStyleBindings } from './synced-bindings'
+import { layerOverrideValue } from './overrides/values'
+import { ownSyncedProps } from './own-props'
+import { syncCopyFromSource, syncInstanceChildren } from './sync'
+import { copyProp, updateSyncedProps, withSyncedStyleBindings } from './synced-fields'
 
 export { canCreateInstance, createsComponentCycle, cycleSafeParent } from './cycles'
-export { detachInstance } from './detach'
-export {
-  dropKeptTargets,
-  forgetKeptLayers,
-  forgetKeptCopiesIn,
-  keepCopiesAgain,
-  keepCopy,
-  keptCopiesWithin,
-  keptNode,
-  keptNodeCount,
-  observeKeptCopies,
-  stopKeepingCopies,
-  subtreeIds,
-  takeKeptCopy,
-  updateNodeOrKept,
-  type KeptCopy,
-  type KeptCopyMove
-} from './kept-copies'
 export { keepUsedMainComponents, unusedKeptComponents, usedMainComponents } from './deleted'
 export { hasInstanceOverride } from './enclosing-overrides'
 export { findInstanceAncestor, instanceMainComponent } from './main-component'
-export {
-  bindingOverrideFields,
-  forgetInstanceOverride,
-  instanceOverrideFields,
-  pickedVariableModeFields,
-  recordInstanceOverride
-} from './edit-records'
 export { copySources, findCopy, resolveCopyPath } from './lookup'
+export {
+  copyLayerId,
+  deleteLayerOverride,
+  getLayerOverride,
+  hasLayerOverride,
+  instanceLayerLineage,
+  instanceLayerSource,
+  isSwappedAt,
+  isSwappedCopy,
+  overrideTarget,
+  overriddenFields,
+  recordedComponent,
+  setLayerOverride,
+  shownLayerAddress,
+  sourceLayerId,
+  type OverrideTarget
+} from './addressing'
+export { adoptCopies, lineageOverrides, ownOverrides, recordedVariantSource } from './adopt'
+export { propertyDrivenFields } from './assignments'
+export { copyLayerTrees } from './copy-trees'
+export { renameKeptOverrides } from './kept-overrides'
+export { renameRemovedCopies } from './copies'
+export { clonedLayerIds, clonedLayerOverrides } from './clone-tree'
+export {
+  instanceLayerId,
+  instanceScope,
+  isInstanceLayerId,
+  layerSegments,
+  overridePathKey,
+  parseInstanceLayerId,
+  parseOverridePathKey,
+  pathStartsWith,
+  type InstanceLayerAddress,
+  type InstanceScope
+} from './layer-ids'
+export { isLegacyInstanceLayer, migrateInstanceLayers } from './migrate'
+export { applySyncedStrokeLines } from './synced-fields'
+export {
+  appliedOverrideValue,
+  layerOverrideValue,
+  overrideValueChanges,
+  takeOverrideValuesFromLayers
+} from './overrides/values'
+export {
+  recordVariant,
+  recordVariantWithoutSet,
+  swapInstanceComponent,
+  type SwapInstanceOptions
+} from './component-swap'
+export { walkInstanceSources } from './source-walk'
 export {
   INSTANCE_FOLLOWED_FIELDS,
   INSTANCE_OVERRIDE_FIELDS,
@@ -121,7 +127,8 @@ export function createInstance(
   // The component checked above is the one the instance shows, whatever `overrides` holds.
   const instance = graph.createNode('INSTANCE', parentId, { ...props, ...overrides, componentId })
 
-  cloneChildrenWithMapping(graph, component.id, instance.id)
+  const scope = copyScopeOf(graph, instance)
+  if (scope) createCopies(graph, scope, component, instance)
   // The copies arrive at the component's size; an instance created at another one places them by
   // their constraints, as resizing it afterwards does.
   placeCopiedChildrenForSize(graph, component, instance)
@@ -179,306 +186,8 @@ export function populateInstanceChildren(
   const instance = graph.nodes.get(instanceId)
   const component = graph.nodes.get(componentId)
   if (!instance || !component || instance.type !== 'INSTANCE') return
-  cloneChildrenWithMapping(graph, componentId, instanceId, mode)
-}
-
-/**
- * A nested instance's link to the enclosing component's record is its `componentId` when it
- * was populated by cloning. A swap replaces that field, so keep the correspondence as the
- * owner's `sourceComponentId` override and record the swap itself; materialized documents
- * already carry the correspondence and only gain the swap.
- */
-function recordNestedSwap(
-  graph: SceneGraph,
-  instance: SceneNode,
-  componentId: string,
-  authored: boolean
-): boolean {
-  const owner = instance.parentId ? findInstanceAncestor(graph, instance.parentId) : undefined
-  if (!owner) {
-    return false
-  }
-  graph.willChangeNode(owner)
-  const existing = getInstanceOverride(
-    owner.instanceOverrides,
-    owner.id,
-    instance.id,
-    'sourceComponentId'
-  )
-  if (typeof existing !== 'string' && instance.componentId)
-    setInstanceOverride(
-      owner.instanceOverrides,
-      owner.id,
-      instance.id,
-      'sourceComponentId',
-      instance.componentId
-    )
-  if (authored) {
-    setInstanceOverride(owner.instanceOverrides, owner.id, instance.id, 'componentId', componentId)
-  }
-  graph.updateNode(owner.id, { instanceOverrides: owner.instanceOverrides })
-  return true
-}
-
-function savedComponentAfterSwap(instance: SceneNode, authored: boolean): string | null {
-  const saved = instance.source.fig.savedComponentId ?? null
-  return authored ? null : (saved ?? instance.componentId)
-}
-
-function withSavedComponent(instance: SceneNode, saved: string | null): Partial<SceneNode> {
-  if ((instance.source.fig.savedComponentId ?? null) === saved) {
-    return {}
-  }
-  return {
-    source: { ...instance.source, fig: { ...instance.source.fig, savedComponentId: saved } }
-  }
-}
-
-/** Adds, nearest first, the overrides each instance from `layerId` up to `templateId` holds on it. */
-function collectOwnerOverrides(
-  graph: SceneGraph,
-  fields: Map<string, unknown>,
-  layerId: string,
-  templateId: string
-): void {
-  graph.closest(layerId, (owner) => {
-    if (owner.type === 'INSTANCE') {
-      const own =
-        owner.id === layerId
-          ? owner.instanceOverrides.self
-          : owner.instanceOverrides.descendants.get(layerId)
-      for (const [field, value] of own ?? []) if (!fields.has(field)) fields.set(field, value)
-    }
-    return owner.id === templateId
-  })
-}
-
-/**
- * The fields the template, or an instance inside it, overrides on one of its layers: what the
- * layer shows that its own component does not, such as a label's text or a binding. Each copy
- * level keys its overrides by the layers it copies, so the layer and its template are followed
- * down to where each was made, as a tab in a Tabs component in a Dialog carries the Tabs
- * component's label.
- */
-function templateOverrides(
-  graph: SceneGraph,
-  template: SceneNode,
-  layer: SceneNode
-): Map<string, unknown> {
-  const fields = new Map<string, unknown>()
-  let level: SceneNode | undefined = template
-  let source: SceneNode | undefined = layer
-  for (let depth = 0; level?.type === 'INSTANCE' && source && depth < graph.nodes.size; depth++) {
-    collectOwnerOverrides(graph, fields, source.id, level.id)
-    level = level.componentId ? graph.getNode(level.componentId) : undefined
-    source = source.componentId ? graph.getNode(source.componentId) : undefined
-  }
-  return fields
-}
-
-function variantLayerOf(
-  graph: SceneGraph,
-  layer: SceneNode,
-  variant: SceneNode
-): SceneNode | undefined {
-  for (const id of copySources(graph, layer)) {
-    if (graph.isDescendant(id, variant.id)) {
-      return graph.getNode(id)
-    }
-  }
-  return undefined
-}
-
-function showsSameValue(copy: SceneNode, layer: SceneNode, field: string): boolean {
-  const binding = overriddenBindingField(field)
-  if (binding !== null) {
-    return isEqual(copy.boundVariables[binding], layer.boundVariables[binding])
-  }
-  const key = field as keyof SceneNode
-  return isEqual(copy[key], layer[key])
-}
-
-function inheritsFromVariantLayer(
-  layer: SceneNode,
-  variantLayer: SceneNode | undefined,
-  field: string
-): boolean {
-  return (
-    !!variantLayer?.instanceOverrides.self.has(field) && showsSameValue(layer, variantLayer, field)
-  )
-}
-
-/** Whether adoption keeps a field: one an edit records, or a binding's own marker. */
-function isAdoptedField(field: string): boolean {
-  return (
-    (INSTANCE_OVERRIDE_FIELDS as readonly string[]).includes(field) ||
-    overriddenBindingField(field) !== null
-  )
-}
-
-/**
- * A copy nested in an outer instance shows what the component it sits in set on its layers, such
- * as a tab's label, through the layers it copies: overrides the template holds, or an instance
- * inside it, such as a caption's. Records those fields, bindings included, as overrides the copy
- * holds for its layers before a swap relinks it to another component. The swap keeps what the
- * instance it swaps records, even a value equal to the layer it copies, so they stay, as Figma
- * keeps a template's overrides across a nested swap.
- */
-function adoptTemplateOverrides(
-  graph: SceneGraph,
-  copy: SceneNode,
-  inheritsFrom: SceneNode | undefined
-): void {
-  const template = copy.componentId ? graph.getNode(copy.componentId) : undefined
-  if (template?.type !== 'INSTANCE') return
-  let overrides: InstanceOverrideState | undefined
-  for (const { node } of graph.flattenTree(copy.id)) {
-    const layer = node.id === copy.id ? undefined : graph.getNode(node.componentId ?? '')
-    if (!layer) continue
-    const variantLayer = inheritsFrom ? variantLayerOf(graph, layer, inheritsFrom) : undefined
-    for (const [field, value] of templateOverrides(graph, template, layer)) {
-      const current = overrides ?? copy.instanceOverrides
-      if (!isAdoptedField(field) || hasNodeInstanceOverride(current, copy.id, node.id, field))
-        continue
-      if (inheritsFromVariantLayer(layer, variantLayer, field)) {
-        continue
-      }
-      // A new state rather than an edit of the old one, so a preview that captured the old
-      // state puts it back on cancel.
-      overrides ??= cloneInstanceOverrideState(copy.instanceOverrides)
-      setInstanceOverride(overrides, copy.id, node.id, field, value)
-    }
-  }
-  if (overrides) graph.updateNode(copy.id, { instanceOverrides: overrides })
-}
-
-export interface SwapInstanceOptions {
-  /**
-   * Keep the instance's name even when it is its old component's. A swap otherwise renames such
-   * an instance after the new component, as Figma does; a view that only shows another variant,
-   * such as preview, keeps names so layer paths stay the same.
-   */
-  keepName?: boolean
-  authored?: boolean
-  keepsBoundVariant?: KeepsBoundVariant
-  followsSavedLayout?: boolean
-  keepsInheritedOverrides?: boolean
-}
-
-function namedAfter(
-  graph: SceneGraph,
-  instance: SceneNode,
-  component: SceneNode
-): SceneNode | undefined {
-  const main = instanceMainComponent(graph, instance)
-  const set = main?.parentId ? graph.nodes.get(main.parentId) : undefined
-  if (set?.type === 'COMPONENT_SET' && component.parentId === set.id) {
-    return main
-  }
-  return instance.componentId ? graph.nodes.get(instance.componentId) : undefined
-}
-
-export function swapInstanceComponent(
-  graph: SceneGraph,
-  instanceId: string,
-  componentId: string,
-  {
-    keepName = false,
-    authored = true,
-    keepsBoundVariant,
-    followsSavedLayout,
-    keepsInheritedOverrides = true
-  }: SwapInstanceOptions = {}
-): void {
-  const instance = graph.nodes.get(instanceId)
-  const component = graph.nodes.get(componentId)
-  if (!instance || component?.type !== 'COMPONENT' || instance.type !== 'INSTANCE') return
-  if (instance.parentId && !canCreateInstance(graph, componentId, instance.parentId)) return
-
-  const previousComponent = namedAfter(graph, instance, component)
-  const replaced = instanceMainComponent(graph, instance)
-  adoptTemplateOverrides(graph, instance, keepsInheritedOverrides ? undefined : replaced)
-  const nested = recordNestedSwap(graph, instance, componentId, authored)
-  const source = sourceInTargetCoordinates(component, instance.componentScale, instance)
-  const own = ownSyncedProps(graph, instance, source)
-  const modes = own.kept('variableModes')
-    ? modesOfSwappedInstance(graph, instance, replaced, source)
-    : {}
-  const updates: Partial<SceneNode> = {
-    componentId,
-    ...own.updates,
-    ...modes,
-    ...(nested ? {} : withSavedComponent(instance, savedComponentAfterSwap(instance, authored)))
-  }
-  if (!authored) {
-    keepBindingModes(graph, instance, updates)
-  }
-
-  if (!keepName && (!previousComponent || instance.name === previousComponent.name))
-    updates.name = component.name
-
-  applySyncedModes(graph, instance, updates)
-  keepCopyBoundPaints(graph, instance, updates)
-  applySyncedStrokeLines(instance, updates, own.kept)
-  const slotContent = detachOwnedSlotContent(graph, instance)
-  graph.updateNode(instanceId, updates)
-  refreshBoundPaints(graph, instance)
-  followComponentLayers(graph, instance, component, {
-    parked: parkedContent(slotContent),
-    keepsRemoved: !authored,
-    keepsBoundVariant,
-    followsSavedLayout
-  })
-  restoreOwnedSlotContent(graph, instance, slotContent)
-}
-
-const NOTHING_PARKED: ReadonlySet<string> = new Set()
-
-function parkedContent(parked: ParkedSlotContent): ReadonlySet<string> {
-  if (parked.slots.length === 0) {
-    return NOTHING_PARKED
-  }
-  return new Set(parked.slots.flatMap((slot) => slot.content))
-}
-
-function keepBindingModes(
-  graph: SceneGraph,
-  instance: SceneNode,
-  updates: Partial<SceneNode>
-): void {
-  const modes = updates.variableModes
-  if (!modes) {
-    return
-  }
-  for (const collectionId of collectionsReachedBy(graph, Object.values(instance.variantBindings))) {
-    const own = instance.variableModes[collectionId]
-    if (own) {
-      modes[collectionId] = own
-    } else {
-      Reflect.deleteProperty(modes, collectionId)
-    }
-  }
-}
-
-/** What an instance takes from its component, and which fields it keeps as its own. */
-function ownSyncedProps(
-  graph: SceneGraph,
-  instance: SceneNode,
-  source: SceneNode
-): { updates: Partial<SceneNode>; kept: (field: string) => boolean } {
-  const enclosing = enclosingInstanceOverrideFields(graph, instance)
-  enclosing.push(new Set(instance.instanceOverrides.self.keys()))
-  const protectedField = bindingProtection(enclosing)
-  const updates: Partial<SceneNode> = {}
-  syncBindingFields(instance, source, updates, protectedField)
-  const kept = (key: string) => isProtectedSyncField(instance, key, protectedField)
-  for (const key of INSTANCE_ROOT_SYNC_PROPS) {
-    if (key !== 'boundVariables' && !kept(key)) {
-      copyProp(updates, source, key)
-    }
-  }
-  keepOwnShareSizes(graph, updates, instance)
-  return { updates, kept }
+  const scope = copyScopeOf(graph, instance)
+  if (scope) createCopies(graph, scope, component, instance, mode)
 }
 
 const syncingComponentsByGraph = new WeakMap<SceneGraph, Set<string>>()
@@ -497,37 +206,35 @@ export function syncInstancesTogether(graph: SceneGraph, componentIds: Iterable<
   })
 }
 
-/** Syncs one instance from its component, as `syncInstances` does for every instance. */
+/**
+ * Syncs one instance from its component, as `syncInstances` does for every instance. A copy of a
+ * nested instance takes its component's changes through the layers it copies, so the instances
+ * of the same component among those sync with it first.
+ */
 export function syncInstance(graph: SceneGraph, instanceId: string): void {
   const instance = graph.nodes.get(instanceId)
-  if (instance?.type !== 'INSTANCE' || !instance.componentId) return
-  syncInstancesOf(graph, instance.componentId, [instance])
+  const componentId = instance?.type === 'INSTANCE' ? instance.componentId : null
+  if (!instance || !componentId) return
+  const sources = instanceLayerLineage(graph, instance).filter(
+    (source) => source.type === 'INSTANCE' && source.componentId === componentId
+  )
+  syncInstancesOf(graph, componentId, [instance, ...sources])
 }
 
-/**
- * Syncs each instance under `rootId` that holds two copies of one component layer, which removes
- * the later copies. Outer instances go first: their sync reaches the copies of the instances they
- * hold, whose own link is to a layer of the component, not to a component.
- * Returns how many instances it synced.
- */
-export function repairDoubledCopies(graph: SceneGraph, rootId: string): number {
-  let repaired = 0
-  const visit = (id: string): void => {
-    const node = graph.nodes.get(id)
-    if (!node) return
-    if (
-      node.type === 'INSTANCE' &&
-      getMainComponent(graph, node.id)?.type === 'COMPONENT' &&
-      hasDoubledCopies(graph, node)
-    ) {
-      syncInstance(graph, node.id)
-      repaired++
-    }
-    // A list of its own: the sync above can remove copies from the instance.
-    for (const child of graph.getChildren(node.id)) visit(child.id)
-  }
-  visit(rootId)
-  return repaired
+/** Brings an instance that takes its contents from `component` up to date with it. */
+function syncFromComponent(
+  graph: SceneGraph,
+  component: SceneNode,
+  instance: SceneNode,
+  removals: CopyRemovals
+): void {
+  const source = sourceInTargetCoordinates(component, instance.componentScale, instance)
+  const { updates, kept } = ownSyncedProps(graph, instance, source)
+  // An instance that hugs its layers sizes to what it shows, not to the component.
+  keepOwnContentSize(graph, updates, instance, source)
+  updateSyncedProps(graph, instance, updates, kept)
+  const scope = copyScopeOf(graph, instance)
+  if (scope) syncInstanceChildren(graph, scope, component, instance, removals)
 }
 
 function syncInstancesOf(
@@ -547,21 +254,56 @@ function syncInstancesOf(
   try {
     withSyncedStyleBindings(graph, () => {
       groupCopyRemovals(graph, (removals) => {
+        // A copy of a nested instance takes the component's changes through the layer it copies,
+        // so it syncs from that layer once the instances that take them directly have, shorter
+        // paths first.
+        const copies: SceneNode[] = []
         for (const instance of instances) {
-          const source = sourceInTargetCoordinates(component, instance.componentScale, instance)
-          const { updates, kept } = ownSyncedProps(graph, instance, source)
-          // An instance that hugs its layers sizes to what it shows, not to the component.
-          keepOwnContentSize(graph, updates, instance, source)
-          updateSyncedProps(graph, instance, updates, kept)
-          const context = createInstanceSyncContext(instance.id, instance.instanceOverrides)
-          syncChildren(graph, component.id, instance.id, instance.instanceOverrides, context)
-          removeLeftoverCopies(graph, context, removals)
+          if (syncsFromComponent(graph, instance))
+            syncFromComponent(graph, component, instance, removals)
+          else copies.push(instance)
         }
+        const depth = (node: SceneNode) => parseInstanceLayerId(node.id)?.path.length ?? 0
+        for (const copy of copies.toSorted((left, right) => depth(left) - depth(right)))
+          if (graph.getNode(copy.id) === copy) syncCopyFromSource(graph, copy, removals)
       })
     })
   } finally {
     syncing.delete(componentId)
   }
+}
+
+/** Makes an instance's layers its own and turns it into a frame. */
+function detach(graph: SceneGraph, instance: SceneNode): ReadonlyMap<string, string> {
+  const renames = adoptCopies(graph, instance)
+  graph.updateNode(instance.id, {
+    type: 'FRAME',
+    componentId: null,
+    variantBindings: {},
+    instanceOverrides: createInstanceOverrideState()
+  })
+  return renames
+}
+
+/**
+ * Turns an instance into a frame holding its layers as layers of their own; nested instances
+ * among them become instances of their own, keeping what makes them differ from their
+ * components. Detaching a copy of a nested instance detaches the instances it sits in first, as
+ * in Figma, which gives it a new id. Returns the frame.
+ */
+export function detachInstance(graph: SceneGraph, instanceId: string): SceneNode | undefined {
+  const instance = graph.nodes.get(instanceId)
+  if (instance?.type !== 'INSTANCE') return undefined
+  const address = parseInstanceLayerId(instance.id)
+  if (!address) {
+    detach(graph, instance)
+    return instance
+  }
+  const owner = graph.nodes.get(address.owner)
+  if (owner?.type !== 'INSTANCE') return undefined
+  // Detaching the owner leaves this copy an instance inside fewer instances, under a new id.
+  const renames = detach(graph, owner)
+  return detachInstance(graph, renames.get(instanceId) ?? instanceId)
 }
 
 export function getMainComponent(graph: SceneGraph, instanceId: string): SceneNode | undefined {
@@ -579,4 +321,124 @@ export function getInstances(graph: SceneGraph, componentId: string): SceneNode[
     if (node) instances.push(node)
   }
   return instances
+}
+
+/**
+ * The fields `changes` overrides on an instance layer. New strokes that change only what the
+ * layer's line fields say override those fields, not the paints (`changesMoreThanStrokeLines`).
+ */
+export function instanceOverrideFields(node: SceneNode, changes: Partial<SceneNode>): string[] {
+  const keys = Object.keys(changes)
+  const fields =
+    !changes.strokes || changesMoreThanStrokeLines(node, changes)
+      ? keys
+      : keys.filter((field) => field !== 'strokes')
+  return [
+    ...fields,
+    ...pickedVariableModeFields(node, changes),
+    ...bindingOverrideFields(node, changes)
+  ]
+}
+
+export function pickedVariableModeFields(node: SceneNode, changes: Partial<SceneNode>): string[] {
+  const picked = changes.variableModes
+  if (!picked) {
+    return []
+  }
+  return uniq([...Object.keys(node.variableModes), ...Object.keys(picked)])
+    .filter((collection) => picked[collection] !== node.variableModes[collection])
+    .map(variableModeOverrideField)
+}
+
+/**
+ * The override field of each binding `changes` sets or removes on the layer, which an edit claims
+ * beside `boundVariables`, as `unbindVariable` does, so the layer's other bindings keep following
+ * the component.
+ */
+export function bindingOverrideFields(node: SceneNode, changes: Partial<SceneNode>): string[] {
+  const bindings = changes.boundVariables
+  if (!bindings) return []
+  return uniq([...Object.keys(node.boundVariables), ...Object.keys(bindings)])
+    .filter((field) => node.boundVariables[field] !== bindings[field])
+    .map(bindingOverrideField)
+}
+
+/**
+ * Drops `field` from every instance that claims it for the layer, as a binding authored on the
+ * layer takes over from a literal value its instance kept.
+ */
+export function forgetInstanceOverride(graph: SceneGraph, nodeId: string, field: string): void {
+  const node = graph.getNode(nodeId)
+  const target = node && overrideTarget(graph, node)
+  if (!target || !hasOverrideAt(target.owner.instanceOverrides, target.path, field)) return
+  const overrides = cloneInstanceOverrideState(target.owner.instanceOverrides)
+  deleteInstanceOverride(overrides, target.path, field)
+  graph.updateNode(target.owner.id, { instanceOverrides: overrides })
+}
+
+/**
+ * Records `fields` of a layer inside an instance as overridden, on its outermost instance, with
+ * the values the layer shows now; call it after the edit. A field recorded already takes its
+ * new value.
+ */
+export function recordInstanceOverride(
+  graph: SceneGraph,
+  nodeId: string,
+  fields: Iterable<string>
+): void {
+  writeOverrideValues(graph, nodeId, fields, true)
+}
+
+/**
+ * Gives the fields among `fields` that a layer inside an instance already overrides the values
+ * it shows now: a change that follows the layer's source, such as a style it uses, keeps what the
+ * instance claims in step with what it draws, and claims nothing new.
+ */
+export function refreshInstanceOverrideValues(
+  graph: SceneGraph,
+  nodeId: string,
+  fields: Iterable<string>
+): void {
+  writeOverrideValues(graph, nodeId, fields, false)
+}
+
+function writeOverrideValues(
+  graph: SceneGraph,
+  nodeId: string,
+  fields: Iterable<string>,
+  claim: boolean
+): void {
+  const node = graph.nodes.get(nodeId)
+  const target = node && overrideTarget(graph, node)
+  if (!target) return
+  const { owner, path } = target
+
+  const changed: [string, unknown][] = []
+  const unpicked: string[] = []
+  for (const field of uniq([...fields])) {
+    const collection = variableModeOverrideCollection(field)
+    if (
+      !(INSTANCE_OVERRIDE_FIELDS as readonly string[]).includes(field) &&
+      overriddenBindingField(field) === null &&
+      collection === undefined
+    )
+      continue
+    const recorded = hasOverrideAt(owner.instanceOverrides, path, field)
+    if (!recorded && !claim) continue
+    const value = layerOverrideValue(node, field)
+    if (collection !== undefined && value === null) {
+      if (recorded) unpicked.push(field)
+      continue
+    }
+    if (!recorded || !isEqual(getOverrideAt(owner.instanceOverrides, path, field), value))
+      changed.push([field, value])
+  }
+  if (changed.length === 0 && unpicked.length === 0) return
+
+  // A new state rather than an edit of the old one, so a preview that captured the old state
+  // puts it back on cancel. Its values are shared, as a slider records one on every frame.
+  const overrides = copyInstanceOverrideState(owner.instanceOverrides)
+  for (const field of unpicked) deleteInstanceOverride(overrides, path, field)
+  for (const [field, value] of changed) setInstanceOverride(overrides, path, field, value)
+  graph.updateNode(owner.id, { instanceOverrides: overrides })
 }

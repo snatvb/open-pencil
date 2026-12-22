@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 
+import { recordedFor } from '#core-tests/helpers/bound-variants'
+
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { instanceMainComponent, recordInstanceOverride } from '@open-pencil/scene-graph/instances'
 import { expectDefined } from '@open-pencil/test-support/assert'
@@ -173,8 +175,7 @@ describe('a nested instance a mode switch swaps along with its variant', () => {
   })
 
   test('keeps the binding mark of a variable the enclosing component binds instead', () => {
-    const { graph, card, placed, largeSlot, roomy, placedSlot, placedPicture, setMode } =
-      slottedCard()
+    const { graph, card, placed, largeSlot, roomy, placedPicture, setMode } = slottedCard()
     const colors = graph.createCollection('Colors')
     const first = graph.createVariable('First', 'COLOR', colors.id, RED)
     const second = graph.createVariable('Second', 'COLOR', colors.id, BLUE)
@@ -191,7 +192,7 @@ describe('a nested instance a mode switch swaps along with its variant', () => {
     setMode(roomy)
 
     expect(placedPicture().boundVariables[FILL_COLOR]).toBe(second.id)
-    const recorded = placedSlot().instanceOverrides.descendants.get(placedPicture().id)
+    const recorded = recordedFor(placed, placedPicture().id)
     expect(recorded?.has(FILL_COLOR_OVERRIDE)).toBe(true)
   })
 

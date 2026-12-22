@@ -1,45 +1,64 @@
-import type { SceneNode } from '@open-pencil/scene-graph'
+import { compact } from 'es-toolkit/array'
+
+import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
+import { parseOverridePathKey, recordVariantWithoutSet } from '@open-pencil/scene-graph/instances'
 import {
   remapInstanceOverrideState,
   type InstanceOverrideState
 } from '@open-pencil/scene-graph/instances/overrides'
 
+type RemapId = (id: string) => string
+
 export function pastedReferences(
-  node: SceneNode,
-  copiedIds: ReadonlyMap<string, string>
+  source: SceneNode,
+  copiedIds: ReadonlyMap<string, string>,
+  remap: RemapId
 ): Partial<SceneNode> {
-  const pastedId = (id: string) => copiedIds.get(id) ?? id
-  const copiedMain = node.componentId ? copiedIds.get(node.componentId) : undefined
   return {
-    componentId: copiedMain ?? node.componentId,
-    instanceOverrides: remapInstanceOverrideState(withoutStaleCollisions(node, copiedIds), {
-      node: pastedId,
-      variable: (id) => id
-    }),
-    ...pastedSavedComponent(node, copiedIds, copiedMain !== undefined)
+    componentId: source.componentId && remap(source.componentId),
+    instanceOverrides: remapInstanceOverrideState(
+      withoutStaleCollisions(source.instanceOverrides, copiedIds),
+      { node: remap, variable: (id) => id }
+    ),
+    ...pastedSavedComponent(source, copiedIds)
   }
 }
 
 function withoutStaleCollisions(
-  node: SceneNode,
+  overrides: InstanceOverrideState,
   copiedIds: ReadonlyMap<string, string>
 ): InstanceOverrideState {
+  if (overrides.layers.size === 0) {
+    return overrides
+  }
   const fresh = new Set(copiedIds.values())
-  const descendants = [...node.instanceOverrides.descendants].filter(
-    ([id]) => copiedIds.has(id) || !fresh.has(id)
+  const layers = [...overrides.layers].filter(([key]) =>
+    parseOverridePathKey(key).every((id) => copiedIds.has(id) || !fresh.has(id))
   )
-  return { self: node.instanceOverrides.self, descendants: new Map(descendants) }
+  return { self: overrides.self, layers: new Map(layers) }
 }
 
 function pastedSavedComponent(
-  node: SceneNode,
-  copiedIds: ReadonlyMap<string, string>,
-  mainCopied: boolean
+  source: SceneNode,
+  copiedIds: ReadonlyMap<string, string>
 ): Partial<SceneNode> {
-  const saved = node.source.fig.savedComponentId
+  const saved = source.source.fig.savedComponentId
   if (!saved) {
     return {}
   }
+  const mainCopied = source.componentId !== null && copiedIds.has(source.componentId)
   const pasted = copiedIds.get(saved) ?? (mainCopied ? null : saved)
-  return { source: { ...node.source, fig: { ...node.source.fig, savedComponentId: pasted } } }
+  return { source: { ...source.source, fig: { ...source.source.fig, savedComponentId: pasted } } }
+}
+
+export function recordPastedVariants(
+  graph: SceneGraph,
+  pasted: Iterable<readonly [source: unknown, id: string]>
+): void {
+  const nodes = compact([...pasted].map(([, id]) => graph.getNode(id)))
+  for (const node of nodes) {
+    if (graph.getNode(node.id) === node) {
+      recordVariantWithoutSet(graph, node)
+    }
+  }
 }

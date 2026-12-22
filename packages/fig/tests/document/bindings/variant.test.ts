@@ -13,6 +13,7 @@ import type { GUID } from '@open-pencil/kiwi/fig'
 import type { NodeChange } from '@open-pencil/kiwi/fig/codec'
 import { guidToString } from '@open-pencil/kiwi/fig/guid'
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
+import { getLayerOverride } from '@open-pencil/scene-graph/instances'
 import { reconcileVariableBindings } from '@open-pencil/scene-graph/variables'
 import { expectDefined } from '@open-pencil/test-support/assert'
 import {
@@ -152,12 +153,12 @@ describe('overrides addressed into the variant a binding picks', () => {
   })
 
   test('are kept by the instance that declares them', () => {
-    const { layer, digit } = importedWith(
+    const { graph, digit } = importedWith(
       ROOMY_PANEL,
       textOverride([PANEL_BADGE, LARGE_DOT_DIGIT], '42')
     )
 
-    expect(layer(ROOMY_PANEL).instanceOverrides.descendants.get(digit().id)?.get('text')).toBe('42')
+    expect(getLayerOverride(graph, digit(), 'text')).toBe('42')
   })
 
   test('come back when a mode switch shows that variant again', () => {

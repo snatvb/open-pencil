@@ -1,6 +1,13 @@
 import { describe, expect, test } from 'bun:test'
 
-import { boundChip, layerNamed, showMode, withOwnLayers } from '#core-tests/helpers/bound-variants'
+import {
+  boundChip,
+  layerNamed,
+  recordedFor,
+  recordedLayerIds,
+  showMode,
+  withOwnLayers
+} from '#core-tests/helpers/bound-variants'
 
 import { expectDefined } from '@open-pencil/test-support/assert'
 
@@ -74,7 +81,7 @@ describe('variant bindings in the editor', () => {
 
     expect(background().opacity).toBe(1)
     expect(background().visible).toBe(false)
-    expect([...chip.instanceOverrides.descendants.keys()]).toEqual([backgroundId])
+    expect(recordedLayerIds(chip)).toEqual([backgroundId])
   })
 
   test('undoing a mode switch brings back a layer the new variant lacks, with its ID and override', () => {
@@ -87,7 +94,7 @@ describe('variant bindings in the editor', () => {
 
     expect(layerNamed(graph, chip.id, 'Badge').id).toBe(badgeId)
     expect(layerNamed(graph, chip.id, 'Badge').opacity).toBe(0.3)
-    expect(chip.instanceOverrides.descendants.get(badgeId)?.has('opacity')).toBe(true)
+    expect(recordedFor(chip, badgeId)?.has('opacity')).toBe(true)
   })
 
   test('redoing a mode switch brings back the layers it added, so later edits redo on them', () => {
@@ -128,7 +135,7 @@ describe('variant bindings in the editor', () => {
 
     expect(layerNamed(graph, chip.id, 'Badge').id).toBe(badgeId)
     expect(layerNamed(graph, chip.id, 'Badge').opacity).toBe(0.3)
-    expect(chip.instanceOverrides.descendants.get(badgeId)?.has('opacity')).toBe(true)
+    expect(recordedFor(chip, badgeId)?.has('opacity')).toBe(true)
     editor.undo.undo()
     expect(layerNamed(graph, chip.id, 'Badge').visible).toBe(true)
   })
@@ -146,30 +153,24 @@ describe('variant bindings in the editor', () => {
   test('undoing a choice on a nested instance restores what its owner overrides', () => {
     const { editor, graph, scale, tight, loose, frame } = boundChip()
     const card = graph.createNode('COMPONENT', frame.id, { name: 'Card' })
-    const cardInstance = expectDefined(graph.createInstance(card.id, frame.id, { y: 200 }))
-    const nested = expectDefined(
-      graph.createInstance(tight.id, cardInstance.id, {
-        variantBindings: { 'prop:scale': scale.id }
-      })
+    expectDefined(
+      graph.createInstance(tight.id, card.id, { variantBindings: { 'prop:scale': scale.id } })
     )
-    const before = [...cardInstance.instanceOverrides.descendants.entries()].map(([id, fields]) => [
+    const cardInstance = expectDefined(graph.createInstance(card.id, frame.id, { y: 200 }))
+    const nested = expectDefined(graph.getChildren(cardInstance.id)[0])
+    const before = [...cardInstance.instanceOverrides.layers].map(([id, fields]) => [
       id,
       [...fields.keys()]
     ])
 
     editor.switchInstanceVariant(nested.id, 'Scale', 'loose')
     expect(nested.componentId).toBe(loose.id)
-    expect(cardInstance.instanceOverrides.descendants.get(nested.id)?.has('variantBindings')).toBe(
-      true
-    )
+    expect(recordedFor(cardInstance, nested.id)?.has('variantBindings')).toBe(true)
     editor.undo.undo()
 
     expect(nested.variantBindings).toEqual({ 'prop:scale': scale.id })
     expect(
-      [...cardInstance.instanceOverrides.descendants.entries()].map(([id, fields]) => [
-        id,
-        [...fields.keys()]
-      ])
+      [...cardInstance.instanceOverrides.layers].map(([id, fields]) => [id, [...fields.keys()]])
     ).toEqual(before)
   })
 

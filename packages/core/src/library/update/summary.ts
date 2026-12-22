@@ -1,10 +1,11 @@
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
-import { findInstanceAncestor } from '@open-pencil/scene-graph/instances'
 import {
-  deleteInstanceOverride,
-  getInstanceOverride,
-  setInstanceOverride
-} from '@open-pencil/scene-graph/instances/overrides'
+  deleteLayerOverride,
+  getLayerOverride,
+  isInstanceLayerId,
+  recordVariant,
+  setLayerOverride
+} from '@open-pencil/scene-graph/instances'
 
 import { findLibraryDefinition } from '#core/library/definitions'
 import { diffLibraryManifests } from '#core/library/diff'
@@ -100,11 +101,10 @@ export function planLibraryInstanceUpdates(
 }
 
 export function savedComponentOf(graph: SceneGraph, instance: SceneNode): string | null {
-  const owner = instance.parentId ? findInstanceAncestor(graph, instance.parentId) : undefined
-  if (!owner) {
+  if (!isInstanceLayerId(instance.id)) {
     return instance.source.fig.savedComponentId ?? null
   }
-  const claimed = getInstanceOverride(owner.instanceOverrides, owner.id, instance.id, 'componentId')
+  const claimed = getLayerOverride(graph, instance, 'componentId')
   return typeof claimed === 'string' ? claimed : null
 }
 
@@ -115,37 +115,34 @@ export function showLibraryComponent(
   savedComponentId: string | null
 ): void {
   const instance = graph.getNode(instanceId)
-  const owner = instance?.parentId ? findInstanceAncestor(graph, instance.parentId) : undefined
-  if (owner) {
-    graph.swapInstanceComponent(instanceId, componentId, { authored: false })
-    claimNestedComponent(graph, owner, instanceId, savedComponentId)
+  if (!instance) {
     return
   }
-  graph.swapInstanceComponent(instanceId, componentId)
-  const swapped = graph.getNode(instanceId)
-  if (!swapped || (swapped.source.fig.savedComponentId ?? null) === savedComponentId) {
+  const nested = isInstanceLayerId(instanceId)
+  graph.swapInstanceComponent(instanceId, componentId, { authored: !nested })
+  if (savedComponentOf(graph, instance) === savedComponentId) {
     return
   }
-  graph.updateNode(instanceId, {
-    source: { ...swapped.source, fig: { ...swapped.source.fig, savedComponentId } }
+  recordVariant(graph, instance, () => {
+    if (nested) {
+      claimNestedComponent(graph, instance, savedComponentId)
+      return
+    }
+    graph.updateNode(instanceId, {
+      source: { ...instance.source, fig: { ...instance.source.fig, savedComponentId } }
+    })
   })
 }
 
 function claimNestedComponent(
   graph: SceneGraph,
-  owner: SceneNode,
-  instanceId: string,
+  instance: SceneNode,
   componentId: string | null
 ): void {
-  const claimed = getInstanceOverride(owner.instanceOverrides, owner.id, instanceId, 'componentId')
-  if ((claimed ?? null) === componentId) {
-    return
+  const owner = componentId
+    ? setLayerOverride(graph, instance, 'componentId', componentId)
+    : deleteLayerOverride(graph, instance, 'componentId')
+  if (owner) {
+    graph.updateNode(owner.id, { instanceOverrides: owner.instanceOverrides })
   }
-  graph.willChangeNode(owner)
-  if (componentId) {
-    setInstanceOverride(owner.instanceOverrides, owner.id, instanceId, 'componentId', componentId)
-  } else {
-    deleteInstanceOverride(owner.instanceOverrides, owner.id, instanceId, 'componentId')
-  }
-  graph.updateNode(owner.id, { instanceOverrides: owner.instanceOverrides })
 }

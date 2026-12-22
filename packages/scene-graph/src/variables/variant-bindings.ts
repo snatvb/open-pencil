@@ -1,7 +1,5 @@
 import { partition } from 'es-toolkit/array'
 
-import { appendAll } from '@open-pencil/std/arrays'
-
 import {
   findComponentPropertyTargets,
   reapplyComponentPropertyAssignments,
@@ -13,27 +11,21 @@ import {
   type VariantLookup
 } from '../components/variants'
 import type { SceneGraph } from '../graph'
-import { findInstanceAncestor, getInstances, type SwapInstanceOptions } from '../instances'
-import { instanceMainComponent } from '../instances/main-component'
 import {
-  getInstanceOverride,
-  hasInstanceOverride,
-  setInstanceOverride
-} from '../instances/overrides'
+  instanceLayerSource,
+  overrideTarget,
+  recordVariant,
+  setLayerOverride,
+  type SwapInstanceOptions
+} from '../instances'
+import { isInstanceLayerId } from '../instances/layer-ids'
+import { instanceMainComponent, isVariantBeside } from '../instances/main-component'
+import { getInstanceOverride } from '../instances/overrides'
+import { hasVariantBindings } from '../instances/variant-paths'
 import type { ComponentPropertyDefinition, SceneNode } from '../types'
 import type { NodeVariableResolver } from './resolution'
 
-export function hasVariantBindings(node: SceneNode): boolean {
-  if (node.type !== 'INSTANCE') {
-    return false
-  }
-  for (const key in node.variantBindings) {
-    if (Object.hasOwn(node.variantBindings, key)) {
-      return true
-    }
-  }
-  return false
-}
+export { hasVariantBindings } from '../instances/variant-paths'
 
 export function boundVariantTarget(
   graph: SceneGraph,
@@ -65,27 +57,15 @@ export function boundVariantTarget(
   return target && target.id !== variant.component.id ? target : undefined
 }
 
-function placedComponentOf(
-  graph: SceneGraph,
-  owner: SceneNode,
-  instance: SceneNode
-): string | undefined {
-  const source = getInstanceOverride(
-    owner.instanceOverrides,
-    owner.id,
-    instance.id,
-    'sourceComponentId'
-  )
-  const layer = typeof source === 'string' ? graph.getNode(source) : undefined
-  return layer?.type === 'INSTANCE' ? instanceMainComponent(graph, layer)?.id : layer?.id
-}
-
-function pinShownVariant(graph: SceneGraph, owner: SceneNode, instance: SceneNode): void {
+function pinShownVariant(graph: SceneGraph, instance: SceneNode): void {
+  const target = overrideTarget(graph, instance)
+  const source = instanceLayerSource(graph, instance)
   const shown = instanceMainComponent(graph, instance)?.id
-  const claimed = getInstanceOverride(owner.instanceOverrides, owner.id, instance.id, 'componentId')
-  const placed = claimed ?? placedComponentOf(graph, owner, instance) ?? shown
+  const claimed =
+    target && getInstanceOverride(target.owner.instanceOverrides, target.path, 'componentId')
+  const placed = claimed ?? (source && instanceMainComponent(graph, source)?.id) ?? shown
   if (shown && placed !== shown) {
-    setInstanceOverride(owner.instanceOverrides, owner.id, instance.id, 'componentId', shown)
+    setLayerOverride(graph, instance, 'componentId', shown)
   }
 }
 
@@ -99,20 +79,15 @@ export function savedVariantUnderBinding(
     return undefined
   }
   const shown = instanceMainComponent(graph, node)
-  if (!shown || saved.id === shown.id || !sharesVariantSet(graph, saved, shown)) {
+  if (!shown || saved.id === shown.id || !isVariantBeside(graph, saved, shown)) {
     return undefined
   }
   return saved
 }
 
-function sharesVariantSet(graph: SceneGraph, saved: SceneNode, shown: SceneNode): boolean {
-  const set = saved.parentId ? graph.getNode(saved.parentId) : undefined
-  return set?.type === 'COMPONENT_SET' && shown.parentId === set.id
-}
-
 export function savedVariantIds(node: SceneNode): string[] {
   const ids = node.source.fig.savedComponentId ? [node.source.fig.savedComponentId] : []
-  for (const fields of node.instanceOverrides.descendants.values()) {
+  for (const fields of node.instanceOverrides.layers.values()) {
     const claimed = fields.get('componentId')
     if (typeof claimed === 'string') {
       ids.push(claimed)
@@ -128,10 +103,6 @@ function withoutSavedComponent(instance: SceneNode): Partial<SceneNode> {
   return { source: { ...instance.source, fig: { ...instance.source.fig, savedComponentId: null } } }
 }
 
-function instanceOwner(graph: SceneGraph, node: SceneNode): SceneNode | undefined {
-  return node.parentId ? findInstanceAncestor(graph, node.parentId) : undefined
-}
-
 function unbindVariantProperties(
   graph: SceneGraph,
   instance: SceneNode,
@@ -143,17 +114,18 @@ function unbindVariantProperties(
   if (Object.keys(kept).length === Object.keys(instance.variantBindings).length) {
     return false
   }
-  const owner = instanceOwner(graph, instance)
-  graph.updateNode(instance.id, {
-    variantBindings: kept,
-    ...(owner ? {} : withoutSavedComponent(instance))
+  const nested = isInstanceLayerId(instance.id)
+  recordVariant(graph, instance, () => {
+    graph.updateNode(instance.id, {
+      variantBindings: kept,
+      ...(nested ? {} : withoutSavedComponent(instance))
+    })
+    const owner = nested ? setLayerOverride(graph, instance, 'variantBindings') : undefined
+    if (owner) {
+      pinShownVariant(graph, instance)
+      graph.updateNode(owner.id, { instanceOverrides: owner.instanceOverrides })
+    }
   })
-  if (owner) {
-    graph.willChangeNode(owner)
-    setInstanceOverride(owner.instanceOverrides, owner.id, instance.id, 'variantBindings')
-    pinShownVariant(graph, owner, instance)
-    graph.updateNode(owner.id, { instanceOverrides: owner.instanceOverrides })
-  }
   return true
 }
 
@@ -184,7 +156,7 @@ export function unbindRemovedVariables(graph: SceneGraph, variableIds: ReadonlyS
   const bound = [...graph.nodes.values()].filter((node) =>
     Object.values(node.variantBindings).some(removed)
   )
-  const [nested, declared] = partition(bound, (node) => !!instanceOwner(graph, node))
+  const [nested, declared] = partition(bound, (node) => isInstanceLayerId(node.id))
   for (const node of [...declared, ...nested]) {
     unbindVariantProperties(graph, node, (key) => removed(node.variantBindings[key]))
   }
@@ -206,26 +178,6 @@ export function unbindSwapPropertyTargets(
       unbindVariantsForSwap(graph, target.node.id)
     }
   }
-}
-
-export function followOccurrences(
-  graph: SceneGraph,
-  source: SceneNode,
-  show: (occurrence: SceneNode) => void
-): SceneNode[] {
-  const followed: SceneNode[] = []
-  for (const occurrence of getInstances(graph, source.id)) {
-    const owner = occurrence.parentId ? findInstanceAncestor(graph, occurrence.parentId) : undefined
-    const swapped =
-      !!owner &&
-      hasInstanceOverride(owner.instanceOverrides, owner.id, occurrence.id, 'componentId')
-    if (owner && occurrence.id !== source.id && !swapped) {
-      show(occurrence)
-      followed.push(occurrence)
-      appendAll(followed, followOccurrences(graph, occurrence, show))
-    }
-  }
-  return followed
 }
 
 export function showVariant(

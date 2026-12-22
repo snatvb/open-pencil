@@ -1,6 +1,5 @@
 import { isEqual } from 'es-toolkit'
 
-import type { KeptCopy } from '@open-pencil/scene-graph/instances'
 import type { UndoEntry, UndoManager, UndoSide, UndoStep } from '@open-pencil/scene-graph/undo'
 
 import type { EditorContext, EditorState, Tool } from '#core/editor/types'
@@ -76,17 +75,6 @@ export interface SlideViewUndoChange {
   refit?: string[]
 }
 
-export interface DroppedKeptCopiesUndoChange {
-  kind: 'dropped-kept-copies'
-  copies: KeptCopy[]
-}
-
-export interface KeptCopiesUndoChange {
-  kind: 'kept-copies'
-  copies: KeptCopy[]
-  keptOn: UndoSide
-}
-
 /**
  * Every kind of change an undo step holds. Each is plain data that `structuredClone` copies and
  * no closure, live layer, or graph is held by, so a history can be stored and replayed into a
@@ -94,8 +82,6 @@ export interface KeptCopiesUndoChange {
  */
 export type UndoChange =
   | DocumentUndoChange
-  | DroppedKeptCopiesUndoChange
-  | KeptCopiesUndoChange
   | PathSessionUndoChange
   | PenPathUndoChange
   | SlideViewUndoChange
@@ -146,12 +132,6 @@ export function createUndoReplay(getContext: () => EditorContext) {
         return
       case 'text-reach':
         handlers['text-reach']?.(change, side)
-        return
-      case 'dropped-kept-copies':
-        handlers['dropped-kept-copies']?.(change, side)
-        return
-      case 'kept-copies':
-        handlers['kept-copies']?.(change, side)
     }
   }
 

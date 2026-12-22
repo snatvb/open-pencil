@@ -10,7 +10,7 @@ import type { ResizeSnapshot } from '@open-pencil/scene-graph/resize'
 import { textAutoResizeChanges } from '#core/layout/text/auto-resize'
 
 import { assertNodeEditable } from './capabilities'
-import { type DocumentChange } from './history/document-change'
+import type { DocumentChange, FieldEdit } from './history/document-change'
 import {
   recordEdit as recordEditIn,
   recordFieldEdits,
@@ -138,19 +138,27 @@ export function createUndoActions(ctx: EditorContext) {
     pushCreatedSubtreesUndo(ctx, 'Duplicate', rootIds, previousSelection)
   }
 
-  function commitResize(nodeId: string, original: ResizeOriginal) {
+  /**
+   * `recordedBefore` is the instance holding the layer's overrides, with what it recorded before
+   * the resize claimed the new size, so undoing the resize takes that claim back.
+   */
+  function commitResize(nodeId: string, original: ResizeOriginal, recordedBefore?: FieldEdit) {
     assertNodeEditable(ctx.graph, nodeId)
     const node = ctx.graph.getNode(nodeId)
     if (!node) return
     // A geometric edit keeps the raw Figma payload (see commitResizePreview): only the fields
     // the resize changed are recorded, never source metadata.
-    recordFieldEdits(ctx, { label: 'Resize' }, [{ id: nodeId, before: original }])
+    recordFieldEdits(ctx, { label: 'Resize' }, [
+      ...(recordedBefore ? [recordedBefore] : []),
+      { id: nodeId, before: original }
+    ])
   }
 
   function commitGroupResize(
     nodeId: string,
     origRect: Rect,
-    origChildren: Map<string, ResizeSnapshot>
+    origChildren: Map<string, ResizeSnapshot>,
+    recordedBefore?: FieldEdit
   ) {
     assertNodeEditable(ctx.graph, nodeId)
     for (const childId of origChildren.keys()) assertNodeEditable(ctx.graph, childId)
@@ -161,6 +169,7 @@ export function createUndoActions(ctx: EditorContext) {
       ([id]) => id !== nodeId && !origChildren.has(id)
     )
     recordFieldEdits(ctx, { label: 'Resize' }, [
+      ...(recordedBefore ? [recordedBefore] : []),
       { id: nodeId, before: origRect },
       ...[...origChildren, ...fittedAround].map(([id, before]) => ({ id, before }))
     ])

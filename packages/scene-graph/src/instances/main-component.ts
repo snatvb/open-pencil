@@ -1,10 +1,8 @@
-import { isEmptyObject } from 'es-toolkit/predicate'
-
 import type { SceneGraph } from '../graph'
 import type { SceneNode } from '../types'
 import { paintBindingTarget } from '../variables/fields'
-import { keptNode } from './kept-copies'
-import { overriddenBindingField } from './overrides'
+import { claimsEveryBinding, overriddenBindingField } from './overrides'
+import { hasVariantBindings } from './variant-paths'
 
 /**
  * The main component an instance shows. An instance nested in another instance points at the
@@ -23,65 +21,39 @@ export function instanceMainComponent(
   return current?.type === 'COMPONENT' ? current : undefined
 }
 
+export function isVariantBeside(graph: SceneGraph, variant: SceneNode, shown: SceneNode): boolean {
+  const set = variant.parentId ? graph.getNode(variant.parentId) : undefined
+  return variant.type === 'COMPONENT' && set?.type === 'COMPONENT_SET' && shown.parentId === set.id
+}
+
 export function showsBoundVariant(
   graph: SceneGraph,
   source: SceneNode,
   target: SceneNode
 ): boolean {
   return (
-    target.type === 'INSTANCE' &&
-    !isEmptyObject(target.variantBindings) &&
+    hasVariantBindings(target) &&
+    source.type === 'INSTANCE' &&
     instanceMainComponent(graph, target)?.id !== instanceMainComponent(graph, source)?.id
   )
 }
 
-export function followSourceVariant(
-  graph: SceneGraph,
-  compChild: SceneNode,
-  instChild: SceneNode,
-  swapped: boolean
-): void {
-  if (instChild.type !== 'INSTANCE' || swapped || showsBoundVariant(graph, compChild, instChild)) {
-    return
-  }
-  const shown = instanceMainComponent(graph, instChild)
-  const source = instanceMainComponent(graph, compChild)
-  if (shown && source && shown.id !== source.id) {
-    graph.updateNode(instChild.id, { componentId: source.id })
-  }
-}
-
-/** Root paint claims also protect a nested copy when its enclosing component syncs it. */
-export function ownsSelfFillField(target: SceneNode, field: string): boolean {
-  const own = target.instanceOverrides.self
+/**
+ * Whether overriding `own` keeps `field` too: a paint list overridden keeps its style link, and
+ * the bindings of its paints, bound or not.
+ */
+export function ownsFillField(own: ReadonlySet<string>, field: string): boolean {
   if (field === 'fills' || field === 'fillStyleId') return own.has(field) || own.has('fills')
   // A paint the layer set itself owns its bindings too, bound or not.
   const binding = overriddenBindingField(field)
   return (
     binding !== null &&
     paintBindingTarget(binding)?.list === 'fills' &&
-    (own.has(field) || own.has('boundVariables') || own.has('fills'))
+    (own.has(field) || own.has('fills') || claimsEveryBinding(own))
   )
 }
 
 /** Nearest INSTANCE at or above `nodeId` — self, parent, grandparent, etc. */
-export function findInstanceAncestor(
-  graph: SceneGraph,
-  nodeId: string,
-  includeKept = false
-): SceneNode | undefined {
-  if (!includeKept) {
-    return graph.closest(nodeId, (node) => node.type === 'INSTANCE')
-  }
-  const lookup = (id: string) => graph.nodes.get(id) ?? keptNode(graph, id)
-  const visited = new Set<string>()
-  let current = lookup(nodeId)
-  while (current && !visited.has(current.id)) {
-    if (current.type === 'INSTANCE') {
-      return current
-    }
-    visited.add(current.id)
-    current = current.parentId ? lookup(current.parentId) : undefined
-  }
-  return undefined
+export function findInstanceAncestor(graph: SceneGraph, nodeId: string): SceneNode | undefined {
+  return graph.closest(nodeId, (node) => node.type === 'INSTANCE')
 }

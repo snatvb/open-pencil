@@ -1,9 +1,13 @@
 import { describe, expect, test } from 'bun:test'
 
 import { createEditor } from '@open-pencil/core'
-import type { SceneNode, VectorNetwork } from '@open-pencil/scene-graph'
+import type { SceneGraph, SceneNode, VectorNetwork } from '@open-pencil/scene-graph'
 import { getWorldMatrix } from '@open-pencil/scene-graph/coordinate'
-import { hasInstanceOverride, keptNode } from '@open-pencil/scene-graph/instances'
+import {
+  hasInstanceOverride,
+  overridePathKey,
+  parseInstanceLayerId
+} from '@open-pencil/scene-graph/instances'
 import Matrix from '@open-pencil/scene-graph/matrix'
 import { SHAPE_ADDRESS } from '@open-pencil/scene-graph/motion'
 import { parseSVGPath } from '@open-pencil/scene-graph/parse-path'
@@ -373,6 +377,13 @@ describe('resizing a turned layer', () => {
   })
 })
 
+function recordedAside(graph: SceneGraph, layerId: string) {
+  const address = expectDefined(parseInstanceLayerId(layerId))
+  const owner = expectDefined(graph.getNode(address.owner))
+  expect(graph.getNode(layerId)).toBeUndefined()
+  return owner.instanceOverrides.layers.get(overridePathKey(address.path))
+}
+
 function restoredBadge() {
   const editor = createEditor()
   const { graph } = editor
@@ -401,34 +412,34 @@ function restoredBadge() {
     editor.updateNodeWithUndo(frame.id, { variableModes: { [collection.id]: modeId } })
   editor.updateNodeWithUndo(badgeId, { opacity: 0.3 })
   setMode(roomy)
-  const sourceWhileAside = structuredClone(keptNode(graph, badgeId)?.source)
+  const recordWhileAside = structuredClone(recordedAside(graph, badgeId))
   setMode(compact)
-  return { editor, badge: expectDefined(graph.getNode(badgeId)), sourceWhileAside }
+  return { editor, badge: expectDefined(graph.getNode(badgeId)), recordWhileAside }
 }
 
 describe('resizing a layer a mode switch brought back', () => {
   test('a cancelled drag leaves the layer set aside again as it was', () => {
-    const { editor, badge, sourceWhileAside } = restoredBadge()
+    const { editor, badge, recordWhileAside } = restoredBadge()
     try {
       const resize = drag(badge)
       applyResize(resize, badge.width + 10, 2, false, editor, true)
       cancelResizePreview(resize, editor)
       editor.undo.undo()
-      expect(keptNode(editor.graph, badge.id)?.source).toEqual(expectDefined(sourceWhileAside))
+      expect(recordedAside(editor.graph, badge.id)).toEqual(expectDefined(recordWhileAside))
     } finally {
       editor.dispose()
     }
   })
 
   test('undoing a committed drag and the switch leaves the layer set aside as it was', () => {
-    const { editor, badge, sourceWhileAside } = restoredBadge()
+    const { editor, badge, recordWhileAside } = restoredBadge()
     try {
       const resize = drag(badge)
       applyResize(resize, badge.width + 10, 2, false, editor, true)
       commitResizePreview(resize, editor)
       editor.undo.undo()
       editor.undo.undo()
-      expect(keptNode(editor.graph, badge.id)?.source).toEqual(expectDefined(sourceWhileAside))
+      expect(recordedAside(editor.graph, badge.id)).toEqual(expectDefined(recordWhileAside))
     } finally {
       editor.dispose()
     }

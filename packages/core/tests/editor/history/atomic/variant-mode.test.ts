@@ -1,13 +1,18 @@
 import { describe, expect, test } from 'bun:test'
 
 import { tool } from '#core-tests/helpers/atomic-tool'
-import { badgedCard, layerNamed, showMode, withOwnLayers } from '#core-tests/helpers/bound-variants'
+import {
+  badgedCard,
+  layerNamed,
+  setAsideCount,
+  showMode,
+  withOwnLayers
+} from '#core-tests/helpers/bound-variants'
 
 import { executeAtomicTool, type DocumentChange, type Editor } from '@open-pencil/core'
 import { FigmaAPI } from '@open-pencil/core/figma-api'
 import type { ToolDef } from '@open-pencil/core/tools'
 import type { SceneGraph } from '@open-pencil/scene-graph'
-import { keptNodeCount } from '@open-pencil/scene-graph/instances'
 import { expectDefined } from '@open-pencil/test-support/assert'
 
 function names(chip: ReturnType<typeof withOwnLayers>) {
@@ -39,7 +44,7 @@ function withBadgeSetAside() {
   const badgeId = layerNamed(chip.graph, chip.chip.id, 'Badge').id
   chip.editor.updateNodeWithUndo(badgeId, { opacity: 0.3 })
   showMode(chip.editor, chip.collection.id, chip.roomy)
-  const setAside = keptNodeCount(chip.graph)
+  const setAside = setAsideCount(chip.graph)
   const showCompact = (editor: Editor = chip.editor) =>
     executeAtomicTool(editor, new FigmaAPI(chip.graph), tool('set_variable_mode'), {
       ids: [chip.editor.state.currentPageId],
@@ -47,7 +52,7 @@ function withBadgeSetAside() {
       mode: chip.compact
     })
   const expectBadgeKept = () => {
-    expect(keptNodeCount(chip.graph)).toBe(setAside)
+    expect(setAsideCount(chip.graph)).toBe(setAside)
     showMode(chip.editor, chip.collection.id, chip.compact)
     expect(layerNamed(chip.graph, chip.chip.id, 'Badge').id).toBe(badgeId)
     expect(layerNamed(chip.graph, chip.chip.id, 'Badge').opacity).toBe(0.3)
@@ -308,7 +313,7 @@ describe('atomic tools on a variant bound to a variable', () => {
     const badgeId = layerNamed(graph, chip.chip.id, 'Badge').id
     editor.updateNodeWithUndo(badgeId, { opacity: 0.3 })
     showMode(editor, collection.id, roomy)
-    const setAside = keptNodeCount(graph)
+    const setAside = setAsideCount(graph)
 
     expect(() =>
       executeAtomicTool(editor, new FigmaAPI(graph), tool('set_variable_mode'), {
@@ -317,7 +322,7 @@ describe('atomic tools on a variant bound to a variable', () => {
         mode: compact
       })
     ).toThrow('one atomic agent edit may change at most')
-    expect(keptNodeCount(graph)).toBe(setAside)
+    expect(setAsideCount(graph)).toBe(setAside)
 
     showMode(editor, collection.id, compact)
     expect(layerNamed(graph, chip.chip.id, 'Badge').id).toBe(badgeId)

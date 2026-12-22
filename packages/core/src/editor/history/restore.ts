@@ -7,7 +7,6 @@ import type {
   SceneNode
 } from '@open-pencil/scene-graph'
 import { withLiveComments } from '@open-pencil/scene-graph/comments'
-import { keptNode, updateNodeOrKept } from '@open-pencil/scene-graph/instances'
 
 import { layoutGroupFitOptions } from '#core/canvas/boolean'
 import type { EditorContext } from '#core/editor/types'
@@ -17,6 +16,7 @@ import { reconcileVariableLayouts } from '#core/layout/variables'
 
 import type { FieldChanges } from './diff'
 import {
+  followRenames,
   markedLike,
   type ChildList,
   type DocumentChange,
@@ -228,8 +228,7 @@ function restoredPluginData(states: FieldStates, side: Side): unknown {
 }
 
 function restoreLayer(graph: SceneGraph, update: LayerUpdate, side: Side): void {
-  const live = graph.getNode(update.id)
-  const node = live ?? keptNode(graph, update.id)
+  const node = graph.getNode(update.id)
   if (!node) return
   const changes: Partial<SceneNode> = {}
   if (update.fields) {
@@ -254,10 +253,6 @@ function restoreLayer(graph: SceneGraph, update: LayerUpdate, side: Side): void 
     if (changes.source) {
       changes.source.editedFields = markedLike(changes.source.editedFields, node)
     }
-  }
-  if (!live) {
-    updateNodeOrKept(graph, update.id, changes)
-    return
   }
   graph.restoreNodeProperties(update.id, changes, update.fields?.absent[side] ?? [])
 }
@@ -337,6 +332,9 @@ export function applyDocumentChange(graph: SceneGraph, change: DocumentChange, s
       if (node) restoredHuggedSize(node)
     }
   })
+  // What variant switches kept for layers the edit renamed, and the copies removed inside them,
+  // follow them to this side's ids.
+  followRenames(graph, change.renames, side)
   graph.clearAbsPosCache()
 }
 

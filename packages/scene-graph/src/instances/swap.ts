@@ -3,31 +3,42 @@ import { isEqual } from 'es-toolkit/predicate'
 import { appendAll } from '@open-pencil/std/arrays'
 
 import { reapplyComponentPropertyAssignments } from '../components/properties'
-import { copyWrittenInPlace } from '../copy'
 import type { SceneGraph } from '../graph'
+import { resizedGeometryChanges } from '../resize'
 import { ownsSlotContent, slotPropertyId } from '../slots/frames'
 import type { SceneNode } from '../types'
 import { applyBoundPaintColorsIn, refreshBoundPaintsIn } from '../variables/paints'
+import { copyLayerId, instanceLayerSource, overrideKeysOf, recordsSwapAt } from './addressing'
 import { applyEnclosingAssignments } from './assignments'
-import { keepCopy, takeKeptCopy } from './kept-copies'
-import { keepOverrides, restoreOverrides, type OverrideScope } from './kept-overrides'
-import { ownsSelfFillField, showsBoundVariant } from './main-component'
 import {
-  hasInstanceOverride,
+  contentsOf,
+  copyPath,
+  copyScopeOf,
+  createCopies,
+  createCopy,
+  type CopyScope
+} from './build'
+import { keepOverrides, restoreOverrides, type OverrideScope } from './kept-overrides'
+import {
+  instanceLayerId,
+  overridePathKey,
+  parseInstanceLayerId,
+  parseOverridePathKey,
+  pathStartsWith
+} from './layer-ids'
+import { ownsFillField, showsBoundVariant } from './main-component'
+import {
+  claimsEveryBinding,
+  instanceOverridesAt,
   overriddenAssignmentId,
-  overriddenBindingField,
-  setInstanceOverride
+  overriddenBindingField
 } from './overrides'
+import { appliedOverrideValue } from './overrides/values'
 import { bindingProtection, NOTHING_PROTECTED } from './protection'
 import { followSavedLayout } from './saved-layout'
-import { shownLayerId } from './shown-layer'
-import { swapSourceKeepingModes } from './swapped-modes'
-import {
-  cloneChildInCoordinates,
-  cloneChildrenWithMapping,
-  syncCopy,
-  type MatchedCopy
-} from './sync'
+import { followModes, sourceWithEffectiveModes } from './swapped-modes'
+import { syncCopy, type MatchedCopy } from './sync'
+import { withIndexedLayerNames } from './variant-paths'
 
 const REPLACED_LAYER_FIELDS = ['textPathData', 'textPathBox', 'exportSettings'] as const
 
@@ -42,28 +53,40 @@ export type KeepsBoundVariant = (
   protectedField: (field: string) => boolean
 ) => boolean
 
+export interface FollowOptions {
+  parked?: ReadonlySet<string>
+  /** Set aside, not dropped: what the owner overrides on removed copies stays recorded. */
+  keepsRemoved?: boolean
+  keepsBoundVariant?: KeepsBoundVariant
+  followsSavedLayout?: boolean
+  previousSources?: Map<SceneNode, SceneNode>
+}
+
 interface Swap {
   graph: SceneGraph
   keepsRemoved: boolean
   keepsBoundVariant: KeepsBoundVariant
   followsSavedLayout: boolean
   instance: SceneNode
-  owners: SceneNode[]
-  changedOwners: Set<SceneNode>
+  /** The outermost instance, which records overrides, and the scope naming the new copies. */
+  context: CopyScope
+  changed: boolean
   parked: ReadonlySet<string>
   namesakeOrdinals: Map<string, number>
+  /**
+   * The layers copies inside a renamed copy copied before the rename, which named them after
+   * layers the new variant may not have. They pair by those layers until they are matched.
+   */
+  previousSources: Map<SceneNode, SceneNode>
 }
 
+/** The layer a copy copies now, before the switch gives it another. */
 function sourceLayer(swap: Swap, copy: SceneNode): SceneNode | undefined {
-  for (let index = swap.owners.length - 1; index >= 0; index--) {
-    const fields = swap.owners[index].instanceOverrides.descendants.get(copy.id)
-    const linked = fields?.get('sourceComponentId')
-    if (typeof linked === 'string') {
-      return swap.graph.getNode(linked)
-    }
-  }
-  const linked = copy.componentId ? swap.graph.getNode(copy.componentId) : undefined
-  return linked?.type === 'COMPONENT' ? undefined : linked
+  return swap.previousSources.get(copy) ?? instanceLayerSource(swap.graph, copy)
+}
+
+function ownerFields(swap: Swap, copy: SceneNode): ReadonlyMap<string, unknown> {
+  return instanceOverridesAt(swap.context.owner.instanceOverrides, copyPath(copy))
 }
 
 function namesakeOrdinal(swap: Swap, layer: SceneNode): number {
@@ -150,69 +173,63 @@ function untakenCopies(byLayer: CopiesByLayer): SceneNode[] {
   return untaken
 }
 
-function changeOwner(swap: Swap, owner: SceneNode): void {
-  if (!swap.changedOwners.has(owner)) {
-    swap.graph.willChangeNode(owner)
-    swap.changedOwners.add(owner)
+function changeOwner(swap: Swap): void {
+  if (!swap.changed) {
+    swap.graph.willChangeNode(swap.context.owner)
+    swap.changed = true
   }
 }
 
-function forgetOverrides(swap: Swap, node: SceneNode): void {
-  for (const owner of swap.owners) {
-    if (owner.instanceOverrides.descendants.has(node.id)) {
-      changeOwner(swap, owner)
-      owner.instanceOverrides.descendants.delete(node.id)
-    }
+/** Drops what the owner overrides on a copy and the layers inside it. */
+function forgetOverrides(swap: Swap, copy: SceneNode): void {
+  const { owner } = swap.context
+  const inside = swap.graph.flattenTree(copy.id).map(({ node }) => node)
+  for (const key of overrideKeysOf(owner, [copy, ...inside])) {
+    changeOwner(swap)
+    owner.instanceOverrides.layers.delete(key)
   }
-  for (const child of swap.graph.getChildren(node.id)) {
-    forgetOverrides(swap, child)
-  }
-}
-
-function subtreeOf(graph: SceneGraph, node: SceneNode): SceneNode[] {
-  return [node, ...graph.getChildren(node.id).flatMap((child) => subtreeOf(graph, child))]
-}
-
-function keepRemovedCopy(swap: Swap, copy: SceneNode): void {
-  const layer = sourceLayer(swap, copy)
-  if (layer) {
-    const ownerIds = swap.owners.map((owner) => owner.id)
-    keepCopy(swap.graph, shownLayerId(swap.graph, layer), subtreeOf(swap.graph, copy), ownerIds)
-  }
-}
-
-function restoreKeptCopy(
-  swap: Swap,
-  instParent: SceneNode,
-  layer: SceneNode
-): SceneNode | undefined {
-  const { graph } = swap
-  const nodes = swap.keepsRemoved
-    ? takeKeptCopy(graph, instParent.id, shownLayerId(graph, layer))
-    : undefined
-  const root = nodes?.[0]
-  if (!nodes || !root) {
-    return undefined
-  }
-  for (const node of nodes) {
-    const { id, type, parentId, childIds: _childIds, ...props } = copyWrittenInPlace(node)
-    graph.createNodeWithId(
-      id,
-      type,
-      id === root.id ? instParent.id : (parentId ?? instParent.id),
-      props
-    )
-  }
-  return graph.getNode(root.id)
 }
 
 function removeCopy(swap: Swap, copy: SceneNode): void {
-  if (swap.keepsRemoved) {
-    keepRemovedCopy(swap, copy)
-  } else if (swap.owners.some((owner) => owner.instanceOverrides.descendants.size > 0)) {
-    forgetOverrides(swap, copy)
-  }
+  forgetOverrides(swap, copy)
   swap.graph.deleteNode(copy.id)
+}
+
+/**
+ * Names a copy after the layer it now copies, and the copies inside it whose paths go through
+ * it, moving what the owner overrides on them to their new paths.
+ */
+function renameCopy(swap: Swap, copy: SceneNode, layer: SceneNode): void {
+  const { owner, scope } = swap.context
+  const id = copyLayerId(swap.graph, scope, layer)
+  const from = parseInstanceLayerId(copy.id)
+  const to = parseInstanceLayerId(id)
+  if (id === copy.id || !from || !to || from.owner !== owner.id) return
+  const renames = new Map<string, string>()
+  const rename = (node: SceneNode) => {
+    const address = parseInstanceLayerId(node.id)
+    if (address?.owner === owner.id && pathStartsWith(address.path, from.path)) {
+      renames.set(
+        node.id,
+        instanceLayerId(owner.id, [...to.path, ...address.path.slice(from.path.length)])
+      )
+      // Read while the id still names it: the new one may name a layer the new variant lacks.
+      const source = node === copy ? undefined : sourceLayer(swap, node)
+      if (source) swap.previousSources.set(node, source)
+    }
+    for (const child of swap.graph.getChildren(node.id)) rename(child)
+  }
+  rename(copy)
+  const { layers } = owner.instanceOverrides
+  // Keys are moved while the map is read, so it is read from a copy.
+  for (const [key, fields] of Array.from(layers)) {
+    const path = parseOverridePathKey(key)
+    if (!pathStartsWith(path, from.path)) continue
+    changeOwner(swap)
+    layers.delete(key)
+    layers.set(overridePathKey([...to.path, ...path.slice(from.path.length)]), fields)
+  }
+  swap.graph.renameNodes(renames)
 }
 
 /** The switch as the kept overrides see it. */
@@ -220,43 +237,47 @@ function overrideScope(swap: Swap): OverrideScope {
   return {
     graph: swap.graph,
     instance: swap.instance,
-    owners: swap.owners,
-    willChange: (owner) => changeOwner(swap, owner)
+    owner: swap.context.owner,
+    willChange: () => changeOwner(swap)
   }
 }
 
-/** Removes a copy the new variant has no layer for, keeping its overrides for a later switch. */
-function removeStaleCopy(swap: Swap, copy: SceneNode): void {
-  if (!swap.keepsRemoved) {
-    keepOverrides(overrideScope(swap), copy)
+/**
+ * Removes copies the new variant has no layer for, keeping their overrides for a later switch.
+ * All are kept before any is removed, so each one's order among its namesakes is read with them
+ * all still standing.
+ */
+function removeStaleCopies(swap: Swap, copies: readonly SceneNode[]): void {
+  if (swap.keepsRemoved) {
+    for (const copy of copies) {
+      swap.graph.deleteNode(copy.id)
+    }
+    return
   }
-  removeCopy(swap, copy)
+  const scope = overrideScope(swap)
+  for (const copy of copies) keepOverrides(scope, copy)
+  for (const copy of copies) removeCopy(swap, copy)
 }
 
-function isSwappedCopy(swap: Swap, copy: SceneNode): boolean {
-  return swap.owners.some((owner) =>
-    hasInstanceOverride(owner.instanceOverrides, owner.id, copy.id, 'componentId')
-  )
-}
-
-function relinkSourceLayer(swap: Swap, copy: SceneNode, layer: SceneNode): void {
-  for (const owner of swap.owners) {
-    const linked = owner.instanceOverrides.descendants.get(copy.id)
-    if (linked?.has('sourceComponentId')) {
-      changeOwner(swap, owner)
-      setInstanceOverride(owner.instanceOverrides, owner.id, copy.id, 'sourceComponentId', layer.id)
+/** The layers the copies inside `instance` copy now, read before a swap gives it others. */
+export function layerSources(graph: SceneGraph, instance: SceneNode): Map<SceneNode, SceneNode> {
+  const sources = new Map<SceneNode, SceneNode>()
+  for (const { node } of graph.flattenTree(instance.id)) {
+    const source = instanceLayerSource(graph, node)
+    if (source) {
+      sources.set(node, source)
     }
   }
+  return sources
 }
 
-function linkCopy(
-  swap: Swap,
-  copy: SceneNode,
-  layer: SceneNode,
-  swapped: boolean
-): string | undefined {
-  relinkSourceLayer(swap, copy, layer)
-  return swapped || copy.componentId === layer.id ? undefined : layer.id
+function rememberSources(swap: Swap, copy: SceneNode): void {
+  for (const { node } of swap.graph.flattenTree(copy.id)) {
+    const source = sourceLayer(swap, node)
+    if (source) {
+      swap.previousSources.set(node, source)
+    }
+  }
 }
 
 function copyProtection(
@@ -264,29 +285,26 @@ function copyProtection(
   copy: SceneNode,
   previous: SceneNode | undefined
 ): (field: string) => boolean {
-  const scopes: ReadonlySet<string>[] = []
-  for (const owner of swap.owners) {
-    const fields = owner.instanceOverrides.descendants.get(copy.id)
-    if (fields) {
-      scopes.push(new Set(fields.keys()))
-    }
-  }
-  const ownsField = (field: string) =>
-    ownsSelfFillField(copy, field) ||
-    (previous !== undefined && divergesFromLayer(copy, previous, field))
-  if (scopes.length === 0) {
-    return copy.instanceOverrides.self.size === 0 ? NOTHING_PROTECTED : ownsField
-  }
-  const protectedField = bindingProtection(scopes)
-  return (field) => protectedField(field) || ownsField(field)
+  const fields = ownerFields(swap, copy)
+  if (fields.size === 0) return NOTHING_PROTECTED
+  const own = new Set(fields.keys())
+  const protectedField = bindingProtection([own])
+  return (field) =>
+    protectedField(field) ||
+    ownsFillField(own, field) ||
+    (previous !== undefined && divergesFromLayer(copy, previous, field, own))
 }
 
-function divergesFromLayer(copy: SceneNode, layer: SceneNode, field: string): boolean {
-  const own = copy.instanceOverrides.self
+function divergesFromLayer(
+  copy: SceneNode,
+  layer: SceneNode,
+  field: string,
+  own: ReadonlySet<string>
+): boolean {
   const binding = overriddenBindingField(field)
   if (binding !== null) {
     return (
-      (own.has(field) || own.has('boundVariables')) &&
+      (own.has(field) || claimsEveryBinding(own)) &&
       !isEqual(copy.boundVariables[binding], layer.boundVariables[binding])
     )
   }
@@ -311,13 +329,9 @@ function followReplacedLayerFields(graph: SceneGraph, copy: SceneNode, layer: Sc
 
 function userAssignedIds(swap: Swap, copy: SceneNode): Set<string> {
   const ids = new Set<string>()
-  for (const owner of swap.owners) {
-    for (const field of owner.instanceOverrides.descendants.get(copy.id)?.keys() ?? []) {
-      const propertyId = overriddenAssignmentId(field)
-      if (propertyId !== undefined) {
-        ids.add(propertyId)
-      }
-    }
+  for (const field of ownerFields(swap, copy).keys()) {
+    const propertyId = overriddenAssignmentId(field)
+    if (propertyId !== undefined) ids.add(propertyId)
   }
   return ids
 }
@@ -340,30 +354,59 @@ function followAssignments(swap: Swap, copy: SceneNode, layer: SceneNode): boole
   return true
 }
 
+function recordedSize(swap: Swap, copy: SceneNode, side: 'width' | 'height'): number {
+  const recorded = ownerFields(swap, copy).get(side)
+  return typeof recorded === 'number'
+    ? appliedOverrideValue(side, recorded, copy.componentScale)
+    : copy[side]
+}
+
+/** A new copy takes no recorded size or property value by itself, unlike one a sync kept. */
+function showRecordedSizesAndAssignments(swap: Swap, clone: SceneNode): void {
+  const { graph } = swap
+  const copies = [clone, ...graph.flattenTree(clone.id).map(({ node }) => node)]
+  for (const copy of copies) {
+    const width = recordedSize(swap, copy, 'width')
+    const height = recordedSize(swap, copy, 'height')
+    if (width !== copy.width || height !== copy.height) {
+      graph.updateNode(copy.id, {
+        width,
+        height,
+        ...resizedGeometryChanges(copy, copy, width, height)
+      })
+    }
+    const assigned = [...ownerFields(swap, copy)].flatMap(([field, value]) => {
+      const propertyId = overriddenAssignmentId(field)
+      return propertyId !== undefined && typeof value === 'string' ? [[propertyId, value]] : []
+    })
+    if (assigned.length > 0) {
+      graph.updateNode(copy.id, {
+        componentPropertyAssignments: {
+          ...copy.componentPropertyAssignments,
+          ...Object.fromEntries(assigned)
+        }
+      })
+      reapplyComponentPropertyAssignments(graph, copy.id)
+    }
+  }
+}
+
 function cloneLayer(
   swap: Swap,
   compParent: SceneNode,
   instParent: SceneNode,
   layer: SceneNode
 ): SceneNode {
-  const clone = cloneChildInCoordinates(swap.graph, layer, compParent, instParent)
-  if (layer.childIds.length > 0) {
-    cloneChildrenWithMapping(swap.graph, layer.id, clone.id)
+  const clone = createCopy(swap.graph, swap.context, layer, compParent, instParent)
+  const contents = contentsOf(swap.graph, swap.context, clone, layer)
+  if (contents && contents.source.childIds.length > 0)
+    createCopies(swap.graph, contents.context, contents.source, clone)
+  if (swap.keepsRemoved) {
+    showRecordedSizesAndAssignments(swap, clone)
   }
   // A new copy shows its variables where it sits; overrides restored after this keep theirs.
   applyBoundPaintColorsIn(swap.graph, clone.id)
   return clone
-}
-
-function followInside(swap: Swap, layer: SceneNode, copy: SceneNode): void {
-  const owner = copy.type === 'INSTANCE'
-  if (owner) {
-    swap.owners.push(copy)
-  }
-  followLayers(swap, layer, copy)
-  if (owner) {
-    swap.owners.pop()
-  }
 }
 
 function matchCopies(swap: Swap, compParent: SceneNode, instParent: SceneNode) {
@@ -438,21 +481,23 @@ function followLayers(swap: Swap, compParent: SceneNode, instParent: SceneNode):
   // Paths are read while the old copies still stand in their old order. A copy the new variant
   // draws as another type gives its overrides to the new copy the same way, so the layers in it
   // keep theirs too, as Figma keeps a rectangle's opacity on the ellipse of the same name.
-  for (const copy of [...stale, ...retyped.values()]) {
-    removeStaleCopy(swap, copy)
-  }
+  removeStaleCopies(swap, [...stale, ...retyped.values()])
   compParent.childIds.forEach((layerId, index) => {
     const layer = graph.getNode(layerId)
     if (!layer) {
       return
     }
-    const following = matched[index] ?? restoreKeptCopy(swap, instParent, layer)
-    const copy = following ?? cloneLayer(swap, compParent, instParent, layer)
+    // Slot content parked for the switch may still have the id of this layer's copy, as content
+    // claimed from the component's does; it goes back into its slot, so no default copy is made.
+    if (!matched[index] && swap.parked.has(copyLayerId(graph, swap.context.scope, layer))) {
+      return
+    }
+    const copy = matched[index] ?? cloneLayer(swap, compParent, instParent, layer)
     if (instParent.childIds[index] !== copy.id) {
       graph.insertChildAt(copy.id, instParent.id, index)
     }
-    if (following) {
-      followCopy(swap, { compParent, instParent, compChild: layer, instChild: following })
+    if (copy === matched[index]) {
+      followCopy(swap, { compParent, instParent, compChild: layer, instChild: copy })
     } else {
       // A new copy takes the values the instances around it assign, as one a sync adds does.
       applyEnclosingAssignments(graph, copy)
@@ -466,14 +511,28 @@ function followLayers(swap: Swap, compParent: SceneNode, instParent: SceneNode):
 function followCopy(swap: Swap, match: MatchedCopy): void {
   const { compChild: layer, instChild: copy } = match
   const previous = sourceLayer(swap, copy)
+  renameCopy(swap, copy, layer)
+  // Matched now, it copies `layer` under the id it was just given.
+  swap.previousSources.delete(copy)
   const protection = copyProtection(swap, copy, previous)
+  const bound = showsBoundVariant(swap.graph, layer, copy)
+  const keepsVariant = bound && swap.keepsBoundVariant(copy, layer, protection)
   const swapped =
-    isSwappedCopy(swap, copy) ||
-    (showsBoundVariant(swap.graph, layer, copy) && swap.keepsBoundVariant(copy, layer, protection))
+    copy.type === 'INSTANCE' && (keepsVariant || recordsSwapAt(swap.context.owner, copyPath(copy)))
+  if (bound && !swapped) {
+    rememberSources(swap, copy)
+  }
   const replaced = previous !== layer
-  const source = swapSourceKeepingModes(swap.owners, copy, previous, protection)
-  const linkedLayerId = linkCopy(swap, copy, layer, swapped)
-  syncCopy(swap.graph, match, source.protectedField, { linkedLayerId, keepModes: source.keepModes })
+  if (replaced && copy.type === 'INSTANCE') {
+    const { graph } = swap
+    followModes(
+      graph,
+      copy,
+      previous && sourceWithEffectiveModes(graph, previous, copy),
+      swapped ? sourceWithEffectiveModes(graph, layer, copy) : layer
+    )
+  }
+  syncCopy(swap.graph, swap.context, match, protection, keepsVariant)
   if (replaced) {
     followReplacedLayerFields(swap.graph, copy, layer)
   }
@@ -484,54 +543,46 @@ function followCopy(swap: Swap, match: MatchedCopy): void {
     return
   }
   const reassigned = copy.type === 'INSTANCE' && followAssignments(swap, copy, layer)
-  followInside(swap, layer, copy)
+  followLayers(swap, layer, copy)
   if (reassigned) {
     reapplyComponentPropertyAssignments(swap.graph, copy.id)
   }
 }
 
-function enclosingInstances(graph: SceneGraph, instance: SceneNode): SceneNode[] {
-  const owners: SceneNode[] = []
-  graph.closest(instance.id, (node) => {
-    if (node.type === 'INSTANCE') {
-      owners.push(node)
-    }
-    return false
-  })
-  return owners.reverse()
-}
-
-const KEEPS_BOUND_VARIANT: KeepsBoundVariant = () => true
-
+/**
+ * Makes `instance`'s copies follow `component`, which it shows now: copies of layers the new
+ * component draws under the same name and order are kept, renamed after their new layers with
+ * what their owner overrides on them, as Figma keeps overrides across a swap; the others go,
+ * their overrides kept for a later switch that draws them again.
+ */
 export function followComponentLayers(
   graph: SceneGraph,
   instance: SceneNode,
   component: SceneNode,
   {
-    parked,
-    keepsRemoved,
-    keepsBoundVariant = KEEPS_BOUND_VARIANT,
-    followsSavedLayout = false
-  }: {
-    parked: ReadonlySet<string>
-    keepsRemoved: boolean
-    keepsBoundVariant?: KeepsBoundVariant
-    followsSavedLayout?: boolean
-  }
+    parked = new Set(),
+    keepsRemoved = false,
+    keepsBoundVariant = () => true,
+    followsSavedLayout = false,
+    previousSources = new Map()
+  }: FollowOptions = {}
 ): void {
+  const context = copyScopeOf(graph, instance)
+  if (!context) return
   const swap: Swap = {
     graph,
     keepsRemoved,
     keepsBoundVariant,
     followsSavedLayout,
     instance,
-    owners: enclosingInstances(graph, instance),
-    changedOwners: new Set(),
+    context,
+    changed: false,
     parked,
-    namesakeOrdinals: new Map()
+    namesakeOrdinals: new Map(),
+    previousSources
   }
-  followLayers(swap, component, instance)
-  for (const owner of swap.changedOwners) {
-    graph.updateNode(owner.id, { instanceOverrides: owner.instanceOverrides })
+  withIndexedLayerNames(graph, () => followLayers(swap, component, instance))
+  if (swap.changed) {
+    graph.updateNode(context.owner.id, { instanceOverrides: context.owner.instanceOverrides })
   }
 }

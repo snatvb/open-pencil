@@ -1,9 +1,13 @@
 import { describe, expect, test } from 'bun:test'
 
-import { layerNamed, showMode, withOwnLayers } from '#core-tests/helpers/bound-variants'
+import {
+  layerNamed,
+  setAsideCount,
+  showMode,
+  withOwnLayers
+} from '#core-tests/helpers/bound-variants'
 
 import { FigmaAPI } from '@open-pencil/core/figma-api'
-import { keptNodeCount } from '@open-pencil/scene-graph/instances'
 import { expectDefined } from '@open-pencil/test-support/assert'
 
 function withSetAsideBadge() {
@@ -12,7 +16,7 @@ function withSetAsideBadge() {
   scene.editor.updateNodeWithUndo(badgeId, { opacity: 0.3 })
   showMode(scene.editor, scene.collection.id, scene.roomy)
   const other = scene.graph.createNode('RECTANGLE', scene.editor.state.currentPageId)
-  const keptBefore = keptNodeCount(scene.graph)
+  const keptBefore = setAsideCount(scene.graph)
   scene.editor.undo.clear()
   return { ...scene, badgeId, other, keptBefore }
 }
@@ -47,7 +51,7 @@ describe('set-aside layers a scripted detach drops', () => {
     })
     scene.editor.undo.undo()
 
-    expect(keptNodeCount(scene.graph)).toBe(scene.keptBefore)
+    expect(setAsideCount(scene.graph)).toBe(scene.keptBefore)
     expectBadgeBack(scene)
   })
 
@@ -67,7 +71,7 @@ describe('set-aside layers a scripted detach drops', () => {
     scene.editor.undo.undo()
     scene.editor.undo.redo()
 
-    expect(keptNodeCount(scene.graph)).toBe(scene.keptBefore)
+    expect(setAsideCount(scene.graph)).toBe(scene.keptBefore)
     expectBadgeBack(scene)
   })
 
@@ -81,10 +85,10 @@ describe('set-aside layers a scripted detach drops', () => {
     const agentStep = expectDefined(scene.editor.undo.stacks.undo.at(-1))
     expect(agentStep.changes.map((change) => change.kind)).not.toContain('dropped-kept-copies')
     scene.editor.undo.undo()
-    expect(keptNodeCount(scene.graph)).toBe(0)
+    expect(setAsideCount(scene.graph)).toBe(0)
     scene.editor.undo.undo()
 
-    expect(keptNodeCount(scene.graph)).toBe(scene.keptBefore)
+    expect(setAsideCount(scene.graph)).toBe(scene.keptBefore)
     expectBadgeBack(scene)
   })
 
@@ -98,7 +102,7 @@ describe('set-aside layers a scripted detach drops', () => {
     await expect(agent).rejects.toThrow('Agent failed')
 
     expect(scene.chip.type).toBe('FRAME')
-    expect(keptNodeCount(scene.graph)).toBe(0)
+    expect(setAsideCount(scene.graph)).toBe(0)
     scene.editor.undo.undo()
     expectBadgeBack(scene)
   })

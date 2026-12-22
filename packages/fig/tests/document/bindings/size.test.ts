@@ -6,7 +6,7 @@ import { materializeDocument } from '#fig/document/materialize'
 
 import type { NodeChange } from '@open-pencil/kiwi/fig/codec'
 import { SceneGraph } from '@open-pencil/scene-graph'
-import { setInstanceOverride } from '@open-pencil/scene-graph/instances/overrides'
+import { instanceLayerId, setLayerOverride } from '@open-pencil/scene-graph/instances'
 import { guid } from '@open-pencil/test-support/fig/guid'
 
 function boundFrame(savedWidth: number, boundWidth: number) {
@@ -377,14 +377,19 @@ test('a bound child keeps the size its instance overrides when a bound parent re
     height: 10,
     boundVariables: { width: frameWidth.id }
   })
-  const bar = graph.createNode('RECTANGLE', frame.id, {
-    x: 10,
-    width: 44,
-    height: 10,
-    horizontalConstraint: 'STRETCH',
-    boundVariables: { width: barWidth.id }
-  })
-  setInstanceOverride(instance.instanceOverrides, instance.id, bar.id, 'width', 44)
+  const bar = graph.createNode(
+    'RECTANGLE',
+    frame.id,
+    {
+      x: 10,
+      width: 44,
+      height: 10,
+      horizontalConstraint: 'STRETCH',
+      boundVariables: { width: barWidth.id }
+    },
+    instanceLayerId(instance.id, ['1:9'])
+  )
+  setLayerOverride(graph, bar, 'width')
   applyDocumentLayoutBindings(graph, NOTHING_SAVED, [instance, frame, bar])
   expect(frame.width).toBe(64)
   expect(bar.width).toBe(44)

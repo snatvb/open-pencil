@@ -4,11 +4,8 @@ import { omit } from 'es-toolkit/object'
 
 import { FigmaAPI } from '@open-pencil/core/figma-api'
 import type { SceneNode } from '@open-pencil/scene-graph'
-import {
-  cloneInstanceOverrideState,
-  setInstanceOverride,
-  variableModeOverrideField
-} from '@open-pencil/scene-graph/instances/overrides'
+import { overriddenFields, setLayerOverride } from '@open-pencil/scene-graph/instances'
+import { variableModeOverrideField } from '@open-pencil/scene-graph/instances/overrides'
 import { expectDefined } from '@open-pencil/test-support/assert'
 
 import { createEditor, type Editor } from '#core/editor'
@@ -58,10 +55,8 @@ function cardWithClaimedChipMode(editor: Editor) {
   const { graph } = editor
   const card = chipCard(editor)
   const { copy, sizes, small } = card
-  const claimed = cloneInstanceOverrideState(copy.instanceOverrides)
-  setInstanceOverride(claimed, copy.id, copy.id, 'variableModes', { [sizes]: small })
-  setInstanceOverride(claimed, copy.id, copy.id, variableModeOverrideField(sizes))
-  graph.updateNode(copy.id, { variableModes: { [sizes]: small }, instanceOverrides: claimed })
+  graph.updateNode(copy.id, { variableModes: { [sizes]: small } })
+  setLayerOverride(graph, copy, 'variableModes')
   return card
 }
 
@@ -76,7 +71,7 @@ test('swapping a chip through its property takes the new mode, and undo brings b
 
     editor.undo.undo()
     expect(copy.variableModes).toEqual({ [sizes]: small })
-    expect(copy.instanceOverrides.self.has(variableModeOverrideField(sizes))).toBe(true)
+    expect(overriddenFields(editor.graph, copy).has('variableModes')).toBe(true)
   } finally {
     editor.dispose()
   }
@@ -96,7 +91,7 @@ test('a mode picked on a chip survives swapping it away and back, and undo takes
     editor.undo.undo()
     editor.undo.undo()
     expect(copy.variableModes).toEqual({ [sizes]: small })
-    expect(copy.instanceOverrides.self.has(variableModeOverrideField(sizes))).toBe(false)
+    expect(overriddenFields(editor.graph, copy).has(variableModeOverrideField(sizes))).toBe(false)
   } finally {
     editor.dispose()
   }
@@ -164,7 +159,7 @@ test.each([
       editor.setInstanceComponentProperty(outer.id, CHIP_PROPERTY, smallChip.id)
 
       expect(copy.variableModes).toEqual({ [sizes]: small, [theme]: dark })
-      expect(copy.instanceOverrides.self.has(variableModeOverrideField(sizes))).toBe(false)
+      expect(overriddenFields(editor.graph, copy).has(variableModeOverrideField(sizes))).toBe(false)
     } finally {
       editor.dispose()
     }

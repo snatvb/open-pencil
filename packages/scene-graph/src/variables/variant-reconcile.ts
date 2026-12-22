@@ -8,16 +8,12 @@ import {
 } from '../components/variants'
 import type { SceneGraph } from '../graph'
 import { instanceMainComponent } from '../instances/main-component'
+import { variableModeOverrideField } from '../instances/overrides'
 import type { ComponentPropertyDefinition, SceneNode } from '../types'
 import { createBatchVariableResolver, type BatchVariableResolver } from './resolution'
 import { subtreeNodes } from './subtree'
 import { noteVariantSwap } from './swap-scope'
-import {
-  boundVariantTarget,
-  followOccurrences,
-  hasVariantBindings,
-  showVariant
-} from './variant-bindings'
+import { boundVariantTarget, hasVariantBindings, showVariant } from './variant-bindings'
 
 export interface ReconcileOptions {
   onVariantSwap?: (instanceId: string, reapplied: ComponentPropertyDefinition[]) => void
@@ -97,7 +93,8 @@ function modeAfterFollow(
   collectionId: string,
   protectedField: (field: string) => boolean
 ): string | undefined {
-  const ownMode = protectedField('variableModes') || protectedField(`variableModes/${collectionId}`)
+  const ownMode =
+    protectedField('variableModes') || protectedField(variableModeOverrideField(collectionId))
   const explicit = (ownMode ? copy : layer).variableModes[collectionId]
   if (explicit) {
     return explicit
@@ -131,16 +128,11 @@ function choiceAfterFollow(
   return lookup(shown.set, values) ?? shown.component
 }
 
-function swapToBoundVariant(
-  graph: SceneGraph,
-  node: SceneNode,
-  walk: VariantWalk
-): SceneNode[] | undefined {
+function swapToBoundVariant(graph: SceneGraph, node: SceneNode, walk: VariantWalk): boolean {
   const variant = boundVariantTarget(graph, node, walk.resolve, walk.lookup)
   if (!variant || noteVariantSwap(graph, node.id) === 'deferred') {
-    return undefined
+    return false
   }
-  const shown = instanceVariant(graph, node)?.component
   const follow = {
     followsSavedLayout: walk.followsSavedLayout,
     keepsBoundVariant: (
@@ -152,14 +144,9 @@ function swapToBoundVariant(
       instanceMainComponent(graph, layer)?.id
   }
   showVariant(graph, node, variant, walk.onVariantSwap, follow)
-  const followed = shown
-    ? followOccurrences(graph, node, (occurrence) =>
-        showVariant(graph, occurrence, shown, walk.onVariantSwap, follow)
-      )
-    : []
   walk.reconciledInsideSwaps ??= new Set()
   walk.resolve.forgetNodeModes()
-  return followed
+  return true
 }
 
 export function walkBoundVariants(
@@ -178,22 +165,14 @@ export function walkBoundVariants(
     if (insideSwap) {
       reconciled?.add(node.id)
     }
-    const followed = swapToBoundVariant(graph, node, walk)
+    const swapped = swapToBoundVariant(graph, node, walk)
     const updated = updateResolvedValues(node)
-    if (followed || updated) {
+    if (swapped || updated) {
       changed.push(node.id)
     }
-    if (!followed) {
-      continue
-    }
-    const again = (layers: Iterable<SceneNode>): void =>
+    if (swapped) {
+      const layers = subtreeNodes(graph, node.childIds)
       walkBoundVariants(graph, layers, walk, updateResolvedValues, changed, true)
-    again(subtreeNodes(graph, node.childIds))
-    for (const occurrence of followed) {
-      changed.push(occurrence.id)
-      walk.reconciledInsideSwaps?.delete(occurrence.id)
-      again([occurrence])
-      again(subtreeNodes(graph, occurrence.childIds))
     }
   }
 }

@@ -1,7 +1,12 @@
 import { describe, expect, test } from 'bun:test'
 
 import { SceneGraph, type SceneNode } from '@open-pencil/scene-graph'
-import { recordInstanceOverride } from '@open-pencil/scene-graph/instances'
+import {
+  instanceLayerId,
+  overriddenFields,
+  parseOverridePathKey,
+  recordInstanceOverride
+} from '@open-pencil/scene-graph/instances'
 import {
   collectionsBoundIn,
   layersUsingVariables,
@@ -96,6 +101,12 @@ function mainComponentName(graph: SceneGraph, node: SceneNode): string | undefin
     current = graph.getNode(current.componentId)
   }
   return current?.name
+}
+
+function recordedLayerIds(owner: SceneNode): string[] {
+  return [...owner.instanceOverrides.layers.keys()].map((key) =>
+    instanceLayerId(owner.id, parseOverridePathKey(key))
+  )
 }
 
 describe('variant bindings', () => {
@@ -219,7 +230,7 @@ describe('variant bindings', () => {
 
     setMode(compact)
     expect(background().visible).toBe(false)
-    expect([...chip.instanceOverrides.descendants.keys()]).toEqual([background().id])
+    expect(recordedLayerIds(chip)).toEqual([background().id])
   })
 
   test('a binding overridden inside the instance keeps the new variant’s other bindings', () => {
@@ -259,7 +270,7 @@ describe('variant bindings', () => {
 
     expect(chip.componentId).toBe(variants.loosePlain.id)
     expect(graph.getNode(glyph.id)?.visible).toBe(false)
-    expect(nested.instanceOverrides.descendants.get(glyph.id)?.has('visible')).toBe(true)
+    expect(overriddenFields(graph, glyph).has('visible')).toBe(true)
   })
 
   test('removing a binding by name leaves the others', () => {
@@ -309,7 +320,7 @@ describe('variant bindings of nested instances', () => {
     setMode(roomy)
 
     expect(mainComponentName(graph, occurrence())).toBe('Scale=loose, Tone=plain')
-    const recorded = [...cardInstance.instanceOverrides.descendants.values()].flatMap((fields) => [
+    const recorded = [...cardInstance.instanceOverrides.layers.values()].flatMap((fields) => [
       ...fields.keys()
     ])
     expect(recorded).not.toContain('componentId')
@@ -344,14 +355,14 @@ describe('variant bindings of nested instances', () => {
   })
 
   test('an occurrence unbound by name keeps its own choice through a sync', () => {
-    const { graph, card, cardInstance, occurrence } = nestedChip()
+    const { graph, card, occurrence } = nestedChip()
 
     unbindVariantProperty(graph, occurrence().id, 'Scale')
     graph.syncInstances(card.id)
 
     expect(occurrence().variantBindings).toEqual({})
-    const fields = cardInstance.instanceOverrides.descendants.get(occurrence().id)
-    expect(fields?.has('variantBindings')).toBe(true)
+    const fields = overriddenFields(graph, occurrence())
+    expect(fields.has('variantBindings')).toBe(true)
   })
 
   test('an occurrence keeps its name when its binding switches it', () => {

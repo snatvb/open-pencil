@@ -1,8 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 
 import { SceneGraph, type SceneNode } from '@open-pencil/scene-graph'
-import { recordInstanceOverride } from '@open-pencil/scene-graph/instances'
-import { setInstanceOverride } from '@open-pencil/scene-graph/instances/overrides'
+import { recordInstanceOverride, setLayerOverride } from '@open-pencil/scene-graph/instances'
 import { expectDefined } from '@open-pencil/test-support/assert'
 
 function labelledSwitch(label: Partial<SceneNode> = {}) {
@@ -49,7 +48,7 @@ describe('a switch that relinks text copies', () => {
     expect([copy().height, copy().derivedTextGlyphs]).toEqual([10, null])
   })
 
-  test('marks only the component as edited', () => {
+  test('marks nothing on the copy as edited', () => {
     const { graph, instance, on, copy } = labelledSwitch({
       width: 100,
       derivedLayout: { width: 100, height: 20 }
@@ -57,7 +56,7 @@ describe('a switch that relinks text copies', () => {
     graph.updateNode(copy().id, { source: { ...copy().source, editedFields: [] } })
     graph.swapInstanceComponent(instance.id, on.id)
 
-    expect(copy().source.editedFields).toEqual(['componentId'])
+    expect(copy().source.editedFields).toEqual([])
   })
 })
 
@@ -98,7 +97,7 @@ describe('layers a switch adds', () => {
     const chip = expectDefined(graph.createInstance(small.id, pageId))
     const row = expectDefined(graph.getChildren(chip.id)[0])
     // The instance binds the row's spacing, at twice the variable's value.
-    setInstanceOverride(chip.instanceOverrides, chip.id, row.id, 'boundVariables/itemSpacing')
+    setLayerOverride(graph, row, 'boundVariables/itemSpacing', gap.id)
     graph.updateNode(row.id, {
       boundVariables: { itemSpacing: gap.id },
       variableBindingScales: { itemSpacing: 2 },

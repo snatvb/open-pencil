@@ -129,7 +129,7 @@ function applyClaim(
   const current = graph.getNode(node.id) ?? node
   const record = overrideRecord(current, override, derived.get(key))
   graph.updateNode(current.id, claimedValues(current, record, placed))
-  recordOverrideClaim(graph, owner, current, record, { declaresBindings: true })
+  recordOverrideClaim(graph, current, record, { declaresBindings: true })
 }
 
 export function pickedVariantOverrideApplier(

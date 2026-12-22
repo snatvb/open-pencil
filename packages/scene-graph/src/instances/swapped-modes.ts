@@ -1,43 +1,33 @@
-import { uniq } from 'es-toolkit/array'
 import { omit, pick } from 'es-toolkit/object'
 import { isEmptyObject } from 'es-toolkit/predicate'
 
 import type { SceneGraph } from '../graph'
 import type { SceneNode } from '../types'
+import { collectionsReachedBy } from '../variables/reach'
+import { overriddenFields, overrideTarget } from './addressing'
 import { instanceMainComponent } from './main-component'
 import {
-  cloneInstanceOverrideState,
+  copyInstanceOverrideState,
   deleteInstanceOverride,
-  isPickedVariableMode,
+  instanceOverridesAt,
   setInstanceOverride,
   variableModeOverrideCollection,
-  variableModeOverrideField,
-  type InstanceOverrideField
+  variableModeOverrideField
 } from './overrides'
-import { enclosingInstanceOverrideFields } from './protection'
 
-function claimedByEnclosingInstance(graph: SceneGraph, instance: SceneNode) {
-  const claims = enclosingInstanceOverrideFields(graph, instance)
-  return (collection: string) =>
-    claims.some((fields) => fields.has(variableModeOverrideField(collection)))
-}
+type VariableModes = SceneNode['variableModes']
 
-function copiedModes(
-  instance: SceneNode,
+function modesSetApartFrom(
+  node: SceneNode,
   replaced: SceneNode | undefined,
-  claimed: (collection: string) => boolean
-): string[] {
-  const picked = (collection: string) =>
-    isPickedVariableMode(instance.instanceOverrides, instance.id, instance.id, collection)
-  return Object.keys(instance.variableModes).filter(
-    (collection) =>
-      replaced?.variableModes[collection] === instance.variableModes[collection] &&
-      !claimed(collection) &&
-      !picked(collection)
+  picked: (collection: string) => boolean
+): VariableModes {
+  return Object.fromEntries(
+    Object.entries(node.variableModes).filter(
+      ([collection, mode]) => mode !== replaced?.variableModes[collection] || picked(collection)
+    )
   )
 }
-
-const NOTHING_CLAIMED = () => false
 
 export function sourceWithEffectiveModes(
   graph: SceneGraph,
@@ -52,80 +42,58 @@ export function sourceWithEffectiveModes(
   if (!original || !effective || original.id === effective.id) {
     return source
   }
-  const own = omit(source.variableModes, copiedModes(source, original, NOTHING_CLAIMED))
+  const recorded = overriddenFields(graph, source)
+  const own = modesSetApartFrom(source, original, (collection) =>
+    recorded.has(variableModeOverrideField(collection))
+  )
   return { ...source, variableModes: { ...effective.variableModes, ...own } }
 }
 
-export function modesOfSwappedInstance(
+/**
+ * The modes `node` shows once it follows `followed` instead of `replaced`: every mode recorded
+ * for a collection is one set on it, so it stays, and one that only repeats `replaced` goes. The
+ * record of the whole map is renewed with them. Undefined when `node` records no modes.
+ */
+export function followModes(
   graph: SceneGraph,
-  instance: SceneNode,
+  node: SceneNode,
   replaced: SceneNode | undefined,
-  replacement: SceneNode
-): Partial<SceneNode> {
-  const copied = copiedModes(instance, replaced, claimedByEnclosingInstance(graph, instance))
-  const own = omit(instance.variableModes, copied)
-  const variableModes = { ...replacement.variableModes, ...own }
-  const instanceOverrides = cloneInstanceOverrideState(instance.instanceOverrides)
-  for (const collection of copied) {
-    deleteInstanceOverride(
-      instanceOverrides,
-      instance.id,
-      instance.id,
-      variableModeOverrideField(collection)
-    )
-  }
-  if (isEmptyObject(own)) {
-    deleteInstanceOverride(instanceOverrides, instance.id, instance.id, 'variableModes')
-  } else if (instance.instanceOverrides.self.has('variableModes')) {
-    setInstanceOverride(instanceOverrides, instance.id, instance.id, 'variableModes', variableModes)
-  }
-  return { variableModes, instanceOverrides }
-}
-
-function claimedCollections(fields: Iterable<InstanceOverrideField>): string[] {
-  return [...fields].flatMap((field) => variableModeOverrideCollection(field) ?? [])
-}
-
-function collectionsKeptThroughSwap(
-  owners: readonly SceneNode[],
-  copy: SceneNode,
-  previous: SceneNode | undefined
-): string[] | undefined {
-  const claimedAbove = owners.flatMap((owner) =>
-    claimedCollections(owner.instanceOverrides.descendants.get(copy.id)?.keys() ?? [])
-  )
-  const claimedOwn = claimedCollections(copy.instanceOverrides.self.keys())
-  if (claimedAbove.length === 0 && claimedOwn.length === 0) {
+  followed: SceneNode
+): VariableModes | undefined {
+  const target = overrideTarget(graph, node)
+  const recorded = target && instanceOverridesAt(target.owner.instanceOverrides, target.path)
+  if (!target || !recorded?.has('variableModes')) {
     return undefined
   }
-  const ownKept = claimedOwn.filter(
-    (collection) =>
-      isPickedVariableMode(copy.instanceOverrides, copy.id, copy.id, collection) ||
-      copy.variableModes[collection] !== previous?.variableModes[collection]
+  const own = modesSetApartFrom(node, replaced, (collection) =>
+    recorded.has(variableModeOverrideField(collection))
   )
-  return uniq([...claimedAbove, ...ownKept])
-}
-
-export interface SwapSource {
-  protectedField: (field: string) => boolean
-  keepModes?: (source: SceneNode) => SceneNode
-}
-
-export function swapSourceKeepingModes(
-  owners: readonly SceneNode[],
-  copy: SceneNode,
-  previous: SceneNode | undefined,
-  protectedField: (field: string) => boolean
-): SwapSource {
-  const kept = collectionsKeptThroughSwap(owners, copy, previous)
-  if (!kept) {
-    return { protectedField }
+  const cleared = [...recorded].flatMap(([field, mode]) =>
+    mode === null ? (variableModeOverrideCollection(field) ?? []) : []
+  )
+  const variableModes = omit({ ...followed.variableModes, ...own }, cleared)
+  const instanceOverrides = copyInstanceOverrideState(target.owner.instanceOverrides)
+  if (isEmptyObject(own) && cleared.length === 0) {
+    deleteInstanceOverride(instanceOverrides, target.path, 'variableModes')
+  } else {
+    setInstanceOverride(instanceOverrides, target.path, 'variableModes', variableModes)
   }
+  graph.updateNode(target.owner.id, { instanceOverrides })
+  return variableModes
+}
+
+/** `variant` with the modes `instance` resolves its variant bindings in, which it cannot pin. */
+export function withBindingModesOf(
+  graph: SceneGraph,
+  instance: SceneNode,
+  variant: SceneNode
+): SceneNode {
+  const reached = [...collectionsReachedBy(graph, Object.values(instance.variantBindings))]
   return {
-    protectedField: (field) => field !== 'variableModes' && protectedField(field),
-    keepModes: (source) => ({
-      ...source,
-      variableModes: { ...omit(source.variableModes, kept), ...pick(copy.variableModes, kept) }
-    })
+    ...variant,
+    variableModes: {
+      ...omit(variant.variableModes, reached),
+      ...pick(instance.variableModes, reached)
+    }
   }
 }

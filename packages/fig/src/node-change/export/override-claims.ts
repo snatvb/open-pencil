@@ -3,11 +3,19 @@ import {
   type OverrideField,
   SCENE_OVERRIDE_FIELDS
 } from '#fig/instance-overrides/fields'
-import { compact } from 'es-toolkit'
+import { compact, isEqual } from 'es-toolkit'
 
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import {
-  forEachInstanceOverride,
+  applySyncedStrokeLines,
+  instanceLayerSource,
+  instanceScope,
+  overrideValueChanges,
+  parseInstanceLayerId,
+  propertyDrivenFields
+} from '@open-pencil/scene-graph/instances'
+import {
+  instanceOverridesAt,
   overriddenAssignmentId,
   overriddenBindingField
 } from '@open-pencil/scene-graph/instances/overrides'
@@ -16,7 +24,7 @@ import { scaleNodeChanges } from '@open-pencil/scene-graph/scaling'
 import { ownsSlotContent } from '@open-pencil/scene-graph/slots'
 import { paintBindingTarget, savedVariantUnderBinding } from '@open-pencil/scene-graph/variables'
 
-import { instanceExportAddress } from '../instance/geometry'
+import { forEachExportedOverride, instanceExportAddress } from '../instance/geometry'
 import { mergeVariableConsumptionMaps, overrideVariableBindingEntry } from '../variable/bindings'
 import { mergeVariableModeClaims } from '../variable/maps'
 import { variantBindingsClaimEntry } from '../variable/variants'
@@ -29,7 +37,6 @@ import {
   getOrCreatePropertyGuid,
   exportedStyleReference,
   instanceGuidResolver,
-  isDescendantOf,
   type KiwiNodeChange,
   type KiwiSymbolOverridePayload,
   type SceneNodeToKiwiContext
@@ -56,27 +63,16 @@ function variantBindingsClaim(
   return entry && { guidPath: { guids: path }, parameterConsumptionMap: { entries: [entry] } }
 }
 
-function swappedComponent(
-  context: SceneNodeToKiwiContext,
-  target: SceneNode,
-  saved: unknown
-): string | undefined {
-  return (
-    savedVariantUnderBinding(context.graph, target, saved)?.id ?? target.componentId ?? undefined
-  )
-}
-
 function exportedSwapOverride(
   context: SceneNodeToKiwiContext,
   target: SceneNode,
-  saved: unknown,
+  recorded: unknown,
   path: GUID[] | undefined,
   counter: { value: number }
 ): KiwiSymbolOverridePayload | undefined {
-  const componentId = swappedComponent(context, target, saved)
-  if (!path || target.type !== 'INSTANCE' || !componentId) {
-    return undefined
-  }
+  const componentId =
+    savedVariantUnderBinding(context.graph, target, recorded)?.id ?? target.componentId
+  if (!path || target.type !== 'INSTANCE' || !componentId) return undefined
   const component = getOrCreateNodeGuid(context, componentId, counter)
   return component ? { guidPath: { guids: path }, overriddenSymbolID: component } : undefined
 }
@@ -137,10 +133,7 @@ function componentLengthClaim(
 interface ClaimInput {
   context: SceneNodeToKiwiContext
   instance: SceneNode
-  owner: SceneNode
   target: SceneNode
-  /** The recorded override value, when the override stored one. */
-  value: unknown
   /** The target's own record, written once however many of its fields are claimed. */
   nodeFields: () => KiwiNodeChange
 }
@@ -186,7 +179,7 @@ function rawClaim(
   raw: string,
   definition: OverrideField,
   field: keyof SceneNode,
-  { context, instance, owner, target, value, nodeFields }: ClaimInput
+  { context, instance, target, nodeFields }: ClaimInput
 ): Omit<KiwiSymbolOverridePayload, 'guidPath'> | undefined {
   switch (definition.kind) {
     case 'node': {
@@ -201,9 +194,9 @@ function rawClaim(
     case 'visible':
       return { visible: target.visible }
     case 'text': {
-      // The characters with their styled ranges and lines, as the layer's own record writes them.
-      const characters = field === 'text' && typeof value === 'string' ? value : target.text
-      return { textData: { ...nodeFields().textData, characters } }
+      // The characters with their styled ranges and lines, as the layer's own record writes them;
+      // the claimed layer shows the recorded text unless an assignment outranks it.
+      return { textData: { ...nodeFields().textData, characters: target.text } }
     }
     case 'text-style':
       return {
@@ -222,7 +215,7 @@ function rawClaim(
     case 'layout-mode':
       return layoutModeClaim(raw, target[field], context.graph, target)
     case 'variable-modes': {
-      const modes = claimedVariableModes(context, instance, owner, target)
+      const modes = claimedVariableModes(context, target)
       return modes.entries.length > 0 ? { variableModeBySetMap: modes } : undefined
     }
     default:
@@ -262,6 +255,7 @@ function overrideClaim(
   claimed: Omit<ClaimInput, 'nodeFields'> & {
     records: Map<string, KiwiNodeChange>
     writeNodeFields: NodeFieldsWriter
+    value: unknown
   },
   field: string,
   path: GUID[],
@@ -286,7 +280,7 @@ function overrideClaim(
     return variantBindingsClaim(input.context, input.target, path, counter)
   }
   if (field === 'componentId')
-    return exportedSwapOverride(input.context, input.target, input.value, path, counter)
+    return exportedSwapOverride(input.context, input.target, claimed.value, path, counter)
   const assignedPropertyId = overriddenAssignmentId(field)
   if (assignedPropertyId !== undefined) {
     return assignmentOverride(input.context, input.target, assignedPropertyId, path, counter)
@@ -297,7 +291,56 @@ function overrideClaim(
   return claim && { guidPath: { guids: path }, ...claim }
 }
 
-/** Every override recorded on this instance and on instances inside it, as full-path claims. */
+/**
+ * The paint lists a layer binds a color in. A variable's color replaces a bound paint where the
+ * layer sits, opacity included, so the layer shows it as recorded only until the color changes,
+ * and a claim writes the paint as the layer draws it.
+ */
+function boundPaintLists(layer: SceneNode): Set<string> {
+  const lists = new Set<string>()
+  for (const field of Object.keys(layer.boundVariables)) {
+    const paint = paintBindingTarget(field)
+    if (paint) lists.add(paint.list)
+  }
+  return lists
+}
+
+/**
+ * A layer as its claims write it: with the values its owner records for it, as a sync shows
+ * them, so a claim says what the instance overrides rather than what the copy holds now. A field
+ * a component property drives claims what the property shows, as the sync leaves it. The
+ * instance itself is its own record.
+ */
+function claimedLayer(graph: SceneGraph, instance: SceneNode, target: SceneNode): SceneNode {
+  const path = parseInstanceLayerId(target.id)?.path
+  const owner = graph.getNode(instanceScope(instance).owner)
+  if (target === instance || !path || !owner) return target
+  const source = instanceLayerSource(graph, target)
+  const driven = source ? propertyDrivenFields(graph, target, source) : new Set<string>()
+  const shownPaints = boundPaintLists(target)
+  const recorded = overrideValueChanges(
+    instanceOverridesAt(owner.instanceOverrides, path),
+    target.componentScale,
+    target.boundVariables,
+    (field) => driven.has(field) || shownPaints.has(field)
+  )
+  // Recorded strokes hold the line values of when they were recorded; recorded line fields since
+  // win, as a new copy draws them, and a bound one shows what its variable resolves to.
+  applySyncedStrokeLines(
+    target,
+    recorded,
+    (field) => Object.hasOwn(recorded, field) || Object.hasOwn(target.boundVariables, field)
+  )
+  const differs = Object.entries(recorded).some(
+    ([field, value]) => !isEqual(value, target[field as keyof SceneNode])
+  )
+  return differs ? { ...target, ...recorded } : target
+}
+
+/**
+ * Every override this instance records, as full-path claims, and the property values it gives
+ * the nested instances it holds.
+ */
 export function serializeRuntimePropertyOverrides(
   context: SceneNodeToKiwiContext,
   instance: SceneNode,
@@ -307,49 +350,43 @@ export function serializeRuntimePropertyOverrides(
   const result: KiwiSymbolOverridePayload[] = []
   const resolveGuid = instanceGuidResolver(context, localIdCounter)
   // A layer with several overridden fields is addressed once; the resolver keeps the GUIDs it makes.
-  const targets = new Map<string, { target: SceneNode; path: GUID[] } | undefined>()
+  const addresses = new Map<string, GUID[] | undefined>()
+  const addressOf = (target: SceneNode): GUID[] | undefined => {
+    if (!addresses.has(target.id))
+      addresses.set(target.id, instanceExportAddress(context.graph, instance, target, resolveGuid))
+    const address = addresses.get(target.id)
+    return address && [...address]
+  }
   const records = new Map<string, KiwiNodeChange>()
-  const findTarget = (targetId: string) => {
-    const target = context.graph.getNode(targetId)
-    if (!target || (target.id !== instance.id && !isDescendantOf(context, targetId, instance.id)))
-      return undefined
-    const path = instanceExportAddress(context.graph, instance, target, resolveGuid)
-    return path ? { target, path } : undefined
+  const claimed = new Map<string, SceneNode>()
+  const claimedOf = (target: SceneNode): SceneNode => {
+    let layer = claimed.get(target.id)
+    if (!layer) {
+      layer = claimedLayer(context.graph, instance, target)
+      claimed.set(target.id, layer)
+    }
+    return layer
   }
-  const resolveTarget = (owner: SceneNode, nodeId: string) => {
-    const targetId = nodeId || owner.id
-    if (!targets.has(targetId)) targets.set(targetId, findTarget(targetId))
-    const found = targets.get(targetId)
-    return found && { target: found.target, path: [...found.path] }
-  }
+  forEachExportedOverride(context.graph, instance, (target, field, value) => {
+    // The record names the component an instance shows; only its layers' swaps are claims.
+    if (target === instance && field === 'componentId') return
+    const address = addressOf(target)
+    if (!address) return
+    const layer = field === 'componentId' ? target : claimedOf(target)
+    const claim = overrideClaim(
+      { context, instance, target: layer, records, writeNodeFields, value },
+      field,
+      address,
+      localIdCounter
+    )
+    if (claim) result.push(claim)
+  })
   const visit = (node: SceneNode): void => {
-    if (node.type === 'INSTANCE')
-      forEachInstanceOverride(node.instanceOverrides, (nodeId, field, value) => {
-        const resolved = resolveTarget(node, nodeId)
-        if (!resolved) return
-        const claim = overrideClaim(
-          {
-            context,
-            instance,
-            owner: node,
-            target: resolved.target,
-            value,
-            records,
-            writeNodeFields
-          },
-          field,
-          resolved.path,
-          localIdCounter
-        )
-        if (claim) result.push(claim)
-      })
     if (node.type === 'INSTANCE' && node.id !== instance.id) {
-      const resolved = resolveTarget(node, node.id)
-      const assignments = resolved
-        ? nestedPropertyAssignments(context, instance, node, localIdCounter)
-        : []
-      if (resolved && assignments.length > 0)
-        result.push({ guidPath: { guids: resolved.path }, componentPropAssignments: assignments })
+      const address = addressOf(node)
+      const assignments = address ? nestedPropertyAssignments(context, node, localIdCounter) : []
+      if (address && assignments.length > 0)
+        result.push({ guidPath: { guids: address }, componentPropAssignments: assignments })
     }
     // Slot content the instance owns carries its own values; it has no component address.
     if (ownsSlotContent(context.graph, node)) return

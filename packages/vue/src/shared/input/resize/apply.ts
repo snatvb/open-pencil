@@ -18,11 +18,6 @@ import {
   copyGeometryPaths,
   copyStrokes
 } from '@open-pencil/scene-graph/copy'
-import { findInstanceAncestor, recordInstanceOverride } from '@open-pencil/scene-graph/instances'
-import {
-  cloneInstanceOverrideState,
-  type InstanceOverrideState
-} from '@open-pencil/scene-graph/instances/overrides'
 import { recapturedAspectRatio } from '@open-pencil/scene-graph/layout'
 import { SHAPE_ADDRESS } from '@open-pencil/scene-graph/motion'
 import { FITTED_CONTAINER_TYPES } from '@open-pencil/scene-graph/node-defaults'
@@ -34,6 +29,10 @@ import {
 } from '@open-pencil/scene-graph/resize'
 import { markSourceFieldsEdited } from '@open-pencil/scene-graph/source-metadata'
 
+import {
+  keepingOnlyOwnOverrides,
+  outerOverridesBefore
+} from '#vue/shared/input/resize/recorded-overrides'
 import { draggedSizing, layerSizing } from '#vue/shared/input/resize/sizing'
 import { layerSnapSource, resizedRect } from '#vue/shared/input/resize/snap'
 import { optionalEditorState } from '#vue/shared/input/snap/resolve'
@@ -505,35 +504,13 @@ export function commitResizePreview(
   })
 }
 
-/**
- * Runs a resize that moves layers by their constraints while recording only the box fields the
- * resize changed on the resized layer as an instance override: in Figma a layer inside an instance that its constraints
- * place keeps following the component, so a later component edit still reaches it.
- */
-function keepingOnlyOwnOverrides(
-  editor: Editor,
-  nodeId: string,
-  ownFields: readonly string[],
-  placedIds: readonly string[],
-  commit: () => void
-) {
-  const owners = new Map<string, InstanceOverrideState>()
-  for (const id of [nodeId, ...placedIds]) {
-    const owner = findInstanceAncestor(editor.graph, id)
-    if (owner && !owners.has(owner.id))
-      owners.set(owner.id, cloneInstanceOverrideState(owner.instanceOverrides))
-  }
-  commit()
-  for (const [id, state] of owners) editor.graph.updateNode(id, { instanceOverrides: state })
-  if (owners.size > 0) recordInstanceOverride(editor.graph, nodeId, ownFields)
-}
-
 function commitResizeGeometry(d: DragResize, editor: Editor) {
   optionalEditorState(editor)?.snapGuides.splice(0)
   const node = editor.graph.getNode(d.nodeId)
   if (!node) return
   if (!d.appliedRect || sameRect(d.appliedRect, d.origRect)) restoreEditedFields(d, editor)
   const finalChanges = snapshotResizeFinal(node, d.origStrokeGeometry.length > 0)
+  const recordedBefore = outerOverridesBefore(editor, node)
 
   if (d.origChildren) {
     const finalChildren = new Map<string, Partial<SceneNode>>()
@@ -567,7 +544,7 @@ function commitResizeGeometry(d: DragResize, editor: Editor) {
     )
     clearResizedRawGeometry(editor, d.nodeId)
     for (const [childId] of finalChildren) clearResizedRawGeometry(editor, childId)
-    editor.commitGroupResize(d.nodeId, d.origRect, d.origChildren)
+    editor.commitGroupResize(d.nodeId, d.origRect, d.origChildren, recordedBefore)
     editor.requestRepaint()
   } else {
     editor.graph.updateNodePreview(d.nodeId, d.origRect)
@@ -585,6 +562,6 @@ function commitResizeGeometry(d: DragResize, editor: Editor) {
     if (d.origTextPathData) original.textPathData = d.origTextPathData
     if (d.origTextPathBox) original.textPathBox = d.origTextPathBox
     if (SHAPE_ADDRESS in d.origKeyframeTracks) original.keyframeTracks = d.origKeyframeTracks
-    editor.commitResize(d.nodeId, original)
+    editor.commitResize(d.nodeId, original, recordedBefore)
   }
 }

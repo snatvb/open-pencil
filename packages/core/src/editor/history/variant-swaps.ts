@@ -6,7 +6,6 @@ import type { Editor } from '#core/editor/create'
 import { reconcileVariableLayouts } from '#core/layout/variables'
 
 import { emptyDocumentChange, isEmptyDocumentChange } from './document-change'
-import { withKeptCopiesMoved, type collectKeptCopiesMoved } from './kept-copies'
 import { documentStep, type UndoChange } from './step'
 
 export type VariantSwapEditor = Pick<Editor, 'graph' | 'recordEdit'>
@@ -15,7 +14,6 @@ export interface HeldBackSwap {
   label: string
   pageId: string
   checkAfterSwap: () => void
-  keptCopies: ReturnType<typeof collectKeptCopiesMoved>
   /** How the swap's refit measures booleans: by the caller's renderer, if it has one. */
   measuring?: GroupFitOptions
 }
@@ -46,7 +44,7 @@ function outermostInstances(graph: SceneGraph, instanceIds: readonly string[]): 
 export function swapHeldBackVariants(
   editor: VariantSwapEditor,
   instanceIds: readonly string[],
-  { label, pageId, checkAfterSwap, keptCopies, measuring }: HeldBackSwap
+  { label, pageId, checkAfterSwap, measuring }: HeldBackSwap
 ): HeldBackSwapResult {
   const graph = editor.graph
   let change = emptyDocumentChange(pageId)
@@ -80,6 +78,6 @@ export function swapHeldBackVariants(
   }
   const changes = isEmptyDocumentChange(change)
     ? []
-    : withKeptCopiesMoved(documentStep(label, change, 'keep'), keptCopies.moved()).changes
+    : [...documentStep(label, change, 'keep').changes]
   return { changes, swapped: outcome.value }
 }

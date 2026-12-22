@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 
+import { recordedFor } from '#core-tests/helpers/bound-variants'
+
 import {
   createLibraryRevision,
   libraryUpdateImpact,
@@ -242,6 +244,6 @@ describe('library updates', () => {
     expect(instanceMainComponent(consumer, copy)?.id).toBe(
       variantOf(consumer, newSetId, 'Large').id
     )
-    expect(occurrence.instanceOverrides.descendants.get(copy.id)?.has('componentId')).toBeFalsy()
+    expect(recordedFor(occurrence, copy.id)?.has('componentId')).toBeFalsy()
   })
 })

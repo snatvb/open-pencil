@@ -8,7 +8,7 @@ import {
   type GroupFit,
   type GroupFitOptions
 } from '@open-pencil/scene-graph/group-bounds'
-import { hasInstanceOverride } from '@open-pencil/scene-graph/instances'
+import { hasInstanceOverride, lineageOverrides } from '@open-pencil/scene-graph/instances'
 import {
   enforcedAspectRatio,
   layoutSizing,
@@ -291,7 +291,11 @@ function takesVariantSize(
   layer: SceneNode,
   side: SizeField
 ): boolean {
-  return pass.swapped.has(layer.id) && !hasInstanceOverride(graph, layer.id, side)
+  return (
+    pass.swapped.has(layer.id) &&
+    !hasInstanceOverride(graph, layer.id, side) &&
+    !lineageOverrides(graph, layer).has(side)
+  )
 }
 
 /** A side that follows a locked ratio still stretches first, as Figma sizes it after placing. */

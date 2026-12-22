@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 
+import { recordedFor } from '#core-tests/helpers/bound-variants'
+
 import { createEditor } from '@open-pencil/core'
 import { exportFigFile, parseFigFile } from '@open-pencil/core/io/formats/fig'
 import { parseFigBuffer } from '@open-pencil/fig'
@@ -378,9 +380,7 @@ describe('swap properties where a mode shows another variant', () => {
 
     expect(shownVariant()).toBe('Size=large')
     expect(Object.keys(occurrenceIcon().variantBindings)).toEqual(['8:1'])
-    expect(
-      occurrence.instanceOverrides.descendants.get(occurrenceIcon().id)?.has('componentId')
-    ).toBeFalsy()
+    expect(recordedFor(occurrence, occurrenceIcon().id)?.has('componentId')).toBeFalsy()
     expect(await savedSwaps(graph)).toEqual([[], []])
   })
 

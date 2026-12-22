@@ -1,16 +1,14 @@
 import { describe, expect, test } from 'bun:test'
 
-import { SceneGraph } from '@open-pencil/scene-graph'
+import { SceneGraph, type SceneNode } from '@open-pencil/scene-graph'
 import {
   instanceMainComponent,
   instanceOverrideFields,
-  recordInstanceOverride
+  overriddenFields,
+  recordInstanceOverride,
+  setLayerOverride
 } from '@open-pencil/scene-graph/instances'
-import {
-  cloneInstanceOverrideState,
-  setInstanceOverride,
-  variableModeOverrideField
-} from '@open-pencil/scene-graph/instances/overrides'
+import { variableModeOverrideField } from '@open-pencil/scene-graph/instances/overrides'
 import type { Color } from '@open-pencil/scene-graph/primitives'
 import { expectDefined } from '@open-pencil/test-support/assert'
 import { solidFill } from '@open-pencil/test-support/library'
@@ -20,6 +18,16 @@ import { tabsWithTemplate } from './tabs'
 const RED: Color = { r: 1, g: 0, b: 0, a: 1 }
 const BLUE: Color = { r: 0, g: 0, b: 1, a: 1 }
 const GREEN: Color = { r: 0, g: 1, b: 0, a: 1 }
+
+/** Records the modes a copy shows as a file's claim reads: only those apart from its layer's. */
+function claimAsRead(graph: SceneGraph, copy: SceneNode, repeated: Record<string, string>): void {
+  setLayerOverride(graph, copy, 'variableModes')
+  for (const [collection, mode] of Object.entries(copy.variableModes)) {
+    if (repeated[collection] !== mode) {
+      setLayerOverride(graph, copy, variableModeOverrideField(collection))
+    }
+  }
+}
 
 function modeSwap() {
   const graph = new SceneGraph()
@@ -37,12 +45,9 @@ function modeSwap() {
   }, graph)
   const claimedCopy = (variableModes: Record<string, string>) => {
     const copy = tabs.copyOf()
-    const state = cloneInstanceOverrideState(copy.instanceOverrides)
-    setInstanceOverride(state, copy.id, copy.id, 'variableModes', variableModes)
-    for (const collection of Object.keys(variableModes)) {
-      setInstanceOverride(state, copy.id, copy.id, variableModeOverrideField(collection))
-    }
-    graph.updateNode(copy.id, { variableModes, instanceOverrides: state })
+    const repeated = copy.variableModes
+    graph.updateNode(copy.id, { variableModes })
+    claimAsRead(graph, copy, repeated)
     return copy
   }
   return { graph, tabs, claimedCopy, sizes: sizes.id, small, large, theme: theme.id, dark }
@@ -112,25 +117,21 @@ describe('the variable modes of a nested copy swapped inside an outer instance',
 
     const swapped = expectDefined(graph.getNode(copy.id))
     expect(swapped.variableModes).toEqual({ [sizes]: large })
-    expect(swapped.instanceOverrides.self.has(variableModeOverrideField(sizes))).toBe(false)
-    expect(swapped.instanceOverrides.self.has('variableModes')).toBe(false)
+    expect(overriddenFields(graph, swapped).has(variableModeOverrideField(sizes))).toBe(false)
+    expect(overriddenFields(graph, swapped).has('variableModes')).toBe(false)
   })
 
   test('keep a mode the outer instance claims on the copy', () => {
     const { graph, tabs, sizes, small } = modeSwap()
     const copy = tabs.copyOf()
-    const outer = expectDefined(graph.getNode(expectDefined(copy.parentId)))
-    const state = cloneInstanceOverrideState(outer.instanceOverrides)
-    setInstanceOverride(state, outer.id, copy.id, 'variableModes', { [sizes]: small })
-    setInstanceOverride(state, outer.id, copy.id, variableModeOverrideField(sizes))
-    graph.updateNode(outer.id, { instanceOverrides: state })
+    setLayerOverride(graph, copy, 'variableModes', { [sizes]: small })
+    setLayerOverride(graph, copy, variableModeOverrideField(sizes), small)
 
     graph.swapInstanceComponent(copy.id, tabs.on.id, { keepName: true })
     graph.syncInstances(tabs.tabs.id)
 
     const swapped = expectDefined(graph.getNode(copy.id))
     expect(swapped.variableModes).toEqual({ [sizes]: small })
-    expect(swapped.instanceOverrides.self.has('variableModes')).toBe(false)
   })
 
   test('keep a mode set on the copy next to the new component’s', () => {
@@ -141,7 +142,7 @@ describe('the variable modes of a nested copy swapped inside an outer instance',
 
     const swapped = expectDefined(graph.getNode(copy.id))
     expect(swapped.variableModes).toEqual({ [sizes]: large, [theme]: dark })
-    expect(swapped.instanceOverrides.self.has(variableModeOverrideField(theme))).toBe(true)
+    expect(overriddenFields(graph, swapped).has(variableModeOverrideField(theme))).toBe(true)
   })
 })
 
@@ -257,13 +258,9 @@ describe('a nested copy an outer swap relinks to the new variant’s layer', () 
   test('lets a file’s claim that repeats the old layer’s mode follow the new layer, and keeps one apart from it', () => {
     const { graph, outer, wide, copy, sizes, small, large, theme, dark } = cardVariantsWithChips()
     const chip = copy()
-    const claims = cloneInstanceOverrideState(chip.instanceOverrides)
-    setInstanceOverride(claims, chip.id, chip.id, variableModeOverrideField(sizes))
-    setInstanceOverride(claims, chip.id, chip.id, variableModeOverrideField(theme))
-    graph.updateNode(chip.id, {
-      variableModes: { [sizes]: small, [theme]: dark },
-      instanceOverrides: claims
-    })
+    const repeated = chip.variableModes
+    graph.updateNode(chip.id, { variableModes: { [sizes]: small, [theme]: dark } })
+    claimAsRead(graph, chip, repeated)
 
     graph.swapInstanceComponent(outer.id, wide.id)
 

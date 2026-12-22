@@ -10,11 +10,6 @@ import {
   type FieldEdit,
   type SelectionChange
 } from '#core/editor/history/document-change'
-import {
-  collectKeptCopiesMoved,
-  putKeptCopiesBack,
-  withKeptCopiesMoved
-} from '#core/editor/history/kept-copies'
 import { applyDocumentChange, restoreDocumentChange } from '#core/editor/history/restore'
 import { documentStep, type EditorUndoEntry } from '#core/editor/history/step'
 import type { EditorContext } from '#core/editor/types'
@@ -77,28 +72,35 @@ function begin(ctx: EditorContext, options: RecordEditOptions) {
   const selectedBefore =
     typeof requested === 'string' ? [...ctx.state.selectedIds] : [...requested.before]
   const graph = ctx.graph
-  const finish = captureDocumentChange(graph, pageId)
-  const { moved, stop: stopCollecting } = collectKeptCopiesMoved(graph)
+  // Set when layers the edit names are renamed while it waits, as by another edit's switch.
+  let untracked = false
+  const finish = captureDocumentChange(graph, pageId, () => {
+    untracked = true
+  })
   const selection = (): SelectionChange =>
     policy === 'restore' ? { before: selectedBefore, after: [...ctx.state.selectedIds] } : policy
   /** Ends the edit; true when it left no step, rolled back or changing nothing. */
   return (failed: boolean): boolean => {
-    let change: DocumentChange
-    try {
-      change = finish()
-    } finally {
-      stopCollecting()
-    }
+    const change = finish()
     // An edit that ends after the editor replaced its document, as one awaiting a download can,
     // changed that document, not the one open now: no step of it enters the history, and a
     // failure is rolled back in the document it changed.
     if (ctx.graph !== graph) {
       if (failed && !isEmptyDocumentChange(change)) applyDocumentChange(graph, change, 'before')
-      if (failed) {
-        putKeptCopiesBack(graph, moved())
-      }
       options.onRecorded?.(emptyDocumentChange(pageId))
       return true
+    }
+    // An edit whose layers were renamed while it waited names them by ids others hold now: no
+    // step of it enters the history, and a failure is not rolled back onto those layers.
+    if (untracked) {
+      // Layers it renamed itself keep ids that no step records, so the steps before, which name
+      // them by the ids they had, would undo onto whichever layer holds those ids by then.
+      if (change.renames.length > 0) ctx.undo.clear()
+      options.onRecorded?.(emptyDocumentChange(pageId))
+      // What it changed stays, outside the history, rather than being undone as a discard's is.
+      // The change cannot tell: it lost the layers renamed away from it.
+      ctx.emitEditorEvent('edit:unrecorded')
+      return false
     }
     // A response whose step has moved on would change a document that is no longer the one it
     // answered, so it goes back as a failed edit does.
@@ -110,7 +112,6 @@ function begin(ctx: EditorContext, options: RecordEditOptions) {
       if (!isEmptyDocumentChange(change)) {
         restoreDocumentChange(ctx, change, 'before', selection())
       }
-      putKeptCopiesBack(graph, moved())
       options.onRecorded?.(emptyDocumentChange(pageId))
       return true
     }
@@ -122,10 +123,7 @@ function begin(ctx: EditorContext, options: RecordEditOptions) {
     // An edit that changed nothing, such as a read-only script, leaves no empty step behind.
     if (!isEmptyDocumentChange(change)) {
       // The step holds the change and the selection ids, nothing of this edit's scope.
-      const entry = withKeptCopiesMoved(
-        documentStep(options.label, change, selection(), options.coalesceKey),
-        moved()
-      )
+      const entry = documentStep(options.label, change, selection(), options.coalesceKey)
       if (options.joinStep) ctx.undo.extendLastStep(entry)
       else if (options.ownStep) ctx.undo.pushStep(entry)
       else ctx.undo.push(entry)

@@ -1,4 +1,10 @@
-import type { SceneGraph } from '@open-pencil/scene-graph'
+import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
+import {
+  instanceLayerId,
+  overridePathKey,
+  parseInstanceLayerId,
+  parseOverridePathKey
+} from '@open-pencil/scene-graph/instances'
 import { expectDefined } from '@open-pencil/test-support/assert'
 
 import { createEditor } from '#core/editor'
@@ -154,4 +160,27 @@ export function hugRow(chipSet: { graph: SceneGraph }, id: string) {
     counterAxisSizing: 'HUG',
     itemSpacing: 10
   })
+}
+
+export function recordedFor(owner: SceneNode, layerId: string) {
+  const path = parseInstanceLayerId(layerId)?.path
+  return path && owner.instanceOverrides.layers.get(overridePathKey(path))
+}
+
+export function recordedLayerIds(owner: SceneNode): string[] {
+  return [...owner.instanceOverrides.layers.keys()].map((key) =>
+    instanceLayerId(owner.id, parseOverridePathKey(key))
+  )
+}
+
+/** What an instance records for a layer it does not show now; undefined while it shows it. */
+export function setAside(graph: SceneGraph, layerId: string) {
+  const owner = graph.getNode(parseInstanceLayerId(layerId)?.owner ?? '')
+  return owner && !graph.getNode(layerId) ? recordedFor(owner, layerId) : undefined
+}
+
+export function setAsideCount(graph: SceneGraph): number {
+  return [...graph.nodes.values()]
+    .flatMap((node) => recordedLayerIds(node))
+    .filter((id) => !graph.getNode(id)).length
 }
