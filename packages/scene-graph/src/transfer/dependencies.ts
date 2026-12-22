@@ -4,7 +4,7 @@ import { readBehaviour } from '../behaviours/model'
 import { transitionVariableIds } from '../behaviours/transition'
 import type { SceneGraph } from '../graph'
 import { imagePaintHashes } from '../images'
-import { overriddenBindingField } from '../instances/overrides'
+import { overriddenBindingField, variantVariableIds } from '../instances/overrides'
 import { lottieSourceImages } from '../lottie/model'
 import { keyframeVariableIds } from '../motion/variables'
 import { shaderEffectImages } from '../shaders/model'
@@ -40,7 +40,7 @@ export function layerVariableIds(node: SceneNode): string[] {
   const behaviour = readBehaviour(node)
   return [
     ...Object.values(node.boundVariables),
-    ...Object.values(node.variantBindings),
+    ...variantVariableIds(node),
     ...(behaviour ? transitionVariableIds(behaviour) : []),
     ...slideVariableIds(node),
     ...keyframeVariableIds(node),

@@ -20,7 +20,7 @@ import { keepOwnContentSize } from './content-size'
 import { sourceInTargetCoordinates } from './coordinates'
 import { groupCopyRemovals, type CopyRemovals } from './copies'
 import { canCreateInstance } from './cycles'
-import { INSTANCE_OVERRIDE_FIELDS, INSTANCE_ROOT_SYNC_PROPS } from './fields'
+import { INSTANCE_ROOT_SYNC_PROPS, isOverridableField } from './fields'
 import { parseInstanceLayerId } from './layer-ids'
 import {
   cloneInstanceOverrideState,
@@ -74,6 +74,7 @@ export {
   isInstanceLayerId,
   layerSegments,
   overridePathKey,
+  ownLayerId,
   parseInstanceLayerId,
   parseOverridePathKey,
   pathStartsWith,
@@ -96,11 +97,20 @@ export {
 } from './component-swap'
 export { walkInstanceSources } from './source-walk'
 export {
+  appliesRecordedValue,
+  INSTANCE_FIELDS,
   INSTANCE_FOLLOWED_FIELDS,
   INSTANCE_OVERRIDE_FIELDS,
   INSTANCE_SYNC_FIELDS,
   INSTANCE_SYNC_PROPS,
-  INSTANCE_SYNC_TEXT_PROPS
+  instanceFieldOwner,
+  instanceFieldSpec,
+  isOverridableField,
+  overrideClaim,
+  type InstanceField,
+  type InstanceFieldSpec,
+  type OverridableField,
+  type OverrideClaim
 } from './fields'
 
 export function copyInstanceComponentProps(component: SceneNode): Partial<SceneNode> {
@@ -418,7 +428,7 @@ function writeOverrideValues(
   for (const field of uniq([...fields])) {
     const collection = variableModeOverrideCollection(field)
     if (
-      !(INSTANCE_OVERRIDE_FIELDS as readonly string[]).includes(field) &&
+      !isOverridableField(field) &&
       overriddenBindingField(field) === null &&
       collection === undefined
     )

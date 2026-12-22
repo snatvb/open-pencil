@@ -129,4 +129,16 @@ describe('layerDependencies', () => {
 
     expect([...layerDependencies(graph, [instance]).variables]).toEqual([accent.id])
   })
+
+  test('includes the variables an instance records for the variant of a nested instance', () => {
+    const graph = new SceneGraph()
+    const tokens = graph.createCollection('Tokens')
+    const state = graph.createVariable('state', 'STRING', tokens.id, 'Hover')
+    const instance = graph.createNode('INSTANCE', graph.getPages()[0].id)
+    setInstanceOverride(instance.instanceOverrides, ['button'], 'variantBindings', {
+      State: state.id
+    })
+
+    expect([...layerDependencies(graph, [instance]).variables]).toEqual([state.id])
+  })
 })

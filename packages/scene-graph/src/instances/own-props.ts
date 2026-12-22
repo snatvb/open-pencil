@@ -2,7 +2,7 @@ import type { SceneGraph } from '../graph'
 import type { SceneNode } from '../types'
 import { isSwappedCopy, overriddenFields } from './addressing'
 import { lineageOverrides } from './adopt'
-import { INSTANCE_OVERRIDE_FIELDS, INSTANCE_ROOT_SYNC_PROPS } from './fields'
+import { INSTANCE_ROOT_SYNC_PROPS, isOverridableField } from './fields'
 import { overriddenBindingField } from './overrides'
 import { bindingProtection, isProtectedSyncField, syncBindingFields } from './protection'
 import { keepOwnShareSizes } from './shares'
@@ -10,10 +10,7 @@ import { copyProp } from './synced-fields'
 
 /** Whether adoption keeps a field: one an edit records, or a binding's own marker. */
 export function isAdoptedField(field: string): boolean {
-  return (
-    (INSTANCE_OVERRIDE_FIELDS as readonly string[]).includes(field) ||
-    overriddenBindingField(field) !== null
-  )
+  return isOverridableField(field) || overriddenBindingField(field) !== null
 }
 
 /**

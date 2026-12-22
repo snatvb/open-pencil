@@ -2,7 +2,11 @@ import { readBehaviour, renameBehaviourProperties, withBehaviour } from '../beha
 import { mapTransitionVariables, transitionVariableIds } from '../behaviours/transition'
 import { cloneNodeProps } from '../copy'
 import { parseOverridePathKey } from '../instances/layer-ids'
-import { overriddenBindingField, remapInstanceOverrideState } from '../instances/overrides'
+import {
+  overriddenBindingField,
+  remapInstanceOverrideState,
+  variantVariableIds
+} from '../instances/overrides'
 import { keyframeVariableIds, mapKeyframeVariables } from '../motion/variables'
 import { referencedStyleIds } from '../shared-styles'
 import { mapSlideVariables, slideVariableIds } from '../slides/motion'
@@ -19,7 +23,7 @@ export function semanticTransferReferences(node: SceneNode): string[] {
     ...(node.componentId ? [node.componentId] : []),
     ...(node.source.fig.savedComponentId ? [node.source.fig.savedComponentId] : []),
     ...Object.values(node.boundVariables),
-    ...Object.values(node.variantBindings),
+    ...variantVariableIds(node),
     ...(behaviour ? transitionVariableIds(behaviour) : []),
     ...slideVariableIds(node),
     ...keyframeVariableIds(node),
@@ -99,6 +103,10 @@ export function prepareNodeTransfer(
     variable,
     collection: (id) => refs.collections.get(id),
     property: (id) => refs.properties.get(id),
+    swapProperty: (id) => refs.propertyTypes.get(id) === 'INSTANCE_SWAP',
+    // A value kept for a layer a variant switch removed may name a component nothing brings
+    // along; it keeps naming it, as a text link to a layer left behind does.
+    swapValue: (id) => refs.nodes.get(id) ?? id,
     style: (id) => refs.styles.get(id) ?? id,
     mode: (id) => refs.modes.get(id) ?? id,
     link

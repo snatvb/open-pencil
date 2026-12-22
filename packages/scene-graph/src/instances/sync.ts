@@ -44,8 +44,8 @@ import {
 import { sourceWithEffectiveComponent } from './effective-source'
 import { instanceScope, parseInstanceLayerId } from './layer-ids'
 import { instanceMainComponent, isVariantBeside, ownsFillField } from './main-component'
-import { instanceOverridesAt } from './overrides'
-import { overrideValueChanges } from './overrides/values'
+import { bindingOverrideField, instanceOverridesAt } from './overrides'
+import { overrideValueChanges, recordedBindingChanges } from './overrides/values'
 import { fitCopiedGroup } from './placement'
 import {
   copyProtection,
@@ -115,6 +115,26 @@ function keepsPickedVariant(
   )
 }
 
+/** The component a copy shows, and the layer it copies as an instance of that component. */
+function shownVariant(
+  graph: SceneGraph,
+  context: CopyScope,
+  { compChild, instChild }: Pick<MatchedCopy, 'compChild' | 'instChild'>,
+  kept: (field: string) => boolean,
+  keepsVariant?: boolean
+): { shown: string | null; effectiveSource: SceneNode } {
+  // A swapped copy shows its own component; any other takes the one its layer shows, which a
+  // relinked copy is about to follow.
+  const placed = shownComponentId(graph, context.owner, copyPath(instChild), compChild)
+  const picked = keepsVariant ?? keepsPickedVariant(graph, instChild, compChild, placed, kept)
+  const shown = picked ? instChild.componentId : placed
+  if (!picked && !recordsSwapAt(context.owner, copyPath(instChild))) {
+    return { shown, effectiveSource: compChild }
+  }
+  const component = sourceWithEffectiveComponent(graph, compChild, instChild)
+  return { shown, effectiveSource: sourceWithEffectiveModes(graph, component, instChild) }
+}
+
 /**
  * Brings one copy's fields up to date with the layer it copies. An instance copy also takes the
  * component it shows. Returns whether its constraints placed it elsewhere than the layer.
@@ -127,25 +147,27 @@ export function syncCopy(
   keepsVariant?: boolean
 ): boolean {
   const driven = propertyDrivenFields(graph, instChild, compChild)
+  const overridden = recordedAt(context, instChild)
+  // A field its owner rebinds, as a record that arrived without the copy does, shows what the
+  // recorded variable resolves to; a binding the copy holds already keeps the value it shows.
+  const rebound = (key: string) => {
+    const variable = overridden.get(bindingOverrideField(key))
+    return typeof variable === 'string' && variable !== instChild.boundVariables[key]
+  }
   const kept =
     driven.size === 0 && protectedField === NOTHING_PROTECTED
       ? NOTHING_PROTECTED
-      : (key: string) => driven.has(key) || isProtectedSyncField(instChild, key, protectedField)
+      : (key: string) =>
+          driven.has(key) || (isProtectedSyncField(instChild, key, protectedField) && !rebound(key))
   const componentScale =
     (compChild.componentScale * instParent.componentScale) / compParent.componentScale
-  // A swapped copy shows its own component; any other takes the one its layer shows, which a
-  // relinked copy is about to follow.
-  const placed = shownComponentId(graph, context.owner, copyPath(instChild), compChild)
-  const picked = keepsVariant ?? keepsPickedVariant(graph, instChild, compChild, placed, kept)
-  const shown = picked ? instChild.componentId : placed
-  const swapped = picked || recordsSwapAt(context.owner, copyPath(instChild))
-  const effectiveSource = swapped
-    ? sourceWithEffectiveModes(
-        graph,
-        sourceWithEffectiveComponent(graph, compChild, instChild),
-        instChild
-      )
-    : compChild
+  const { shown, effectiveSource } = shownVariant(
+    graph,
+    context,
+    { compChild, instChild },
+    kept,
+    keepsVariant
+  )
   const source = sourceInTargetCoordinates(effectiveSource, componentScale, instChild)
   // Which properties a layer serves is the component's to say; a slot or exposed layer
   // created on the component becomes one in every instance.
@@ -165,9 +187,23 @@ export function syncCopy(
     updates.componentId = shown
   }
   syncBindingFields(instChild, source, updates, protectedField)
+  // The bindings its owner records, which may have arrived without the copy, as from a
+  // collaborator or an undo, as a new copy shows them.
+  const bindings = recordedBindingChanges(
+    overridden,
+    source,
+    componentScale,
+    updates.boundVariables && updates.variableBindingScales
+      ? {
+          boundVariables: updates.boundVariables,
+          variableBindingScales: updates.variableBindingScales
+        }
+      : instChild
+  )
+  if (bindings) Object.assign(updates, bindings)
   // The copy shows what its owner records for it, except where a property or a variable decides.
   const recorded = overrideValueChanges(
-    recordedAt(context, instChild),
+    overridden,
     componentScale,
     updates.boundVariables ?? instChild.boundVariables,
     (key) => driven.has(key)

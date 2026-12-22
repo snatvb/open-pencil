@@ -46,6 +46,7 @@ import { importParagraphStyles } from './text/lines'
 import {
   convertLetterSpacing,
   convertLineHeight,
+  decorationLength,
   isFigmaAutoLineHeight,
   mapTextDecoration
 } from './text/values'
@@ -424,10 +425,10 @@ function convertTextDecorationProps(
   return {
     textDecoration: mapTextDecoration(nc.textDecoration),
     textDecorationStyle: (nc.textDecorationStyle ?? 'SOLID') as SceneNode['textDecorationStyle'],
-    textDecorationThickness: nc.textDecorationThickness?.value ?? null,
+    textDecorationThickness: decorationLength(nc.textDecorationThickness),
     textDecorationFills: convertFills(nc.textDecorationFillPaints),
     textDecorationSkipInk: nc.textDecorationSkipInk ?? true,
-    textUnderlineOffset: nc.textUnderlineOffset?.value ?? null
+    textUnderlineOffset: decorationLength(nc.textUnderlineOffset)
   }
 }
 
@@ -1398,6 +1399,7 @@ function extractFigmaSymbolMetadata(
   | 'derivedSymbolData'
   | 'derivedSymbolDataLayoutVersion'
   | 'uniformScaleFactor'
+  | 'savedComponentId'
 > {
   const sd = nc.symbolData as RawSymbolData | undefined
   return {
@@ -1411,7 +1413,8 @@ function extractFigmaSymbolMetadata(
       typeof nc.derivedSymbolDataLayoutVersion === 'number'
         ? nc.derivedSymbolDataLayoutVersion
         : null,
-    uniformScaleFactor: typeof sd?.uniformScaleFactor === 'number' ? sd.uniformScaleFactor : null
+    uniformScaleFactor: typeof sd?.uniformScaleFactor === 'number' ? sd.uniformScaleFactor : null,
+    savedComponentId: null
   }
 }
 

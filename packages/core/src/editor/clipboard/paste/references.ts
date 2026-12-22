@@ -4,21 +4,22 @@ import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { parseOverridePathKey, recordVariantWithoutSet } from '@open-pencil/scene-graph/instances'
 import {
   remapInstanceOverrideState,
+  type InstanceOverrideReferenceMapper,
   type InstanceOverrideState
 } from '@open-pencil/scene-graph/instances/overrides'
 
-type RemapId = (id: string) => string
+type PastedIds = Pick<InstanceOverrideReferenceMapper, 'node' | 'swapProperty'>
 
 export function pastedReferences(
   source: SceneNode,
   copiedIds: ReadonlyMap<string, string>,
-  remap: RemapId
+  pasted: PastedIds
 ): Partial<SceneNode> {
   return {
-    componentId: source.componentId && remap(source.componentId),
+    componentId: source.componentId && pasted.node(source.componentId),
     instanceOverrides: remapInstanceOverrideState(
       withoutStaleCollisions(source.instanceOverrides, copiedIds),
-      { node: remap, variable: (id) => id }
+      { ...pasted, variable: (id) => id }
     ),
     ...pastedSavedComponent(source, copiedIds)
   }

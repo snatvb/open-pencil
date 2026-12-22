@@ -13,11 +13,9 @@ test('a stale override key that matches an id the paste made gives way to the co
     ['copied-layer', 'pasted-layer']
   ])
 
-  const { instanceOverrides } = pastedReferences(
-    instance,
-    copiedIds,
-    (id) => copiedIds.get(id) ?? id
-  )
+  const { instanceOverrides } = pastedReferences(instance, copiedIds, {
+    node: (id) => copiedIds.get(id) ?? id
+  })
 
   expect([...(instanceOverrides?.layers ?? [])]).toEqual([
     ['pasted-layer', new Map([['visible', false]])]
