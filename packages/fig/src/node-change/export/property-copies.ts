@@ -16,6 +16,7 @@ import {
   claimNewGuid,
   getOrCreatePropertyGuid,
   parseGuidOrNull,
+  type PropertyCopyGuids,
   type SceneNodeToKiwiContext
 } from './context'
 
@@ -30,7 +31,7 @@ import {
 
 /** The properties each save has worked out for a set, by the map it keeps copy GUIDs in. */
 const setPropertiesByExport = new WeakMap<
-  Map<string, GUID>,
+  PropertyCopyGuids,
   Map<string, ComponentPropertyDefinition[]>
 >()
 
@@ -81,21 +82,19 @@ function copyGuid(
   propertyId: string,
   localIdCounter: { value: number }
 ): GUID {
-  const guids = context.propertyCopyGuids
-  const key = `${variant.id}\0${propertyId}`
-  const known = guids.get(key)
+  const guids = context.propertyCopyGuids.get(variant.id) ?? new Map<string, GUID>()
+  const known = guids.get(propertyId)
   if (known) return known
   const kept = [...keptPropertyCopies(variant)].find(([, copied]) => copied === propertyId)?.[0]
   const guid = kept
     ? stringToGuid(kept)
     : claimNewGuid(1, localIdCounter, context.assignedGuidValues)
-  guids.set(key, guid)
+  context.propertyCopyGuids.set(variant.id, guids.set(propertyId, guid))
   return guid
 }
 
-const propertyHoldersByExport = new WeakMap<Map<string, GUID>, Map<string, string>>()
+const propertyHoldersByExport = new WeakMap<PropertyCopyGuids, Map<string, string>>()
 
-/** The set that defines each property, else the first variant that left a set with it. */
 function propertyHolders(context: SceneNodeToKiwiContext): Map<string, string> {
   const known = propertyHoldersByExport.get(context.propertyCopyGuids)
   if (known) {
@@ -139,7 +138,8 @@ function keepsArchivedNames(
   const guid = context.nodeIdToGuid?.get(component.id)
   const isArchived = !!guid && context.recordOwners?.get(guidToString(guid)) === component.id
   const hasFileId = parseGuidOrNull(propertyId, { wholeParts: true }) !== null
-  return writesLoneRecords && isArchived && hasFileId
+  const isRenamed = context.isPropertyRenamed?.(component.id, propertyId) ?? false
+  return writesLoneRecords && isArchived && hasFileId && !isRenamed
 }
 
 function definesInFile(set: SceneNode, propertyId: string): boolean {

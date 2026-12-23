@@ -11,7 +11,6 @@ export {
   type FigSessionResume,
   createFigDocumentSession
 } from './document/session'
-export { keptPropertyCopies } from './document/component/links'
 export type { SavedVariant } from './document/component/set-variants'
 export type { FigDocumentPage } from './document/read'
 export { figArchiveMetaSchema, type FigArchiveMetaJSON } from './schema'
@@ -54,7 +53,8 @@ export {
   type FigEntryPatch,
   type FigPropertyRename,
   type FigRecordFieldPatch,
-  type FigRecordPatch
+  type FigRecordPatch,
+  withRenamedProperties
 } from './record-patch'
 export { extractFigThumbnailFromReader, type FigThumbnailLimits } from './thumbnail'
 export {

@@ -11,6 +11,7 @@ import {
   placeSlotContent,
   relinkConnectorEnds,
   type FigNodeChangeExportRuntime,
+  type PropertyCopyGuids,
   sceneNodeToKiwi,
   makeDocumentNodeChange,
   makeCanvasNodeChange
@@ -198,7 +199,7 @@ async function writeFigmaClipboardHTML(
 
   const nodeIdToGuid = new Map<string, GUID>()
   // One for every layer written, so an instance names the copy its variant's record defines.
-  const propertyCopyGuids = new Map<string, GUID>()
+  const propertyCopyGuids: PropertyCopyGuids = new Map()
   const assignedGuidValues = new Set<string>()
   const blobs = new FigBlobTable()
   const variableIds = new Map<string, GUID>()

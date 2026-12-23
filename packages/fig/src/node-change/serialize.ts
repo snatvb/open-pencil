@@ -16,6 +16,7 @@ import { effectiveFigmaRawNodeFields } from '../source-metadata'
 import { computeExportTransform, mapToFigmaType } from './basics'
 import type { FigBlobTable } from './blobs'
 import { buildNodeDerivedTextData } from './derived-text/build'
+import type { IsPropertyRenamed, PropertyCopyGuids } from './export/context'
 import { fillsOwnSizingAxis } from './export/fill-sizing'
 import {
   buildComponentPropIndex,
@@ -447,13 +448,14 @@ export interface SceneNodeToKiwiOptions {
   modeIdToGuid?: Map<string, GUID>
   propertyIdToGuid?: Map<string, GUID>
   /** The GUID each variant's copy of a set property is written with, shared by every record. */
-  propertyCopyGuids?: Map<string, GUID>
+  propertyCopyGuids?: PropertyCopyGuids
   slotContentRecords?: KiwiNodeChange[]
   /** Receives layers' keyframe tracks for the internal canvas (`placeKeyframeTracks`). */
   keyframeRecords?: KiwiNodeChange[]
   /** Plugin data a node is written with instead of its own, by node ID. */
   pluginDataOverrides?: ReadonlyMap<string, PluginDataEntry[]>
   recordOwners?: ReadonlyMap<string, string>
+  isPropertyRenamed?: IsPropertyRenamed
   orderKeys?: ReadonlyMap<string, string>
   writeChildren?: boolean
 }
@@ -476,11 +478,12 @@ export function sceneNodeToKiwi(
     componentPropertyDefinitionsById = buildComponentPropIndex(graph),
     modeIdToGuid,
     propertyIdToGuid = new Map<string, GUID>(),
-    propertyCopyGuids = new Map<string, GUID>(),
+    propertyCopyGuids = new Map(),
     slotContentRecords,
     keyframeRecords,
     pluginDataOverrides,
     recordOwners,
+    isPropertyRenamed,
     orderKeys,
     writeChildren
   } = options
@@ -499,6 +502,7 @@ export function sceneNodeToKiwi(
     keyframeRecords,
     pluginDataOverrides,
     recordOwners,
+    isPropertyRenamed,
     orderKeys,
     writeChildren,
     fractionalPosition,

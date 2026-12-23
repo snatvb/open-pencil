@@ -34,7 +34,7 @@ export {
   type FigRecordFieldPatch
 } from './fields'
 export { patchFigRecords, type FigRecordPatch } from './merge'
-export type { FigPropertyRename } from './property-names'
+export { type FigPropertyRename, withRenamedProperties } from './property-names'
 export {
   figArchiveComponentUsePages,
   figArchiveRecordPages,

@@ -8,6 +8,8 @@ import {
   figImageEntries,
   importCanvasGuides,
   type FigNodeChangeExportRuntime,
+  type IsPropertyRenamed,
+  type PropertyCopyGuids,
   makeCanvasNodeChange,
   makeDocumentNodeChange
 } from '@open-pencil/fig/node-change'
@@ -203,12 +205,12 @@ export interface FigExportSetup {
   varIdToGuid: Map<string, GUID>
   modeIdToGuid: Map<string, GUID>
   propertyIdToGuid: Map<string, GUID>
-  /** The GUID each variant's copy of a set property is written with, by variant and property. */
-  propertyCopyGuids: Map<string, GUID>
+  propertyCopyGuids: PropertyCopyGuids
   fontDigestMap: Map<string, Uint8Array>
   componentPropertyDefinitionsById: ReturnType<typeof buildComponentPropIndex>
   pluginDataOverrides: ReadonlyMap<string, PluginDataEntry[]>
   recordOwners?: ReadonlyMap<string, string>
+  isPropertyRenamed?: IsPropertyRenamed
 }
 
 export interface FigExportSetupOptions {
@@ -227,6 +229,7 @@ export interface FigExportSetupOptions {
    * incompatible or colliding IDs fall back to counter GUIDs past the archive's reserved range.
    */
   recordOwners?: ReadonlyMap<string, string>
+  isPropertyRenamed?: IsPropertyRenamed
   /** Writing into an archive: the variables, collections and modes it holds keep their GUIDs. */
   archiveResourceIds?: ReadonlySet<string>
   /** Records the document never read, which the write keeps, so nothing new takes their GUIDs. */
@@ -353,11 +356,12 @@ export async function prepareFigExport(
     varIdToGuid,
     modeIdToGuid,
     propertyIdToGuid,
-    propertyCopyGuids: new Map<string, GUID>(),
+    propertyCopyGuids: new Map(),
     fontDigestMap,
     componentPropertyDefinitionsById: buildComponentPropIndex(graph),
     pluginDataOverrides,
-    recordOwners: options.recordOwners
+    recordOwners: options.recordOwners,
+    isPropertyRenamed: options.isPropertyRenamed
   }
 }
 
@@ -374,6 +378,7 @@ export function figExportRecordOptions(setup: FigExportSetup) {
     propertyCopyGuids: setup.propertyCopyGuids,
     pluginDataOverrides: setup.pluginDataOverrides,
     recordOwners: setup.recordOwners,
+    isPropertyRenamed: setup.isPropertyRenamed,
     runtime: setup.runtime
   }
 }

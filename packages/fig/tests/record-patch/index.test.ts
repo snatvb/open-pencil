@@ -88,14 +88,31 @@ describe('patching archive records', () => {
       records: [],
       fields: [{ guid: guid(3), set: { opacity: 0.5 }, unset: [] }],
       propertyRenames: [
-        { guid: guid(3), guidByReplacedId: ids },
-        { guid: guid(4), guidByReplacedId: ids }
+        { guid: guid(3), references: ids },
+        { guid: guid(4), references: ids }
       ],
       removed: [],
       replaceVariables: false
     })
     expect(result[3]).toEqual(record(3, 2, { ...bindings(20), opacity: 0.5 }))
     expect(result[4]).toBe(right)
+  })
+
+  test('renames what an instance assigns apart from what it refers to', () => {
+    const bindings = (reference: number, assignment: number) => ({
+      componentPropRefs: [{ defID: guid(reference), componentPropNodeField: 'VISIBLE' }],
+      componentPropAssignments: [
+        { defID: guid(assignment), value: { boolValue: false } },
+        { defID: guid(22), value: { boolValue: true } }
+      ]
+    })
+    const result = patchFigRecords([...archive.slice(0, 3), record(3, 2, bindings(10, 10))], {
+      records: [],
+      propertyRenames: [{ guid: guid(3), assignments: new Map([['1:10', guid(20)]]) }],
+      removed: [],
+      replaceVariables: false
+    })
+    expect(result[3]).toEqual(record(3, 2, bindings(10, 20)))
   })
 
   test('keeps a record whose patched fields move it out of a removed parent', () => {
