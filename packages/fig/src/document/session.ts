@@ -3,7 +3,7 @@ import { uniq } from 'es-toolkit'
 import type { SceneGraph } from '@open-pencil/scene-graph'
 
 import type { MaterializedComponentOccurrence } from '../instance-overrides/source-children'
-import { parentIdOf } from '../instance-overrides/source-index'
+import { idOf, parentIdOf } from '../instance-overrides/source-index'
 import { figArchiveRecordInfo, type FigArchiveRecordInfo } from '../record-patch'
 import {
   checkpointComponent,
@@ -163,13 +163,22 @@ export function createFigDocumentSession(
     layerId !== undefined &&
     !state.graph.getNode(layerId) &&
     !loaded.has(savedPageOf(sourceId) ?? '')
+  const includesRecordBuiltAsLayer = (ids: readonly string[]): boolean => {
+    if (ids.length === 0) {
+      return false
+    }
+    const slotContentIds = new Set(archive.reader.slotContent.map(idOf))
+    return ids.some((id) => !slotContentIds.has(id))
+  }
   /**
    * A layer the user deleted stays deleted: nothing that nests one of its components, or that
    * would sit inside it, is built from the file while that would put it back.
    */
   const needsDeletedLayer = ({ contentIds, ancestorIds }: SceneDependencyClosure): boolean =>
     [...contentIds].some((id) => deletedFromUnloadedPage(id, state.componentIds.get(id))) ||
-    [...ancestorIds].some((id) => deletedFromUnloadedPage(id, state.sources.get(id)))
+    includesRecordBuiltAsLayer(
+      [...ancestorIds].filter((id) => deletedFromUnloadedPage(id, state.sources.get(id)))
+    )
   /**
    * All or none: the components' joint dependencies are checked before any of them is built, and
    * the load is undone when `accept`, run once they are built, throws.
