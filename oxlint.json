@@ -155,6 +155,7 @@
       }
     ],
     "@open-pencil/editor/no-document-change-capture": "error",
+    "@open-pencil/editor/no-direct-reparent": "error",
     "@open-pencil/imports/no-core-self-package": "error",
     "@open-pencil/editor/no-inline-prompt-constants": "error",
     "@open-pencil/editor/no-direct-graph-emitter-subscriptions": "error",

@@ -6,6 +6,7 @@ import {
   noDirectGraphEmitterSubscriptions,
   noDirectOpenPencilBrowserStore,
   noDirectOpenPencilWindowInternals,
+  noDirectReparent,
   noDirectSelectionToolStateMutation,
   noDocumentChangeCapture,
   noEditorProfileInputs,
@@ -154,6 +155,7 @@ export const domains = {
   editor: {
     'no-direct-browser-store': noDirectOpenPencilBrowserStore,
     'no-direct-graph-emitter-subscriptions': noDirectGraphEmitterSubscriptions,
+    'no-direct-reparent': noDirectReparent,
     'no-direct-selection-tool-state-mutation': noDirectSelectionToolStateMutation,
     'no-direct-window-internals': noDirectOpenPencilWindowInternals,
     'no-document-change-capture': noDocumentChangeCapture,

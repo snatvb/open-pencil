@@ -200,6 +200,49 @@ const noDocumentChangeCapture: RuleDefinition = {
   }
 }
 
+const LAYER_COMMANDS = [
+  '/packages/core/src/editor/',
+  '/packages/core/src/figma-api/',
+  '/packages/core/src/tools/',
+  '/packages/vue/src/'
+]
+
+/**
+ * A command that moves layers goes through `moveLayers`, which takes a component set's properties
+ * along with a variant that leaves it; a move that called `reparentNode` itself lost them.
+ */
+const noDirectReparent: RuleDefinition = {
+  meta: {
+    type: 'problem',
+    docs: {
+      description:
+        'Disallow SceneGraph.reparentNode in commands that move layers — use moveLayers, which keeps component properties'
+    },
+    schema: []
+  },
+  create(context) {
+    const file = normalizedFilename(context)
+    const restoresState = file.includes('/packages/core/src/editor/history/')
+    if (restoresState || !LAYER_COMMANDS.some((directory) => file.includes(directory))) return {}
+    const report = (node: TSESTree.Node, key: string | null) => {
+      if (key !== 'reparentNode') return
+      context.report({
+        node,
+        message:
+          'Move layers with moveLayers from @open-pencil/scene-graph/components: reparentNode loses the properties of a variant that leaves its set.'
+      })
+    }
+    return {
+      MemberExpression(node) {
+        report(node, fixedKey(node.property, node.computed))
+      },
+      Property(node) {
+        if (node.parent.type === 'ObjectPattern') report(node, fixedKey(node.key, node.computed))
+      }
+    }
+  }
+}
+
 /** A key when it is fixed (`key`, `'key'`, `` `key` ``), not one read from a variable. */
 function fixedKey(key: TSESTree.Node, computed: boolean): string | null {
   if (key.type === 'Identifier') return computed ? null : key.name
@@ -386,6 +429,7 @@ export {
   noDirectOpenPencilBrowserStore,
   noDirectOpenPencilWindowInternals,
   noInlinePromptConstants,
+  noDirectReparent,
   noDocumentChangeCapture,
   noEditorProfileInputs,
   noStructuredCloneSceneArrays,
