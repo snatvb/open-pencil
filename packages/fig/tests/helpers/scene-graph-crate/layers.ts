@@ -25,7 +25,11 @@ export function readLayersWithCrate(file: Uint8Array): Promise<CrateLayers> {
 }
 
 /** The fields the crate does not convert yet; a field it starts converting must leave this list. */
-export const NOT_CONVERTED: ReadonlySet<string> = new Set(['source', 'textPathBox'])
+export const NOT_CONVERTED: ReadonlySet<string> = new Set([
+  'source',
+  'textPathBox',
+  'variantBindings'
+])
 
 /** Text on a path grows its box to its lettering, which the crate does not lay out yet. */
 const PATH_TEXT_BOX: ReadonlySet<string> = new Set([

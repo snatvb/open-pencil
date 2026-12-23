@@ -10,7 +10,10 @@ import {
   layerOverrideValue,
   parseOverridePathKey
 } from '@open-pencil/scene-graph/instances'
-import { swappedInMissingComponent } from '@open-pencil/scene-graph/instances/overrides'
+import {
+  overriddenBindingField,
+  swappedInMissingComponent
+} from '@open-pencil/scene-graph/instances/overrides'
 import { appendAll } from '@open-pencil/std/arrays'
 
 import { difference, readWithCrate } from './crate'
@@ -28,8 +31,13 @@ const FIELDS = [
   'componentPropertyValues'
 ] as const satisfies ReadonlyArray<keyof SceneNode>
 
+const overridesSchema = v.record(v.string(), v.array(v.string()))
 const treeSchema = v.array(
-  v.looseObject({ id: v.string(), overrides: v.record(v.string(), v.array(v.string())) })
+  v.looseObject({
+    id: v.string(),
+    overrides: overridesSchema,
+    removedBindings: v.optional(overridesSchema)
+  })
 )
 const crateTreesSchema = v.object({
   pages: v.array(v.object({ id: v.string(), layers: treeSchema })),
@@ -41,6 +49,38 @@ export type Tree = Trees['all']
 /** The layers a `.fig` file opens as, each page alone and all in turn, as the crate builds them. */
 export function readTreesWithCrate(file: Uint8Array): Promise<Trees> {
   return readWithCrate(file, 'read_trees', crateTreesSchema)
+}
+
+type OverridesByPath = Tree[number]['overrides']
+
+/** The overrides both record: the crate leaves out some removed bindings and all variant bindings. */
+function comparedOverrides(
+  reader: OverridesByPath,
+  crate: OverridesByPath,
+  removedBindings: OverridesByPath = {}
+): OverridesByPath {
+  const recorded = mapValues(reader, (fields, path) =>
+    fields.filter(
+      (field) =>
+        field !== 'variantBindings' &&
+        (!removedBindings[path]?.includes(field) || crate[path]?.includes(field))
+    )
+  )
+  return Object.fromEntries(
+    Object.entries(recorded).filter(([path, fields]) => fields.length > 0 || path in crate)
+  )
+}
+
+function removedBindings({ instanceOverrides }: SceneNode): OverridesByPath {
+  const layers = [['', instanceOverrides.self] as const, ...instanceOverrides.layers]
+  return Object.fromEntries(
+    layers.map(([path, fields]) => [
+      path,
+      [...fields].flatMap(([field, value]) =>
+        value === null && overriddenBindingField(field) !== null ? [field] : []
+      )
+    ])
+  )
 }
 
 /**
@@ -74,6 +114,7 @@ function graphTree(graph: SceneGraph): Tree {
       ...pick(node, [...FIELDS]),
       nodeType: node.type,
       overrides: overrides(graph, node),
+      removedBindings: removedBindings(node),
       parentId: node.parentId === graph.rootId ? null : node.parentId
     }))
 }
@@ -112,12 +153,13 @@ function layerDifferences(where: string, reader: Tree, crate: Tree): string[] {
       compare(id, read[id], built[id])
       continue
     }
-    const { overrides, ...layer } = read[id]
+    const { overrides, removedBindings, ...layer } = read[id]
     const { overrides: builtOverrides, ...builtLayer } = built[id]
+    const compared = comparedOverrides(overrides, builtOverrides, removedBindings)
     for (const field of union(Object.keys(layer), Object.keys(builtLayer)))
       compare(`${id} ${field}`, layer[field], builtLayer[field])
-    for (const path of union(Object.keys(overrides), Object.keys(builtOverrides)))
-      compare(`${id} overrides "${path}"`, overrides[path], builtOverrides[path])
+    for (const path of union(Object.keys(compared), Object.keys(builtOverrides)))
+      compare(`${id} overrides "${path}"`, compared[path], builtOverrides[path])
   }
   return differences
 }
