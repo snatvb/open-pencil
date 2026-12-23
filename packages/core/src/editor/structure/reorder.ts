@@ -1,3 +1,4 @@
+import { moveLayers } from '@open-pencil/scene-graph/components'
 import { createsComponentCycle } from '@open-pencil/scene-graph/instances'
 
 import { assertNodeEditable } from '#core/editor/capabilities'
@@ -19,7 +20,9 @@ export function createStructureReorderActions(ctx: EditorContext) {
       ctx.graph.updateNode(nodeId, { x: absPos.x - parentAbs.x, y: absPos.y - parentAbs.y })
     }
 
-    ctx.graph.insertChildAt(nodeId, parentId, insertIndex)
+    moveLayers(ctx.graph, [nodeId], parentId, {
+      place: () => ctx.graph.insertChildAt(nodeId, parentId, insertIndex)
+    })
     ctx.runLayoutForParents([parentId])
   }
 
@@ -63,7 +66,7 @@ export function createStructureReorderActions(ctx: EditorContext) {
     if (reparents && createsComponentCycle(ctx.graph, nodeId, newParentId)) return
     if (!prepareSlotEdits(ctx, [origParentId, newParentId])) return
     recordEdit(ctx, { label: 'Reorder', selection: 'keep' }, () => {
-      if (reparents) ctx.graph.reparentNode(nodeId, newParentId)
+      if (reparents) moveLayers(ctx.graph, [nodeId], newParentId)
       ctx.graph.insertChildAt(nodeId, newParentId, insertIndex)
       // A new parent can change what the layer inherits, such as its layout direction.
       if (reparents) ctx.runLayoutForNode(nodeId)

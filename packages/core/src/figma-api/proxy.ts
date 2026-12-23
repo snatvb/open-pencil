@@ -1,4 +1,5 @@
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
+import { moveLayers } from '@open-pencil/scene-graph/components'
 import { attachedConnectors, movedFreeEnds } from '@open-pencil/scene-graph/connectors'
 import { getParentToContainerMatrix } from '@open-pencil/scene-graph/coordinate'
 import type { GroupFitOptions } from '@open-pencil/scene-graph/group-bounds'
@@ -307,7 +308,7 @@ export class FigmaNodeProxy extends FigmaNodeMembers {
     const transform = containerTransform(child, scene)
     const toContainer = getParentToContainerMatrix(child, scene)
     const { connectorStart, connectorEnd } = child
-    scene.reparentNode(childId, this[INTERNAL_ID])
+    moveLayers(scene, [childId], this[INTERNAL_ID])
     setContainerTransform(scene, child, transform)
     if (child.type === 'CONNECTOR') {
       // Its free ends keep their points in the container, as it keeps its place there.

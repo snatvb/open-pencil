@@ -1,4 +1,5 @@
 import type { LayoutMode, SceneNode } from '@open-pencil/scene-graph'
+import { moveLayers } from '@open-pencil/scene-graph/components'
 import { getAxisAlignedBoundsInParent } from '@open-pencil/scene-graph/coordinate'
 import type { Rect } from '@open-pencil/scene-graph/primitives'
 import { maxOf, minOf } from '@open-pencil/std/arrays'
@@ -85,7 +86,7 @@ export function wrapInAutoLayout(ctx: EditorContext, selectedNodes: SceneNode[])
   return recordEdit(ctx, { label: 'Wrap in auto layout', selection: 'restore' }, () => {
     const frame = ctx.graph.createNode('FRAME', parentId, frameFields)
     ctx.graph.insertChildAt(frame.id, parentId, slot)
-    for (const id of sortedIds) ctx.graph.reparentNode(id, frame.id)
+    moveLayers(ctx.graph, sortedIds, frame.id)
     computeLayout(ctx.graph, frame.id)
     ctx.runLayoutForNode(frame.id)
     ctx.setSelectedIds(new Set([frame.id]))

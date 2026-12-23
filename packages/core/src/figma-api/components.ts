@@ -15,6 +15,7 @@ import {
   createComponentPropertyId,
   exposedInstances,
   instanceExposureIssue,
+  moveLayers,
   resolveComponentPropertyValue,
   resolvedVariantDefinition
 } from '@open-pencil/scene-graph/components'
@@ -559,7 +560,7 @@ export function componentFromNode(graph: SceneGraph, node: SceneNode, parentId: 
     ...cloneNodeProps(node, null),
     type: 'COMPONENT'
   })
-  for (const childId of node.childIds) graph.reparentNode(childId, component.id)
+  moveLayers(graph, node.childIds, component.id)
   if (index >= 0) graph.insertChildAt(component.id, parentId, index)
   graph.deleteNode(node.id)
   return component
