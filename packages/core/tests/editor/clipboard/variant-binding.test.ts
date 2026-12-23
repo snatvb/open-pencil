@@ -1,4 +1,4 @@
-import { beforeAll, expect, test } from 'bun:test'
+import { beforeAll, describe, expect, test } from 'bun:test'
 
 import { exportFigFile, parseFigFile } from '@open-pencil/core/io/formats/fig'
 import { parseFigBuffer } from '@open-pencil/fig'
@@ -16,7 +16,7 @@ import { createEditor } from '#core/editor'
 
 beforeAll(initCodec)
 
-function badgeHost(placed: 'nested' | 'top'): SceneGraph {
+function badgeHost(placed: 'nested' | 'top', isBound = true): SceneGraph {
   const graph = new SceneGraph()
   const page = graph.getPages()[0].id
   const collection = graph.createCollection('Density')
@@ -44,7 +44,7 @@ function badgeHost(placed: 'nested' | 'top'): SceneGraph {
     name: 'Host',
     variableModes: { [collection.id]: roomy }
   })
-  const variantBindings = { '8:1': size.id }
+  const variantBindings: Record<string, string> = isBound ? { '8:1': size.id } : {}
   if (placed === 'top') {
     graph.createInstance(small.id, host.id, { name: 'Top badge', variantBindings })
     return graph
@@ -160,3 +160,35 @@ for (const placed of ['nested', 'top'] as const) {
     expect(hostLabel(reopened).text).toBe('Typed')
   })
 }
+
+describe.each([
+  ['a variable picks', true, 'large'],
+  ['is placed by hand', false, 'small']
+] as const)(
+  'a set copied beside a frame whose panel nests a variant that %s',
+  (_, isBound, shown) => {
+    test.each([[['Badge', 'Host']], [['Host', 'Badge']]])(
+      'pastes from the Figma form as %j with the variant of the copied set',
+      async (names) => {
+        const file = await exportFigFile(badgeHost('nested', isBound))
+        const graph = await parseFigFile(file.slice().buffer)
+        const editor = createEditor({ graph })
+        const roots = graph.getChildren(graph.getPages()[0].id)
+        editor.select(
+          names.map((name) => expectDefined(roots.find((node) => node.name === name)).id)
+        )
+        const { html } = await editor.prepareCopy()
+        const target = createEditor({ graph: new SceneGraph() })
+
+        await target.pasteFromHTML(html)
+
+        const label = hostLabel(target.graph)
+        expect(label.text).toBe(shown)
+        const badge = expectDefined(target.graph.getNode(label.parentId ?? ''))
+        const variant = expectDefined(target.graph.getNode(badge.componentId ?? ''))
+        const sets = [...target.graph.getAllNodes()].filter(({ type }) => type === 'COMPONENT_SET')
+        expect(sets.map(({ id }) => id)).toEqual([expectDefined(variant.parentId)])
+      }
+    )
+  }
+)
