@@ -149,13 +149,15 @@ export function hiddenLayers(depth: number) {
 
 export type HiddenLayers = ReturnType<typeof sceneOf>
 
-export function sceneOf(editor: ReturnType<typeof createEditor>) {
+export function sceneOf(editor: ReturnType<typeof createEditor>, within?: string) {
   const { graph } = editor
-  const named = (name: string) =>
-    expectDefined(
-      [...graph.getAllNodes()].find((node) => node.name === name),
-      name
-    )
+  const layerOf = (nodes: Iterable<SceneNode>, name: string) =>
+    [...nodes].find((node) => node.name === name)
+  const named = (name: string) => {
+    const root = within === undefined ? undefined : layerOf(graph.getAllNodes(), within)
+    const inside = root ? graph.flattenTree(root.id).map(({ node }) => node) : []
+    return expectDefined(layerOf(inside, name) ?? layerOf(graph.getAllNodes(), name), name)
+  }
   const collection = (name: string) =>
     expectDefined([...graph.variableCollections.values()].find((item) => item.name === name))
   const modeNamed = (name: string, mode: string) =>
@@ -259,8 +261,8 @@ export async function savedWhole({ graph }: Pick<HiddenLayers, 'graph'>): Promis
   return exportFigFile(graph)
 }
 
-export async function opened(bytes: Uint8Array): Promise<HiddenLayers> {
-  return sceneOf(createEditor({ graph: await parseFigFile(bytes.slice().buffer) }))
+export async function opened(bytes: Uint8Array, within?: string): Promise<HiddenLayers> {
+  return sceneOf(createEditor({ graph: await parseFigFile(bytes.slice().buffer) }), within)
 }
 
 export async function openedAgain(scene: Pick<HiddenLayers, 'graph'>): Promise<HiddenLayers> {

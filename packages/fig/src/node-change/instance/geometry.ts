@@ -179,7 +179,7 @@ export function setAsideLayersToExport(
       return []
     }
     const aside = setAsideLayer(graph, owner, path)
-    if (!aside || (aside.holder !== instance && inOwnedSlot(graph, instance, aside.holder))) {
+    if (!aside || (aside.holder.id !== instance.id && inOwnedSlot(graph, instance, aside.holder))) {
       return []
     }
     const holder = addressGuids(aside.holderAddress.slice(scope.prefix.length), layerGuid)
