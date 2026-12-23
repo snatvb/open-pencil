@@ -1,7 +1,7 @@
+import { savedRecord } from '#core-tests/helpers/fig/saved-records'
 import { sortBy } from 'es-toolkit/array'
 
 import { exportFigFile, parseFigFile } from '@open-pencil/core/io/formats/fig'
-import { parseFigBuffer } from '@open-pencil/fig'
 import { symbolOverridesOf } from '@open-pencil/fig/instance-overrides'
 import { guidToString } from '@open-pencil/kiwi/fig/guid'
 import type { Effect, SceneGraph, SceneNode } from '@open-pencil/scene-graph'
@@ -268,10 +268,7 @@ export async function openedAgain(scene: Pick<HiddenLayers, 'graph'>): Promise<H
 }
 
 export function savedLayerClaims(bytes: Uint8Array) {
-  const placed = parseFigBuffer(bytes.slice().buffer).nodeChanges.find(
-    ({ name }) => name === 'Placed'
-  )
-  const claims = symbolOverridesOf(expectDefined(placed)).filter(
+  const claims = symbolOverridesOf(savedRecord(bytes, 'Placed')).filter(
     ({ guidPath }) => (guidPath?.guids?.length ?? 0) > 1
   )
   return sortBy(claims, [({ guidPath }) => guidPath?.guids?.map(guidToString).join('/')])

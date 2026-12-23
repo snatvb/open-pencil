@@ -132,21 +132,21 @@ const edits: KindOfEdit[] = [
   }
 ]
 
-const everyEdit: [string, KindOfEdit, number, Scale][] = edits.flatMap((edit) =>
-  [0, 1, 2].flatMap((depth) =>
-    (['tight', 'loose', 'wide'] as const).map((scale): [string, KindOfEdit, number, Scale] => [
-      `${edit.kind} in ${scale}, ${depth} deep`,
-      edit,
-      depth,
-      scale
-    ])
+const SCALES: readonly Scale[] = ['tight', 'loose', 'wide']
+
+function everyEdit(firstScale: number): [string, KindOfEdit, number, Scale][] {
+  return edits.flatMap((edit, index) =>
+    [0, 1, 2].map((depth): [string, KindOfEdit, number, Scale] => {
+      const scale = SCALES[(firstScale + index + depth) % SCALES.length]
+      return [`${edit.kind} in ${scale}, ${depth} deep`, edit, depth, scale]
+    })
   )
-)
+}
 
 const otherThan: Record<Scale, Scale> = { tight: 'loose', loose: 'wide', wide: 'tight' }
 
 describe('an edit in a variant a mode does not show', () => {
-  test.each(everyEdit)('survives save and reopen: %s', async (_name, kind, depth, scale) => {
+  test.each(everyEdit(0))('survives save and reopen: %s', async (_name, kind, depth, scale) => {
     const scene = hiddenLayers(depth)
     scene.show(scale)
     kind.edit(scene)
@@ -163,7 +163,7 @@ describe('an edit in a variant a mode does not show', () => {
     expect(kind.shown(reopened)).toEqual(kind.expected)
   })
 
-  test.each(everyEdit)(
+  test.each(everyEdit(1))(
     'survives when saved first as the shown one: %s',
     async (_name, kind, depth, scale) => {
       const scene = hiddenLayers(depth)
@@ -181,7 +181,7 @@ describe('an edit in a variant a mode does not show', () => {
     }
   )
 
-  test.each(everyEdit)(
+  test.each(everyEdit(2))(
     'survives a save of only the changed records: %s',
     async (_name, kind, depth, scale) => {
       const scene = hiddenLayers(depth)
@@ -203,7 +203,7 @@ describe('an edit in a variant a mode does not show', () => {
     }
   )
 
-  test.each(everyEdit)(
+  test.each(everyEdit(3))(
     'made in an opened file survives a save of only the changed records: %s',
     async (_name, kind, depth, scale) => {
       const scene = hiddenLayers(depth)

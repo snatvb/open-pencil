@@ -169,3 +169,51 @@ describe('edits in hidden variants across a library update', () => {
     expect(savedLayerClaims(await savedWhole(reopened))).toEqual(savedLayerClaims(bytes))
   })
 })
+
+describe('edits in hidden variants of a set deleted while in use', () => {
+  function keptAside(scene: HiddenLayers): string[] {
+    const internal = scene.graph.getPages(true).find(({ internalOnly }) => internalOnly)
+    return scene.graph.getChildren(expectDefined(internal).id).map(({ name }) => name)
+  }
+
+  test.each([0, 1])('are saved with the set kept aside, %d deep', async (depth) => {
+    const scene = hiddenLayers(depth)
+    editEveryVariant(scene)
+    scene.editor.select([scene.named('Chip').id])
+    scene.editor.deleteSelected()
+    expect(keptAside(scene)).toEqual(['Chip'])
+
+    const reopened = await openedAgain(scene)
+
+    expect(keptAside(reopened)).toContain('Chip')
+    expect(editsOf(reopened)).toEqual(EDITS)
+    expect(editsOf(await openedAgain(reopened))).toEqual(EDITS)
+  })
+
+  test.each([0, 1])(
+    'stay out of a removed variant another instance keeps aside, %d deep',
+    async (depth) => {
+      const scene = hiddenLayers(depth)
+      const removed = scene.named('Scale=loose').id
+      scene.graph.createInstance(removed, scene.editor.state.currentPageId, { name: 'Other' })
+      editEveryVariant(scene)
+      expect(scene.editor.removeVariant(removed)).toBe(true)
+      expect(keptAside(scene)).toEqual(['Scale=loose'])
+
+      const onlyShown = hiddenLayers(depth)
+      onlyShown.change('Badge', { opacity: 0.25 })
+
+      const reopened = await openedAgain(scene)
+
+      expect(reopened.look()).toEqual((await openedAgain(onlyShown)).look())
+      const other = reopened.graph.flattenTree(reopened.named('Other').id)
+      expect(other.map(({ node }) => node.name)).toContain('Badge loose')
+      expect(other.every(({ node }) => node.opacity === 1)).toBe(true)
+      reopened.show('wide')
+      expect(reopened.layer('Caption').text).toBe('Typed')
+
+      scene.editor.undo.undo()
+      expect(editsOf(await openedAgain(scene))).toEqual(EDITS)
+    }
+  )
+})
