@@ -8,12 +8,12 @@ import {
 } from '#core-tests/helpers/fig/component-sets'
 import { savedFigRecords } from '#core-tests/helpers/fig/saved-records'
 import {
-  asInstance,
   assignedGuids,
   copiesOf,
   recordNamed,
   recordsOf
 } from '#core-tests/helpers/fig/variant-properties'
+import { dotSwitchedOn, LATCH_DOT, latchDocument, WORKING_DOT } from '#core-tests/helpers/latch-set'
 
 import { exportFigFile, parseFigFile } from '@open-pencil/core/io/formats/fig'
 import { initCodec, type NodeChange } from '@open-pencil/kiwi/fig/codec'
@@ -22,8 +22,14 @@ import { expectDefined } from '@open-pencil/test-support/assert'
 import { openTestEditor } from '@open-pencil/test-support/editor'
 import { layerNamed } from '@open-pencil/test-support/traversal'
 
+import { deserializeSceneGraph, serializeSceneGraph } from '#core/kiwi/fig/parse/transfer'
 import { releaseFigArchive } from '#core/kiwi/fig/session/archive/access'
-import { releaseReaderRecovery } from '#core/kiwi/fig/session/document-state'
+import {
+  recoverReaderPage,
+  registerReaderRecovery,
+  releaseReaderRecovery
+} from '#core/kiwi/fig/session/document-state'
+import { openReaderSession } from '#core/kiwi/fig/session/reader'
 
 type Opened = 'new' | 'all' | 'first-page'
 const OPENED: Opened[] = ['new', 'all', 'first-page']
@@ -36,34 +42,6 @@ afterEach(() => {
   opened.forEach(releaseReaderRecovery)
   opened.clear()
 })
-
-function latchDocument(): SceneGraph {
-  const graph = new SceneGraph()
-  const page = graph.getPages()[0].id
-  const set = graph.createNode('COMPONENT_SET', page, {
-    name: 'Latch',
-    componentPropertyDefinitions: [
-      { id: 'latch:dot', name: 'Show dot', type: 'BOOLEAN', defaultValue: 'true' },
-      { id: 'latch:state', name: 'State', type: 'VARIANT', defaultValue: 'Open' }
-    ]
-  })
-  for (const State of ['Open', 'Shut']) {
-    const variant = graph.createNode('COMPONENT', set.id, {
-      name: `State=${State}`,
-      componentPropertyValues: { State }
-    })
-    graph.createNode('RECTANGLE', variant.id, {
-      name: `${State} dot`,
-      componentPropertyReferences: [{ propertyId: 'latch:dot', field: 'VISIBLE' }]
-    })
-  }
-  const placements = { Here: page, Use: graph.addPage('Screens').id }
-  for (const [name, parentId] of Object.entries(placements)) {
-    const placed = expectDefined(graph.createInstance(set.childIds[1], parentId, { name }), name)
-    asInstance(graph, placed.id).setProperties({ 'Show dot#latch:dot': false })
-  }
-  return graph
-}
 
 async function open(bytes: Uint8Array, populate: 'all' | 'first-page' = 'all') {
   const graph = await parseFigFile(bytes.slice().buffer, { populate })
@@ -91,20 +69,6 @@ function dotGuids(records: NodeChange[], state = 'Shut') {
   }
 }
 
-function dotSwitchedOn(graph: SceneGraph, name: string) {
-  const { id } = layerNamed(graph, name)
-  const dotVisible = () => graph.getChildren(id)[0].visible
-  const instance = asInstance(graph, id)
-  const before = dotVisible()
-  const properties = Object.entries(instance.componentProperties)
-  for (const [key] of properties) {
-    instance.setProperties({ [key]: true })
-  }
-  return { values: properties.map(([, { value }]) => value), before, after: dotVisible() }
-}
-
-const WORKING_DOT = { values: [false], before: false, after: true }
-
 test.each(OPENED)(
   'a deleted variant’s property still switches its instances after two saves (%s)',
   async (as) => {
@@ -117,8 +81,8 @@ test.each(OPENED)(
     const second = await exportFigFile(edited)
     for (const bytes of [first, second]) {
       const reopened = await open(bytes)
-      expect(dotSwitchedOn(reopened, 'Here')).toEqual(WORKING_DOT)
-      expect(dotSwitchedOn(reopened, 'Use')).toEqual(WORKING_DOT)
+      expect(dotSwitchedOn(reopened, layerNamed(reopened, 'Here').id)).toEqual(WORKING_DOT)
+      expect(dotSwitchedOn(reopened, layerNamed(reopened, 'Use').id)).toEqual(WORKING_DOT)
     }
     expect(dotGuids(recordsOf(second))).toEqual(dotGuids(recordsOf(first)))
   }
@@ -171,20 +135,36 @@ test('variants deleted from a set that goes too define their properties apart', 
   expect(open.bound).not.toBe(shut.bound)
 })
 
+function moveToFirstPage(graph: SceneGraph) {
+  const editor = openTestEditor({ graph })
+  editor.reorderChildWithUndo(layerNamed(graph, 'State=Shut').id, graph.getPages()[0].id, 0)
+  return editor
+}
+
 test.each(OPENED)(
-  'a file saved with a variant moved out of its set opens again (%s)',
+  'a variant moved out of its set keeps the set’s property through two saves (%s)',
   async (as) => {
     const graph = await latchOpened(as)
-    const editor = openTestEditor({ graph })
-    editor.reparentNodes([layerNamed(graph, 'State=Shut').id], graph.getPages()[0].id)
-    const reopened = await open(await exportFigFile(graph))
-    const moved = layerNamed(reopened, 'State=Shut')
-    expect(moved.parentId).toBe(reopened.getPages()[0].id)
-    for (const name of ['Here', 'Use']) {
-      const instance = layerNamed(reopened, name)
-      expect(instance.componentId).toBe(moved.id)
-      expect(reopened.getChildren(instance.id).map((dot) => dot.visible)).toEqual([false])
+    moveToFirstPage(graph)
+    const first = await exportFigFile(graph)
+    const edited = await open(first)
+    const editor = openTestEditor({ graph: edited })
+    editor.updateNodeWithUndo(layerNamed(edited, 'State=Shut').id, { opacity: 0.5 })
+    const second = await exportFigFile(edited)
+    for (const bytes of [first, second]) {
+      const reopened = await open(bytes)
+      const moved = layerNamed(reopened, 'State=Shut')
+      expect(moved.parentId).toBe(reopened.getPages()[0].id)
+      expect(moved.componentPropertyDefinitions.map(({ name }) => name)).toEqual(['Show dot'])
+      for (const { id, componentId } of [
+        layerNamed(reopened, 'Here'),
+        layerNamed(reopened, 'Use')
+      ]) {
+        expect(componentId).toBe(moved.id)
+        expect(dotSwitchedOn(reopened, id)).toEqual(WORKING_DOT)
+      }
     }
+    expect(dotGuids(recordsOf(second))).toEqual(dotGuids(recordsOf(first)))
   }
 )
 
@@ -231,4 +211,89 @@ test('a variant added after another was deleted takes none of its property GUIDs
   const records = await savedFigRecords(graph)
   const defined = records.flatMap((record) => copiesOf(record).map(({ id }) => guidOf(id)))
   expect(defined).toHaveLength(new Set(defined).size)
+})
+
+test.each(OPENED)(
+  'a moved variant’s file names its property by one GUID the set does not have (%s)',
+  async (as) => {
+    const graph = await latchOpened(as)
+    moveToFirstPage(graph)
+    const records = await savedFigRecords(graph)
+    const { defined, bound, assigned } = dotGuids(records)
+    expect(defined).toEqual([expectDefined(bound, 'bound property')])
+    expect(assigned).toEqual([bound, bound])
+    expect(copiesOf(recordNamed(records, 'State=Shut'))[0].parentPropDefId).toBeUndefined()
+    const ofSet = definitionsOf(recordNamed(records, 'Latch')).map(({ id }) => guidOf(id))
+    expect(ofSet).not.toContain(bound)
+    expect(dotGuids(records, 'Open').defined).not.toContain(bound)
+  }
+)
+
+test('a variant moved out and undone writes the records it had', async () => {
+  const bytes = await exportFigFile(latchDocument())
+  const graph = await open(bytes)
+  const saved = async () =>
+    (await savedFigRecords(graph)).filter(({ name }) => name?.startsWith('State='))
+  const before = await saved()
+  moveToFirstPage(graph).undo.undo()
+  expect(await saved()).toEqual(before)
+})
+
+test('a moved variant’s own reference names the GUID it defines', async () => {
+  const graph = latchDocument()
+  graph.updateNode(layerNamed(graph, 'State=Shut').id, {
+    componentPropertyReferences: [{ propertyId: LATCH_DOT, field: 'VISIBLE' }]
+  })
+  moveToFirstPage(graph)
+  const records = await savedFigRecords(graph)
+  expect(dotGuids(records).defined).toEqual([
+    boundGuid(recordNamed(records, 'State=Shut'), 'VISIBLE')
+  ])
+})
+
+test('a variant that left a set whose variants define the property has a GUID of its own', async () => {
+  const graph = latchDocument()
+  openTestEditor({ graph }).reorderChildWithUndo(
+    layerNamed(graph, 'State=Open').id,
+    graph.getPages()[0].id,
+    0
+  )
+  const set = layerNamed(graph, 'Latch')
+  const [dot, state] = set.componentPropertyDefinitions
+  graph.updateNode(set.id, { componentPropertyDefinitions: [state] })
+  graph.updateNode(layerNamed(graph, 'State=Shut').id, { componentPropertyDefinitions: [dot] })
+  const records = await savedFigRecords(graph)
+  const ofSet = definitionsOf(recordNamed(records, 'Latch')).map(({ id }) => guidOf(id))
+  const { defined, bound } = dotGuids(records, 'Open')
+  expect(defined).toEqual([expectDefined(bound, 'bound property')])
+  expect(ofSet).toHaveLength(2)
+  expect(ofSet).not.toContain(bound)
+})
+
+test('components that were never variants keep a property ID they share, as Figma’s files have', async () => {
+  const graph = new SceneGraph()
+  const dot = { id: LATCH_DOT, name: 'Show dot', type: 'BOOLEAN', defaultValue: 'true' } as const
+  for (const name of ['First', 'Second']) {
+    graph.createNode('COMPONENT', graph.getPages()[0].id, {
+      name,
+      componentPropertyDefinitions: [dot]
+    })
+  }
+  const records = await savedFigRecords(graph)
+  const [first, second] = ['First', 'Second'].map((name) =>
+    definitionsOf(recordNamed(records, name)).map(({ id }) => guidOf(id))
+  )
+  expect(first).toHaveLength(1)
+  expect(second).toEqual(first)
+})
+
+test('a page loaded after the move finds the moved variant’s property', async () => {
+  const bytes = (await exportFigFile(latchDocument())).slice().buffer
+  const session = openReaderSession(bytes, 'first-page')
+  const graph = deserializeSceneGraph(serializeSceneGraph(session.graph))
+  registerReaderRecovery(graph, bytes, structuredClone(session.checkpoint()))
+  opened.add(graph)
+  moveToFirstPage(graph)
+  expect(recoverReaderPage(graph, graph.getPages()[1].id)).toBe(true)
+  expect(dotSwitchedOn(graph, layerNamed(graph, 'Use').id)).toEqual(WORKING_DOT)
 })

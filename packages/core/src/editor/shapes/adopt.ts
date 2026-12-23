@@ -1,4 +1,5 @@
 import type { SceneNode } from '@open-pencil/scene-graph'
+import { moveLayers } from '@open-pencil/scene-graph/components'
 import { getAxisAlignedBoundsInParent } from '@open-pencil/scene-graph/coordinate'
 
 import { recordEdit } from '#core/editor/history/edit'
@@ -32,6 +33,10 @@ export function adoptCoveredLayers(ctx: EditorContext, containerId: string) {
   if (adopted.length === 0) return
 
   recordEdit(ctx, { label: 'Adopt covered layers', selection: 'keep' }, () => {
-    for (const node of adopted) ctx.graph.reparentNode(node.id, containerId)
+    moveLayers(
+      ctx.graph,
+      adopted.map((node) => node.id),
+      containerId
+    )
   })
 }

@@ -43,14 +43,13 @@ function wrapInVariantSet(ctx: EditorContext, component: SceneNode): string | un
       defaultValue: FIRST_VALUE,
       variantOptions: [FIRST_VALUE]
     },
-    ...structuredClone(component.componentPropertyDefinitions)
+    ...set.componentPropertyDefinitions
   ]
   recordEdit(ctx, { label: 'Add variant', selection: 'keep' }, () => {
     ctx.graph.updateNode(setId, { componentPropertyDefinitions: definitions })
     ctx.graph.updateNode(component.id, {
       name: buildVariantName({ [FIRST_PROPERTY]: FIRST_VALUE }),
-      componentPropertyValues: { [FIRST_PROPERTY]: FIRST_VALUE },
-      componentPropertyDefinitions: []
+      componentPropertyValues: { [FIRST_PROPERTY]: FIRST_VALUE }
     })
   })
   ctx.requestRender()
