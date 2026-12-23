@@ -43,6 +43,31 @@ describe('combine as variants', () => {
     }
   })
 
+  test('one undo takes the canvas command back, and redo brings the variant property', () => {
+    const editor = createEditor()
+    try {
+      const [a, b] = components(editor)
+      const variantState = () => ({
+        values: [a, b].map(({ id }) => editor.graph.getNode(id)?.componentPropertyValues),
+        axes: editor.graph
+          .getNode(editor.graph.getNode(a.id)?.parentId ?? '')
+          ?.componentPropertyDefinitions.map(({ name }) => name)
+      })
+      const before = structuredClone(variantState())
+      editor.select([a.id, b.id])
+      editor.createComponentSetFromComponents()
+      const combined = structuredClone(variantState())
+      expect(combined).toEqual({ values: [{ v: 'a' }, { v: 'b' }], axes: ['v'] })
+      editor.undoAction()
+      expect(variantState()).toEqual(before)
+      expect(editor.undo.canUndo).toBe(false)
+      editor.redoAction()
+      expect(variantState()).toEqual(combined)
+    } finally {
+      editor.dispose()
+    }
+  })
+
   test('the plugin API wraps the components exactly', () => {
     const editor = createEditor()
     try {
