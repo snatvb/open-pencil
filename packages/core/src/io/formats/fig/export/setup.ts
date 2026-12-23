@@ -144,7 +144,9 @@ export function collectComponentPropertyIds(graph: SceneGraph): string[] {
  * A property keeps the GUID it was read with, however large: Figma gives properties GUIDs past
  * 31 bits and reads them from a file or a paste, unlike a layer's. Records a save copies
  * unchanged, such as a set's saved definitions, name the property by that GUID. One that spells
- * no GUID, or that a layer or an earlier record already has, gets a new one. Both writers fill
+ * no GUID, or that a layer or an earlier record already has, gets a new one. Writing into an
+ * archive, it keeps that GUID too (`keepsTakenGuids`): records the write leaves alone name the
+ * property by it, and Figma itself gives a property the GUID of a variable's mode. Both writers fill
  * the property GUIDs before they write a layer, those past 31 bits before they mint any GUID
  * (`partitionWholePropertyIds`), so nothing new takes a GUID a property keeps.
  */
@@ -153,11 +155,13 @@ export function assignComponentPropertyGuids(
   localIdCounter: { value: number },
   propertyIdToGuid: Map<string, GUID>,
   assignedGuidValues: Set<string>,
-  nodeSourceGuidValues: Set<string>
+  nodeSourceGuidValues: Set<string>,
+  { keepsTakenGuids = false } = {}
 ): void {
   for (const propertyId of propertyIds) {
     const kept = parseGuidOrNull(propertyId, { wholeParts: true })
-    if (kept && !assignedGuidValues.has(propertyId) && !nodeSourceGuidValues.has(propertyId)) {
+    const isTaken = assignedGuidValues.has(propertyId) || nodeSourceGuidValues.has(propertyId)
+    if (kept && (keepsTakenGuids || !isTaken)) {
       assignedGuidValues.add(propertyId)
       propertyIdToGuid.set(propertyId, kept)
       continue
@@ -414,12 +418,14 @@ export async function prepareFigExport(
     options.recordOwners
   )
   const [wholePropertyIds, laterPropertyIds] = partitionWholePropertyIds(propertyIds)
+  const propertyGuidRules = { keepsTakenGuids: options.archiveRecordIds !== undefined }
   assignComponentPropertyGuids(
     wholePropertyIds,
     localIdCounter,
     propertyIdToGuid,
     assignedGuidValues,
-    nodeSourceGuidValues
+    nodeSourceGuidValues,
+    propertyGuidRules
   )
 
   const { canvasEntries, internalCanvasGuid } = buildCanvasEntries(
@@ -461,7 +467,8 @@ export async function prepareFigExport(
     localIdCounter,
     propertyIdToGuid,
     assignedGuidValues,
-    nodeSourceGuidValues
+    nodeSourceGuidValues,
+    propertyGuidRules
   )
   // Pages set modes as layers do, through the collection and mode GUIDs just assigned.
   for (const { page, canvasNc } of canvasEntries) {
