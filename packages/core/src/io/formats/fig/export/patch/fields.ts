@@ -5,7 +5,9 @@ import {
   entryPathKey,
   type FigArchiveRecordInfo,
   type FigEntryListPatch,
-  type FigRecordFieldPatch
+  type FigPropertyRename,
+  type FigRecordFieldPatch,
+  withRenamedProperties
 } from '@open-pencil/fig'
 import { derivedSymbolDataOf, symbolDataOf } from '@open-pencil/fig/instance-overrides'
 import type { FigBlobTable, FigNodeChangeExportRuntime } from '@open-pencil/fig/node-change'
@@ -185,6 +187,7 @@ export async function narrowToChangedFields(
   info: FigArchiveRecordInfo,
   recordOwners: ReadonlyMap<string, string>,
   written: readonly NodeChange[],
+  propertyRenames: readonly FigPropertyRename[],
   blobs: FigBlobTable,
   write: RecordWriter
 ): Promise<{ records: NodeChange[]; fields: FigRecordFieldPatch[] }> {
@@ -199,6 +202,7 @@ export async function narrowToChangedFields(
     guids.size > 0
       ? await baselineRecords(source, runtime, info, recordOwners, guids, blobs, write)
       : null
+  const renames = new Map(propertyRenames.map((rename) => [guidToString(rename.guid), rename]))
   const records: NodeChange[] = []
   const fields: FigRecordFieldPatch[] = []
   for (const record of written) {
@@ -208,7 +212,8 @@ export async function narrowToChangedFields(
       records.push(record)
       continue
     }
-    const changed = changedFields(saved, record)
+    const renamed = id ? renames.get(id) : undefined
+    const changed = changedFields(renamed ? withRenamedProperties(saved, renamed) : saved, record)
     if (changed) fields.push(changed)
     // A variable the patch leaves out is dropped when variables are replaced, so it stays listed.
     else if (record.type && VARIABLE_TYPES.has(record.type))

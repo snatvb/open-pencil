@@ -2,26 +2,34 @@ import type { GUID } from '@open-pencil/kiwi/fig'
 import type { NodeChange, VariableConsumptionEntry } from '@open-pencil/kiwi/fig/codec'
 import { guidToString } from '@open-pencil/kiwi/fig/guid'
 
-import type { ComponentPropRef } from '../instance-overrides/types'
+import type { ComponentPropAssignment, ComponentPropRef } from '../instance-overrides/types'
+
+type GuidByReplacedId = ReadonlyMap<string, GUID>
 
 export interface FigPropertyRename {
   guid: GUID
-  guidByReplacedId: ReadonlyMap<string, GUID>
+  references?: GuidByReplacedId
+  assignments?: GuidByReplacedId
 }
 
 type Renamed = (id: GUID | undefined) => GUID | undefined
 
+function withRenamedIds<T extends { defID?: GUID }>(items: T[], renamed: Renamed): T[] | null {
+  return items.some(({ defID }) => renamed(defID))
+    ? items.map((item) => ({ ...item, defID: renamed(item.defID) ?? item.defID }))
+    : null
+}
+
 function renamedReferences(record: NodeChange, renamed: Renamed): Partial<NodeChange> {
   const references = (record.componentPropRefs ?? []) as ComponentPropRef[]
-  if (!references.some(({ defID }) => renamed(defID))) {
-    return {}
-  }
-  return {
-    componentPropRefs: references.map((reference) => ({
-      ...reference,
-      defID: renamed(reference.defID) ?? reference.defID
-    }))
-  }
+  const componentPropRefs = withRenamedIds(references, renamed)
+  return componentPropRefs ? { componentPropRefs } : {}
+}
+
+function renamedAssignments(record: NodeChange, renamed: Renamed): Partial<NodeChange> {
+  const assignments = (record.componentPropAssignments ?? []) as ComponentPropAssignment[]
+  const componentPropAssignments = withRenamedIds(assignments, renamed)
+  return componentPropAssignments ? { componentPropAssignments } : {}
 }
 
 const namedProperty = (entry: VariableConsumptionEntry) =>
@@ -52,14 +60,19 @@ function renamedParameters(record: NodeChange, renamed: Renamed): Partial<NodeCh
   }
 }
 
+const renameBy =
+  (guids: GuidByReplacedId | undefined): Renamed =>
+  (id) =>
+    id && guids?.get(guidToString(id))
+
 export function withRenamedProperties(
   record: NodeChange,
-  guidByReplacedId: FigPropertyRename['guidByReplacedId']
+  { references, assignments }: Omit<FigPropertyRename, 'guid'>
 ): NodeChange {
-  const renamed: Renamed = (id) => id && guidByReplacedId.get(guidToString(id))
   const fields = {
-    ...renamedReferences(record, renamed),
-    ...renamedParameters(record, renamed)
+    ...renamedReferences(record, renameBy(references)),
+    ...renamedParameters(record, renameBy(references)),
+    ...renamedAssignments(record, renameBy(assignments))
   }
   return Object.keys(fields).length > 0 ? { ...record, ...fields } : record
 }

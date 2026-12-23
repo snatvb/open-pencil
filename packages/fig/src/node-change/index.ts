@@ -5,7 +5,12 @@ export * from './convert'
 export * from './derived-text/build'
 export * from './derived-text/data'
 export * from './derived-text/glyphs'
-export { claimNewGuid, parseGuidOrNull } from './export/context'
+export {
+  claimNewGuid,
+  type IsPropertyRenamed,
+  parseGuidOrNull,
+  type PropertyCopyGuids
+} from './export/context'
 export { relinkConnectorEnds } from './generated/connector'
 export { generatedFrameCodec } from './generated/codecs'
 export * from './export/node'

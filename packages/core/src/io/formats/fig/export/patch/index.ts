@@ -53,11 +53,11 @@ import {
 
 import { archiveRecords, type ArchiveRecords } from './archived'
 import { keepCitedBlobs } from './blobs'
-import { propertyRenamesOfDepartedVariants } from './departed'
 import { narrowToChangedFields, type RecordWriter } from './fields'
 import { addGrids } from './grids'
 import { addKeptComponents, keptUsedOnUnloadedPages } from './kept'
 import { recordOwner } from './owner'
+import { archivePropertyRenames, propertyRenames } from './property-renames'
 import { addAnimatedSlides, addTransitionSlides } from './slides'
 
 /** The component definition a record sits in, if any. */
@@ -468,6 +468,7 @@ async function buildPatch(
     nextLocalId: info.nextLocalId,
     blobs,
     recordOwners: archived.byGuid,
+    isPropertyRenamed: archivePropertyRenames(graph),
     archiveRecordIds: info.recordIds,
     archiveResourceIds: changes.resourceIds,
     unreadVariables: info.unreadVariables,
@@ -494,20 +495,21 @@ async function buildPatch(
   // from a copy, so the file stores the bytes each name was taken from.
   const images = new Map(graph.images)
   const imageNames = nameImagesForFigma(records, images)
+  const renames = propertyRenames(setup, archived.byNode)
   const narrowed = await narrowToChangedFields(
     graph,
     runtime,
     info,
     archived.byGuid,
     records,
+    renames,
     blobs,
     baselineWriter(info)
   )
   const content = keepCitedBlobs(narrowed, blobs.blobs.slice(info.blobCount), info.blobCount)
   if (!content) return null
   const { removed, replaceVariables } = plan
-  const propertyRenames = propertyRenamesOfDepartedVariants(graph, archived.byNode)
-  const patch = { ...content, propertyRenames, removed, replaceVariables }
+  const patch = { ...content, propertyRenames: renames, removed, replaceVariables }
   return { graph, images, imageNames, patch }
 }
 

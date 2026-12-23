@@ -13,6 +13,7 @@ import {
   releaseUnwrittenTargets,
   type FigNodeChangeExportRuntime,
   type GridTrackIds,
+  type PropertyCopyGuids,
   sceneNodeToKiwi,
   makeDocumentNodeChange,
   makeCanvasNodeChange
@@ -191,7 +192,7 @@ async function writeFigmaClipboardHTML(
 
   const nodeIdToGuid = new Map<string, GUID>()
   // One for every layer written, so an instance names the copy its variant's record defines.
-  const propertyCopyGuids = new Map<string, GUID>()
+  const propertyCopyGuids: PropertyCopyGuids = new Map()
   const gridTrackIds: GridTrackIds = new Map()
   const assignedGuidValues = new Set<string>()
   const blobs = new FigBlobTable()

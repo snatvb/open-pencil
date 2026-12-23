@@ -68,6 +68,11 @@ export function exportedStyleReference(
   return { guid: written ?? context.nodeIdToGuid?.get(id) ?? stringToGuid(id) }
 }
 
+/** The GUID each variant's copy of a set property is written with, by variant, then property. */
+export type PropertyCopyGuids = Map<string, Map<string, GUID>>
+
+export type IsPropertyRenamed = (componentId: string, propertyId: string) => boolean
+
 export interface SceneNodeToKiwiContext {
   graph: SceneGraph
   blobs: FigBlobTable
@@ -83,11 +88,8 @@ export interface SceneNodeToKiwiContext {
    *  already Figma-GUID-shaped, keyed by the original ID so refs/assignments/
    *  variantPropSpecs pointing at the same property reuse the same GUID. */
   propertyIdToGuid: Map<string, GUID>
-  /**
-   * The GUID each variant's copy of a set property is written with, by variant and property,
-   * so the copy, its layers' references, and its instances' assignments agree.
-   */
-  propertyCopyGuids: Map<string, GUID>
+  /** One for a whole write, so a copy, its layers' references, and its instances agree. */
+  propertyCopyGuids: PropertyCopyGuids
   /** The IDs grids' tracks are written with, shared by every record that names them. */
   gridTrackIds: GridTrackIds
   componentPropertyDefinitionsById: ReadonlyMap<string, ComponentPropertyDefinition>
@@ -96,6 +98,7 @@ export interface SceneNodeToKiwiContext {
    * belongs to, so a copy that kept its original's `source.id` gets a GUID of its own.
    */
   recordOwners?: ReadonlyMap<string, string>
+  isPropertyRenamed?: IsPropertyRenamed
   /** Positions the caller decided, kept so untouched siblings keep theirs. */
   orderKeys?: ReadonlyMap<string, string>
   /** False to write a layer's record alone, as when only some records change. */
