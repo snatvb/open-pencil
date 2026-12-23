@@ -13,7 +13,6 @@ import {
   type FigNodeChangeExportRuntime,
   makeCanvasNodeChange,
   makeDocumentNodeChange,
-  missingComponentIds,
   savedPropertyCopyIds
 } from '@open-pencil/fig/node-change'
 import type { NodeChange } from '@open-pencil/kiwi/fig/codec'
@@ -29,7 +28,6 @@ import { hasMotion } from '@open-pencil/scene-graph/motion'
 import { orderKeyBetween, siblingOrderKeys } from '@open-pencil/scene-graph/order-keys'
 import type { GUID } from '@open-pencil/scene-graph/primitives'
 import { ownsSlotContent } from '@open-pencil/scene-graph/slots'
-import { appendAll } from '@open-pencil/std/arrays'
 
 import { CANVAS_BG_COLOR } from '#core/constants'
 import { getPageColor } from '#core/figma-api/page-backgrounds'
@@ -37,8 +35,9 @@ import { applyDocumentPluginData } from '#core/io/formats/fig/document-metadata'
 import { documentThumbnailSubject, figThumbnailPageId } from '#core/io/formats/fig/thumbnail-page'
 import { settleFontDigestMap } from '#core/kiwi/fig/node-change/font/digests'
 
+import { claimMissingComponentGuids } from './missing-components'
 import { renderFigThumbnail, type FigThumbnailOptions } from './thumbnail'
-import { assignVariableGuid, assignVariableGuids } from './variables'
+import { assignVariableGuid, assignVariableGuids, variableResourceIds } from './variables'
 
 export type KiwiNodeChange = NodeChange & Record<string, unknown>
 
@@ -104,15 +103,8 @@ function assignOwnLayerGuids(
  * beyond them is claimed instead and the counter steps over it (`claimNewGuid`).
  */
 export function firstUnclaimedLocalId(graph: SceneGraph, reservedIds: Iterable<string>): number {
-  const ids = [
-    ...reservedIds,
-    ...savedPropertyCopyIds(graph),
-    ...missingComponentIds(graph),
-    ...graph.variables.keys()
-  ]
+  const ids = [...reservedIds, ...savedPropertyCopyIds(graph), ...variableResourceIds(graph)]
   for (const node of graph.nodes.values()) ids.push(node.source.id || node.id)
-  for (const [collectionId, collection] of graph.variableCollections)
-    appendAll(ids, [collectionId, ...collection.modes.map((mode) => mode.modeId)])
   let last = 0
   for (const id of ids) {
     const guid = parseGuidOrNull(id)
@@ -334,6 +326,7 @@ export interface FigExportSetup {
   internalCanvasGuid: GUID | null
   nodeIdToGuid: Map<string, GUID>
   assignedGuidValues: Set<string>
+  missingComponents: ReadonlySet<string>
   varIdToGuid: Map<string, GUID>
   modeIdToGuid: Map<string, GUID>
   propertyIdToGuid: Map<string, GUID>
@@ -346,7 +339,7 @@ export interface FigExportSetup {
 }
 
 export interface FigExportSetupOptions {
-  /** Saved identities on pages that may not be loaded; new variable IDs must not claim them. */
+  /** Saved identities on pages that may not be loaded, which nothing else may claim. */
   archiveRecordIds?: readonly string[]
   /** The first local ID a new GUID may take, above every GUID the target archive holds. */
   nextLocalId?: number
@@ -409,6 +402,13 @@ export async function prepareFigExport(
     localIdCounter.value,
     firstUnclaimedLocalId(graph, [...propertyIds, ...assignedGuidValues]),
     options.nextLocalId ?? 0
+  )
+  const missingComponents = claimMissingComponentGuids(
+    graph,
+    assignedGuidValues,
+    propertyIds,
+    archiveRecordIds,
+    options.recordOwners
   )
   const [wholePropertyIds, laterPropertyIds] = partitionWholePropertyIds(propertyIds)
   assignComponentPropertyGuids(
@@ -480,6 +480,7 @@ export async function prepareFigExport(
     internalCanvasGuid,
     nodeIdToGuid,
     assignedGuidValues,
+    missingComponents,
     varIdToGuid,
     modeIdToGuid,
     propertyIdToGuid,
@@ -498,6 +499,7 @@ export function figExportRecordOptions(setup: FigExportSetup) {
     fontDigestMap: setup.fontDigestMap,
     varIdToGuid: setup.varIdToGuid,
     assignedGuidValues: setup.assignedGuidValues,
+    missingComponents: setup.missingComponents,
     componentPropertyDefinitionsById: setup.componentPropertyDefinitionsById,
     modeIdToGuid: setup.modeIdToGuid,
     propertyIdToGuid: setup.propertyIdToGuid,

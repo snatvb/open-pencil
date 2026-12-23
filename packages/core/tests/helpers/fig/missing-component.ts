@@ -74,15 +74,44 @@ export const records = [
   { guid: guid(31), type: 'SYMBOL', name: 'Star', ...box(16, 16), ...childOf(1, '$') }
 ] as NodeChange[]
 
-export async function opened(source: NodeChange[] = records): Promise<Editor> {
-  const graph = await parseFigFile(archiveOfRecords(source))
+const editors: Editor[] = []
+
+export function editorOf(graph: SceneGraph): Editor {
+  const editor = createEditor({ graph })
+  editors.push(editor)
+  return editor
+}
+
+export function disposeEditors(): void {
+  for (const editor of editors.splice(0)) {
+    editor.dispose()
+  }
+}
+
+export async function opened(
+  source: NodeChange[] = records,
+  blobs: Uint8Array[] = []
+): Promise<Editor> {
+  const graph = await parseFigFile(archiveOfRecords(source, blobs))
   populateAllFigPages(graph)
-  return createEditor({ graph })
+  return editorOf(graph)
+}
+
+export async function pasteInto(target: Editor, source: Editor, name: string): Promise<void> {
+  source.select([layer(source.graph, name).id])
+  const { snapshot } = await source.prepareCopy()
+  if (!snapshot) {
+    throw new Error('No snapshot')
+  }
+  target.select([])
+  await target.pasteSnapshot(snapshot)
 }
 
 export function layer(graph: SceneGraph, name: string, within = graph.rootId): SceneNode {
   const found = graph.flattenTree(within).find(({ node }) => node.name === name)
-  if (!found) throw new Error(`No layer ${name}`)
+  if (!found) {
+    throw new Error(`No layer ${name}`)
+  }
   return found.node
 }
 
@@ -98,7 +127,9 @@ export async function written(graph: SceneGraph): Promise<NodeChange[]> {
 
 export function record(changes: readonly NodeChange[], name: string): NodeChange {
   const found = changes.find((change) => change.name === name)
-  if (!found) throw new Error(`No record ${name}`)
+  if (!found) {
+    throw new Error(`No record ${name}`)
+  }
   return found
 }
 

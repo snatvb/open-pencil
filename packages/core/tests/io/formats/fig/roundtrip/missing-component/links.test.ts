@@ -1,10 +1,11 @@
-import { beforeAll, describe, expect, test } from 'bun:test'
+import { afterEach, beforeAll, describe, expect, test } from 'bun:test'
 
 import {
   adjustedIconGeometry,
   adjustedIconLabel,
-  box,
   componentsNamed,
+  disposeEditors,
+  editorOf,
   iconData,
   INSIDE_ICON,
   layer,
@@ -14,17 +15,18 @@ import {
   records,
   written
 } from '#core-tests/helpers/fig/missing-component'
+import { rebuildGraph } from '#core-tests/helpers/history/storable'
 
-import { createEditor, type Editor } from '@open-pencil/core'
+import type { Editor } from '@open-pencil/core'
+import { parseFigmaClipboard } from '@open-pencil/fig/clipboard'
 import { symbolDataOf } from '@open-pencil/fig/instance-overrides'
 import { initCodec, type NodeChange } from '@open-pencil/kiwi/fig/codec'
+import { guidToString } from '@open-pencil/kiwi/fig/guid'
 import { SceneGraph } from '@open-pencil/scene-graph'
 import { guid } from '@open-pencil/test-support/fig/guid'
-import { childOf, pageRecords } from '@open-pencil/test-support/fig/page'
-
-import { firstUnclaimedLocalId } from '#core/io/formats/fig/export/setup'
 
 beforeAll(initCodec)
+afterEach(disposeEditors)
 
 describe('a full save of instances whose component the file lacks', () => {
   test('writes the component, scale, and values each was read with', async () => {
@@ -104,6 +106,15 @@ describe('a full save of instances whose component the file lacks', () => {
         graph.variableCollections.delete(id)
         graph.addCollection({ ...collection, id: '99:1' })
       }
+    ],
+    [
+      'a variable',
+      (graph) => {
+        const collection = graph.createCollection('Unrelated')
+        const { id, ...variable } = graph.createVariable('Unrelated', 'BOOLEAN', collection.id)
+        graph.removeVariable(id)
+        graph.addVariable({ ...variable, id: '99:1' })
+      }
     ]
   ]
   for (const [taker, take] of takers) {
@@ -113,22 +124,6 @@ describe('a full save of instances whose component the file lacks', () => {
       expect(componentsNamed(await written(graph), 'Icon')).toEqual([undefined])
     })
   }
-})
-
-test('no new record takes the GUID of a missing component', async () => {
-  const records = [
-    ...pageRecords(),
-    {
-      guid: guid(10),
-      type: 'INSTANCE',
-      name: 'Icon',
-      symbolData: { symbolID: guid(5000) },
-      ...box(16, 16),
-      ...childOf(1, '!')
-    }
-  ] as NodeChange[]
-  const { graph } = await opened(records)
-  expect(firstUnclaimedLocalId(graph, [])).toBeGreaterThan(5000)
 })
 
 describe('copies of an instance whose component the file lacks', () => {
@@ -207,11 +202,27 @@ describe('copies of an instance whose component the file lacks', () => {
     expect(await assignmentsWritten(graph)).toEqual([undefined, undefined])
   })
 
+  test('keep no saved value the component dropped before the instance was made', async () => {
+    const { graph } = await opened()
+    const badge = layer(graph, 'Badge')
+    graph.updateNode(layer(graph, 'Adjusted icon', badge.id).id, {
+      componentPropertyAssignments: {}
+    })
+    const made = graph.createInstance(badge.id, graph.getPages()[0].id)
+    if (!made) {
+      throw new Error('No instance')
+    }
+    graph.detachInstance(made.id)
+    expect(await assignmentsWritten(graph)).toEqual([undefined, undefined])
+  })
+
   test('keep naming it when pasted in the same document', async () => {
     const editor = await opened()
     editor.select([inPlacedBadge(editor.graph).id])
     const { snapshot } = await editor.prepareCopy()
-    if (!snapshot) throw new Error('No snapshot')
+    if (!snapshot) {
+      throw new Error('No snapshot')
+    }
     editor.select([])
     await editor.pasteSnapshot(snapshot)
     expect(componentsNamed(await written(editor.graph), 'Adjusted icon')).toEqual([
@@ -220,12 +231,34 @@ describe('copies of an instance whose component the file lacks', () => {
     ])
   })
 
+  test('leave no bytes of the missing component on the Figma clipboard', async () => {
+    const outline = new Uint8Array([222, 173, 190, 239])
+    const outlined = records.map((change) =>
+      change.name === 'Page icon'
+        ? {
+            ...change,
+            derivedSymbolData: [
+              {
+                guidPath: { guids: [INSIDE_ICON] },
+                fillGeometry: [{ windingRule: 'NONZERO', commandsBlob: 0 }]
+              }
+            ]
+          }
+        : change
+    )
+    const editor = await opened(outlined, [outline])
+    editor.select([layer(editor.graph, 'Page icon').id])
+    const copied = await parseFigmaClipboard((await editor.prepareCopy()).html)
+    expect(copied?.nodes.map(({ name }) => name)).toContain('Page icon')
+    expect(copied?.blobs).toEqual([])
+  })
+
   for (const name of ['Badge', 'Page icon']) {
     test(`paste into another document from ${name}, naming no component there`, async () => {
       const editor = await opened()
       editor.select([layer(editor.graph, name).id])
       const { html } = await editor.prepareCopy()
-      const target = createEditor({ graph: new SceneGraph() })
+      const target = editorOf(new SceneGraph())
       await target.pasteFromHTML(html)
       const icons = target.graph
         .flattenTree(target.graph.rootId)
@@ -237,3 +270,19 @@ describe('copies of an instance whose component the file lacks', () => {
     })
   }
 })
+
+for (const order of ['after', 'before']) {
+  test(`a layer written ${order} it takes no missing component's GUID from its own file`, async () => {
+    const { graph } = await opened()
+    const page = graph.getPages()[0]
+    const clash = graph.createNode('RECTANGLE', page.id, { name: 'Clash' })
+    graph.updateNode(clash.id, { source: { ...clash.source, id: guidToString(LIBRARY_ICON) } })
+    if (order === 'before') {
+      graph.insertChildAt(clash.id, page.id, 0)
+    }
+    // A document no file was opened into, as in a room, has no saved records to keep GUIDs for.
+    const changes = await written(rebuildGraph(graph))
+    expect(record(changes, 'Clash').guid).not.toEqual(LIBRARY_ICON)
+    expect(componentsNamed(changes, 'Page icon')).toEqual([LIBRARY_ICON])
+  })
+}

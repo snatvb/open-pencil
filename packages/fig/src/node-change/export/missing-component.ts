@@ -11,7 +11,6 @@ import type { GUID } from '@open-pencil/scene-graph/primitives'
 
 import type { SceneNodeToKiwiContext } from './context'
 
-/** The GUIDs instances and the swaps inside them name missing components by. */
 export function missingComponentIds(graph: SceneGraph): string[] {
   const ids: string[] = []
   const add = (component: GUID | undefined) => {
@@ -29,18 +28,15 @@ export function missingComponentIds(graph: SceneGraph): string[] {
 }
 
 /** In another document the GUID can belong to an unrelated layer, which no instance must show. */
-function isStillMissing({ graph, assignedGuidValues }: SceneNodeToKiwiContext, component: GUID) {
-  const id = guidToString(component)
-  return !graph.getNode(id) && !assignedGuidValues?.has(id)
+function isStillMissing({ missingComponents }: SceneNodeToKiwiContext, component: GUID): boolean {
+  return missingComponents?.has(guidToString(component)) ?? false
 }
 
-/** Whether a layer is written as an instance of the missing component its file named. */
 export function namesMissingComponent(context: SceneNodeToKiwiContext, node: SceneNode): boolean {
   const component = savedMissingComponentId(node)
   return component !== undefined && isStillMissing(context, component)
 }
 
-/** The missing component the owner of a nested instance that shows none swapped in. */
 export function missingComponentSwappedIn(
   context: SceneNodeToKiwiContext,
   nested: SceneNode
@@ -51,7 +47,6 @@ export function missingComponentSwappedIn(
   return component && isStillMissing(context, component) ? component : undefined
 }
 
-/** The symbol data a missing component's instance saved, at the scale the layer has now. */
 export function atLayerScale(node: SceneNode, saved: SymbolData): SymbolData {
   if (saved.uniformScaleFactor === undefined && node.componentScale === 1) {
     return saved

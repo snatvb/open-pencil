@@ -14,7 +14,6 @@ import { isGuid } from './overrides/missing-swap'
 /** What Figma derived for the layers of one component, which another component does not have. */
 const DERIVED_FIELDS = ['derivedSymbolData', 'derivedSymbolDataLayoutVersion'] as const
 
-/** The saved fields of an instance's record that say which component it shows, and how. */
 export const MISSING_COMPONENT_FIELDS = [
   'symbolData',
   'componentPropAssignments',
@@ -34,7 +33,6 @@ function savedInstanceFields(node: SceneNode): SavedInstanceFields {
     : {}
 }
 
-/** The GUID of the missing component an instance's own record names. */
 export function savedMissingComponentId(node: SceneNode): GUID | undefined {
   const { symbolData } = savedInstanceFields(node)
   return isRecord(symbolData) && isGuid(symbolData.symbolID) ? symbolData.symbolID : undefined
@@ -60,7 +58,6 @@ export function shownMissingComponentId(graph: SceneGraph, instance: SceneNode):
   return undefined
 }
 
-/** Leaves a copy without a component and without the layers it brought. */
 export function showNoComponent(graph: SceneGraph, copy: SceneNode): void {
   for (const layer of graph.getChildren(copy.id)) {
     graph.deleteNode(layer.id)
@@ -88,7 +85,9 @@ export function adoptedMissingComponent(
   const saved = layer ? savedInstanceFields(layer) : {}
   const isSwapped = !layer || !isEqual(symbolID, savedMissingComponentId(layer))
   const hasOwnValues =
-    !layer || !isEqual(copy.componentPropertyAssignments, layer.componentPropertyAssignments)
+    !layer ||
+    layer.source.editedFields.includes('componentPropertyAssignments') ||
+    !isEqual(copy.componentPropertyAssignments, layer.componentPropertyAssignments)
   const kept = omit(saved, [
     ...(isSwapped ? DERIVED_FIELDS : []),
     ...(hasOwnValues ? (['componentPropAssignments'] as const) : [])
