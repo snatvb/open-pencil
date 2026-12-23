@@ -143,3 +143,20 @@ for (const placed of ['nested', 'top'] as const) {
     expect(hostLabel(reopened).text).toBe('Typed')
   })
 }
+
+for (const placed of ['nested', 'top'] as const) {
+  test(`text typed on a bound ${placed} instance stays on it when a layer of the saved variant is copied too`, async () => {
+    const { graph } = await copiedHost(placed, 'Typed')
+    const named = (name: string, within = graph.rootId) =>
+      expectDefined(graph.flattenTree(within).find(({ node }) => node.name === name)).node
+    const editor = createEditor({ graph })
+    editor.select([named('Label', named('Size=small').id).id, named('Host').id])
+    const { snapshot } = await editor.prepareCopy()
+    const target = new SceneGraph()
+    await createEditor({ graph: target }).pasteSnapshot(expectDefined(snapshot))
+    expect(hostLabel(target).text).toBe('Typed')
+
+    const reopened = await parseFigFile((await exportFigFile(target)).slice().buffer)
+    expect(hostLabel(reopened).text).toBe('Typed')
+  })
+}
