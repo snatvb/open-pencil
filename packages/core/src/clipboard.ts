@@ -3,6 +3,7 @@ import {
   encodeFigmaClipboard,
   type FigmaClipboardAssetType
 } from '@open-pencil/fig/clipboard'
+import { symbolOverridesOf } from '@open-pencil/fig/instance-overrides'
 import {
   FigBlobTable,
   figmaLineHeight,
@@ -16,6 +17,7 @@ import {
 } from '@open-pencil/fig/node-change'
 import type { GUID } from '@open-pencil/kiwi/fig'
 import { initCodec, type NodeChange as KiwiNodeChange } from '@open-pencil/kiwi/fig/codec'
+import { guidToString } from '@open-pencil/kiwi/fig/guid'
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import {
   collectionAssetKey,
@@ -146,6 +148,16 @@ function keyRenumberedCopies(
   }
 }
 
+/** A swap kept as its file saved it can name a component the copy lacks, which a paste reports. */
+function dropSwapsToUncopiedComponents(nodeChanges: KiwiNodeChange[]): void {
+  const copied = new Set(nodeChanges.flatMap(({ guid }) => (guid ? [guidToString(guid)] : [])))
+  for (const override of nodeChanges.flatMap(symbolOverridesOf)) {
+    if (override.overriddenSymbolID && !copied.has(guidToString(override.overriddenSymbolID))) {
+      delete override.overriddenSymbolID
+    }
+  }
+}
+
 async function writeFigmaClipboardHTML(
   nodes: SceneNode[],
   graph: SceneGraph,
@@ -227,12 +239,14 @@ async function writeFigmaClipboardHTML(
   }
 
   const dependencies = new Map<string, SceneNode>()
-  const selected = new Set<string>()
-  const mark = (node: SceneNode): void => {
-    selected.add(node.id)
-    for (const child of graph.getChildren(node.id)) mark(child)
-  }
-  for (const node of nodes) mark(node)
+  const layersWithin = (roots: Iterable<SceneNode>): Set<string> =>
+    new Set(
+      [...roots].flatMap((root) => [
+        root.id,
+        ...graph.flattenTree(root.id).map(({ node }) => node.id)
+      ])
+    )
+  const selected = layersWithin(nodes)
   // An instance of a variant brings the variant's whole set, which defines the properties the
   // variant's copies link to, with every variant beneath it, as Figma copies one (desktop 126).
   const dependencyOf = (component: SceneNode): SceneNode => {
@@ -284,7 +298,10 @@ async function writeFigmaClipboardHTML(
     })
   // A set brought for an instance writes every variant beneath it, a copied one too, which
   // takes new GUIDs there as Figma gives it (desktop 126), since the page already has its own.
-  const dependencyGuids = new Map([...nodeIdToGuid].filter(([id]) => !selected.has(id)))
+  const inDependencies = layersWithin(dependencies.values())
+  const dependencyGuids = new Map(
+    [...nodeIdToGuid].filter(([id]) => !selected.has(id) || !inDependencies.has(id))
+  )
   const isWrittenWithDependency = ({ parentId }: SceneNode) => {
     const holder =
       parentId &&
@@ -332,7 +349,11 @@ async function writeFigmaClipboardHTML(
   // A connector copied before a layer its end joins is joined to it now that both have GUIDs.
   relinkConnectorEnds(nodeChanges, graph, nodeIdToGuid)
   // A connector in a dependency joins the copies written beside it there, not the page's.
-  relinkConnectorEnds(nodeChanges, graph, dependencyGuids)
+  relinkConnectorEnds(
+    nodeChanges,
+    graph,
+    new Map([...dependencyGuids].filter(([id]) => inDependencies.has(id)))
+  )
   // Pair each text record with the node it was written from; instance content and slot
   // content are not emitted in traversal order.
   const textById = new Map(exportedTextNodes.map((node) => [node.id, node]))
@@ -347,6 +368,7 @@ async function writeFigmaClipboardHTML(
     if (!source) continue
     change.lineHeight = figmaLineHeight(source.lineHeight)
   }
+  dropSwapsToUncopiedComponents(nodeChanges)
   embedClipboardImages(nodeChanges, blobs, graph.images)
   return encodeFigmaClipboard(nodeChanges, blobs.blobs, randomInt(), assetType)
 }
