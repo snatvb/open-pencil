@@ -42,7 +42,8 @@ export interface OverrideScope {
 
 /**
  * What the owner records for a layer: each field with the value it holds, as overrides hold
- * them, without the swap, which the new copy gets by being switched again.
+ * them, without a swap to a component the document has, which the new copy gets by being switched
+ * again.
  */
 interface KeptOverrides {
   fields: Map<string, unknown>
