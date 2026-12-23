@@ -40,6 +40,20 @@ import { copyProp, updateSyncedProps, withSyncedStyleBindings } from './synced-f
 
 export { canCreateInstance, createsComponentCycle, cycleSafeParent } from './cycles'
 export {
+  canHoldMainComponents,
+  canMoveLayerInto,
+  isComponentOrSet,
+  layerSafeParent,
+  mainSafeParent,
+  outermostMainComponents
+} from './main-placement'
+export {
+  createInstanceLike,
+  shownMainComponent,
+  turnComponentsIntoFrames,
+  turnCopiesIntoInstances
+} from './component-copies'
+export {
   deleteKeepingUsedMainComponents,
   keepUsedMainComponents,
   unusedKeptComponents,

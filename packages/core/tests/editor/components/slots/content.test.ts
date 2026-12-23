@@ -4,7 +4,12 @@ import { disposeEditors, openEditor } from '#core-tests/helpers/open-editor'
 
 import type { Editor } from '@open-pencil/core'
 import type { SceneNode } from '@open-pencil/scene-graph'
-import { ownsSlotContent, slotPropertyId } from '@open-pencil/scene-graph/slots'
+import {
+  claimSlotContent,
+  ownsSlotContent,
+  slotPropertyId,
+  slotScope
+} from '@open-pencil/scene-graph/slots'
 import { expectDefined } from '@open-pencil/test-support/assert'
 
 afterEach(disposeEditors)
@@ -40,6 +45,16 @@ const names = (editor: Editor, node: SceneNode) =>
 
 type SlotScene = ReturnType<typeof setup>
 
+/** Puts a main component where the editor refuses one, as a room shared with an older build can. */
+function putMainInSlot({ graph }: Editor, main: SceneNode, slot: SceneNode): void {
+  const scope = slotScope(graph, slot.id)
+  if (scope.kind !== 'slot') {
+    throw new Error('Expected a slot')
+  }
+  claimSlotContent(graph, scope)
+  graph.reparentNode(main.id, slot.id)
+}
+
 test.each<{ name: string; empty: (scene: SlotScene) => unknown }>([
   { name: 'resetting', empty: ({ editor, slot }) => editor.resetSlot(slot.id) },
   { name: 'clearing', empty: ({ editor, slot }) => editor.clearSlot(slot.id) },
@@ -52,7 +67,7 @@ test.each<{ name: string; empty: (scene: SlotScene) => unknown }>([
   const { editor, pageId, instance, slot } = scene
   const main = editor.graph.createNode('COMPONENT', pageId, { name: 'Pebble' })
   const use = expectDefined(editor.graph.createInstance(main.id, pageId))
-  editor.reparentNodes([main.id], slot.id)
+  putMainInSlot(editor, main, slot)
   empty(scene)
   expect(editor.graph.getNode(main.id)?.deletedFrom.slice(0, 2)).toEqual([pageId, instance.id])
   expect(editor.graph.getNode(use.id)?.componentId).toBe(main.id)
@@ -83,7 +98,7 @@ test('a swap deletes a slot component whose only instance sits in another droppe
   const [head, foot] = graph.getChildren(instance.id)
   const main = graph.createNode('COMPONENT', page, { name: 'Pebble' })
   const use = expectDefined(graph.createInstance(main.id, page))
-  editor.reparentNodes([main.id], head.id)
+  putMainInSlot(editor, main, head)
   editor.reparentNodes([use.id], foot.id)
   graph.swapInstanceComponent(instance.id, item.id)
   expect(graph.getNode(use.id)).toBeUndefined()

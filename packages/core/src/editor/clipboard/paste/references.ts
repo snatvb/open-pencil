@@ -11,8 +11,6 @@ import { remapInstanceOverrideState } from '@open-pencil/scene-graph/instances/o
 
 import type { ClipboardNodeTree } from '#core/editor/clipboard/snapshot'
 
-import { clipboardLayers } from './dependencies'
-
 export interface PastedTree {
   readonly root: ClipboardNodeTree
   readonly layers: ReadonlyMap<string, ClipboardNodeTree>
@@ -33,8 +31,13 @@ interface PasteIdentity {
   readonly swapProperty: (propertyId: string) => boolean
 }
 
-export function pastedTree(root: ClipboardNodeTree): PastedTree {
-  const layers = new Map(clipboardLayers(root).map((layer) => [layer.id, layer]))
+export function pastedTree(
+  root: ClipboardNodeTree,
+  pastedAsInstances: ReadonlyMap<string, string> = new Map()
+): PastedTree {
+  const createdLayers = (layer: ClipboardNodeTree): ClipboardNodeTree[] =>
+    pastedAsInstances.has(layer.id) ? [] : [layer, ...(layer.children ?? []).flatMap(createdLayers)]
+  const layers = new Map(createdLayers(root).map((layer) => [layer.id, layer]))
   return { root, layers, pastedIds: new Map() }
 }
 

@@ -10,7 +10,7 @@ import { reapplyInstanceComponentProperties } from '#core/editor/components/prop
 import { recordEdit } from '#core/editor/history/edit'
 import type { EditorContext } from '#core/editor/types'
 
-import { addVariant, appendVariant } from './add'
+import { addVariant, appendVariant, canAddVariant } from './add'
 import {
   addPropertyDefinition,
   removePropertyDefinition,
@@ -220,6 +220,7 @@ export function createVariantActions(ctx: EditorContext) {
     switchInstanceVariant,
     variantsToLoad,
     loadSavedVariants: (variantIds: readonly string[]) => loadSavedVariants(ctx.graph, variantIds),
+    canAddVariant: (nodeId: string) => canAddVariant(ctx.graph, nodeId),
     addVariant: (nodeId: string) => addVariant(ctx, nodeId),
     getVariantOptions: (componentSetId: string, propertyId: string) =>
       getVariantOptions(ctx.graph, componentSetId, propertyId),
