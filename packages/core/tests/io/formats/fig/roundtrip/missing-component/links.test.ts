@@ -26,7 +26,7 @@ import { SceneGraph } from '@open-pencil/scene-graph'
 import { guid } from '@open-pencil/test-support/fig/guid'
 import { childOf, pageRecords } from '@open-pencil/test-support/fig/page'
 
-import { firstUnclaimedLocalId } from '#core/io/formats/fig/export/setup'
+import { firstUnclaimedLocalId } from '#core/io/formats/fig/export/guids'
 
 beforeAll(initCodec)
 afterEach(disposeEditors)

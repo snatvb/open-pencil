@@ -36,9 +36,9 @@ import {
   firstUnclaimedLocalId,
   layerSourceGuids,
   partitionWholePropertyIds,
-  renamedBehaviourPluginData,
   renumberLayersNamedAsMissing
-} from '#core/io/formats/fig/export/setup'
+} from '#core/io/formats/fig/export/guids'
+import { renamedBehaviourPluginData } from '#core/io/formats/fig/export/setup'
 import {
   appendVariableNodeChanges,
   assignSharedStyleGuids,
