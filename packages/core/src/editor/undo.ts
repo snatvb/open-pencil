@@ -10,6 +10,7 @@ import type { ResizeSnapshot } from '@open-pencil/scene-graph/resize'
 import { textAutoResizeChanges } from '#core/layout/text/auto-resize'
 
 import { assertNodeEditable } from './capabilities'
+import { prepareSlotEdits } from './components/slots'
 import { type DocumentChange } from './history/document-change'
 import {
   recordEdit as recordEditIn,
@@ -134,8 +135,24 @@ export function createUndoActions(ctx: EditorContext) {
     recordLayerStates(ctx, { label: 'Move' }, previous)
   }
 
+  function claimSlotsHolding(layerIds: readonly string[]) {
+    for (const id of layerIds) {
+      const parentId = ctx.graph.getNode(id)?.parentId
+      if (parentId) {
+        prepareSlotEdits(ctx, [parentId])
+      }
+    }
+  }
+
+  /**
+   * Records the copies a drag left, as one step with the claim of any slot they stay in. The claim
+   * comes last, so undo ends by selecting `previousSelection`.
+   */
   function commitDuplicateMove(rootIds: string[], previousSelection: Set<string>) {
-    pushCreatedSubtreesUndo(ctx, 'Duplicate', rootIds, previousSelection)
+    ctx.undo.runBatch('Duplicate', () => {
+      pushCreatedSubtreesUndo(ctx, 'Duplicate', rootIds, previousSelection)
+      claimSlotsHolding(rootIds)
+    })
   }
 
   function commitResize(nodeId: string, original: ResizeOriginal) {
