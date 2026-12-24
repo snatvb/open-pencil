@@ -80,6 +80,30 @@ function copiesAsInstance(graph: SceneGraph, componentId: string, parentId: stri
 }
 
 /**
+ * Puts instances in `clone`, a clone of `source`, in place of the copies of components an instance
+ * shows in `source`, as copying them on their own gives.
+ */
+function showComponentsInCopy(graph: SceneGraph, source: SceneNode, clone: SceneNode): void {
+  if (source.type === 'INSTANCE') {
+    return
+  }
+  const clonedChildren = graph.getChildren(clone.id)
+  for (const [index, child] of graph.getChildren(source.id).entries()) {
+    const main = shownMainComponent(graph, child)
+    if (!main) {
+      showComponentsInCopy(graph, child, clonedChildren[index])
+      continue
+    }
+    const overrides = shownCopyOverrides(graph, child, main)
+    const instance = createInstanceLike(graph, main.id, clone.id, child, overrides)
+    if (instance) {
+      graph.deleteNode(clonedChildren[index].id)
+      graph.insertChildAt(instance.id, clone.id, index)
+    }
+  }
+}
+
+/**
  * A copy of the layer under the same parent, keeping its name as Figma does. A main component
  * outside a component set duplicates as an instance of itself, and the copy of one an instance
  * shows as an instance of the main component with what is overridden on it.
@@ -98,7 +122,11 @@ export function duplicateNode(
   if (copiesAsInstance(ctx.graph, node.id, parentId)) {
     return ctx.graph.createInstance(node.id, parentId, { name: node.name, ...position })
   }
-  return ctx.graph.cloneTree(node.id, parentId, { name: node.name, ...position })
+  const clone = ctx.graph.cloneTree(node.id, parentId, { name: node.name, ...position })
+  if (clone) {
+    showComponentsInCopy(ctx.graph, node, clone)
+  }
+  return clone
 }
 
 export function createClipboardActions(ctx: EditorContext) {

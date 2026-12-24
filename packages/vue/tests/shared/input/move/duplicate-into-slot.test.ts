@@ -41,7 +41,7 @@ function setup(layoutMode: 'NONE' | 'VERTICAL') {
       'slot'
     )
   const names = () => graph.getChildren(slot().id).map(({ name }) => name)
-  return { h, slot, names }
+  return { h, body, slot, names }
 }
 
 function altDrag({ id }: SceneNode, to: [number, number]) {
@@ -74,6 +74,27 @@ describe('Alt dragging a layer of a slot its instance has not edited', () => {
     expect(names().toSorted()).toEqual(['Lamp', 'Lamp', 'Tray'])
     expect(ownsSlotContent(editor.graph, slot())).toBe(true)
     expect([...editor.state.selectedIds]).toEqual([copyId])
+  })
+
+  test('a component the slot shows in a frame is an instance of it in the copy', () => {
+    const { h, body, slot } = setup('NONE')
+    const { graph } = editor
+    const frame = h.node('FRAME', body.id, { name: 'Shelf', x: 120, y: 20 })
+    const main = h.node('COMPONENT', frame.id, { name: 'Cup' })
+    h.node('RECTANGLE', frame.id, { name: 'Edge' })
+    graph.syncInstances(expectDefined(body.parentId))
+    const shelves = () => graph.getChildren(slot().id).filter(({ name }) => name === 'Shelf')
+
+    altDrag(expectDefined(shelves()[0], 'shelf'), [360, 150])
+
+    const contents = shelves().map(({ id }) =>
+      graph.getChildren(id).map(({ name, type, componentId }) => [name, type, componentId])
+    )
+    const shown = [
+      ['Cup', 'INSTANCE', main.id],
+      ['Edge', 'RECTANGLE', null]
+    ]
+    expect(contents).toEqual([shown, shown])
   })
 
   test('a drag that ends where it began leaves the slot to its component', () => {
