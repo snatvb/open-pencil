@@ -30,7 +30,7 @@ import type {
   FigmaVectorNode
 } from './node-types'
 import { INTERNAL_ID, type FigmaNodeProxy } from './proxy'
-import { assertMainsStayOutOfInstances } from './slots'
+import { assertMainsStayOutOfInstances, prepareSlotReplacement } from './slots'
 import { combineComponentsAsVariants } from './variants'
 
 /** The scene graph ID of a node a script passes, a Figma node or one of the API's proxies. */
@@ -68,18 +68,26 @@ export abstract class FigmaStructureMethods extends FigmaCreateMethods {
     parent: (BaseNode & ChildrenMixin) | FigmaNodeProxy,
     index?: number
   ): FigmaGroupNode {
+    if (nodes.length === 0) {
+      throw new Error('Need at least 1 node to group')
+    }
     const graph = graphOf(this)
-    const parentId = nodeIdOf(parent)
+    const target = sceneNodeOf(graph, parent)
     const members = nodes.map((node) => sceneNodeOf(graph, node))
-    assertMainsStayOutOfInstances(graph, parentId, members, 'group')
-    const groupNode = wrapNodes(graph, 'GROUP', members, parentId, index)
+    assertMainsStayOutOfInstances(graph, target.id, members, 'group')
+    prepareSlotReplacement(graph, target, members, 'group')
+    const groupNode = wrapNodes(graph, 'GROUP', members, target.id, index)
     return this.wrapNode(groupNode.id) as FigmaGroupNode
   }
 
   ungroup(node: FigmaNodeProxy): FigmaNodeProxy[]
   ungroup(node: SceneNode & ChildrenMixin): Array<SceneNode>
   ungroup(node: (SceneNode & ChildrenMixin) | FigmaNodeProxy): Array<SceneNode> | FigmaNodeProxy[] {
-    const children = ungroupNode(graphOf(this), nodeIdOf(node)) ?? []
+    const graph = graphOf(this)
+    const container = sceneNodeOf(graph, node)
+    const parent = container.parentId ? graph.getNode(container.parentId) : undefined
+    if (parent) prepareSlotReplacement(graph, parent, graph.getChildren(container.id), 'ungroup')
+    const children = ungroupNode(graph, container.id) ?? []
     return children.map((id) => this.wrapNode(id))
   }
 
@@ -128,13 +136,15 @@ export abstract class FigmaStructureMethods extends FigmaCreateMethods {
   ): FigmaBooleanOperationNode {
     if (nodes.length < 2) throw new Error('Need at least 2 nodes for boolean operation')
     const graph = graphOf(this)
-    const parentId = nodeIdOf(parent)
+    const method = operation.toLowerCase()
+    const target = sceneNodeOf(graph, parent)
     const members = nodes.map((node) => sceneNodeOf(graph, node))
-    assertMainsStayOutOfInstances(graph, parentId, members, operation.toLowerCase())
+    assertMainsStayOutOfInstances(graph, target.id, members, method)
+    prepareSlotReplacement(graph, target, members, method)
     const { node: group } = createBooleanOperation(
       graph,
       members,
-      parentId,
+      target.id,
       operation,
       index,
       booleanOperationPaints(operation, members, 'script'),
@@ -234,17 +244,18 @@ export abstract class FigmaStructureMethods extends FigmaCreateMethods {
   ): FigmaVectorNode {
     if (nodes.length === 0) throw new Error('Need at least 1 node to flatten')
     const graph = graphOf(this)
-    const parentId = nodeIdOf(parent ?? this.currentPage)
+    const target = sceneNodeOf(graph, parent ?? this.currentPage)
     const sourceNodes: CoreSceneNode[] = []
     for (const node of nodes) {
       const raw = graph.getNode(nodeIdOf(node))
       if (!raw) throw new Error('Node not found')
       sourceNodes.push(raw)
     }
-    const vector = flattenSceneNodes(graph, this.renderer, sourceNodes, parentId)
-    if (index != null) graph.insertChildAt(vector.id, parentId, index)
-    for (const node of nodes) {
-      graph.deleteNode(nodeIdOf(node))
+    prepareSlotReplacement(graph, target, sourceNodes, 'flatten')
+    const vector = flattenSceneNodes(graph, this.renderer, sourceNodes, target.id)
+    if (index != null) graph.insertChildAt(vector.id, target.id, index)
+    for (const { id } of sourceNodes) {
+      graph.deleteNode(id)
     }
     return this.wrapNode(vector.id) as FigmaVectorNode
   }

@@ -112,6 +112,24 @@ export function prepareSlotInsertion(g: SceneGraph, parentId: string, method: st
 }
 
 /**
+ * Ready putting a new layer under `parent` in place of `members`, as grouping, a boolean, or
+ * flattening does: the locked part of an instance refuses it, and a slot on either side becomes
+ * the instance's own content.
+ */
+export function prepareSlotReplacement(
+  g: SceneGraph,
+  parent: SceneNode,
+  members: readonly SceneNode[],
+  method: string
+): void {
+  prepareSlotInsertion(g, parent.id, method)
+  for (const { parentId } of members) {
+    const source = parentId ? slotScope(g, parentId) : undefined
+    if (source?.kind === 'slot') claimSlot(g, source)
+  }
+}
+
+/**
  * Why `prepareSlotInsertion` would refuse new layers under `parentId`, or `null`, changing
  * nothing: for a tool that checks before work it cannot take back, such as a paid generation.
  */
