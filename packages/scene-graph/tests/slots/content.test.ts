@@ -7,7 +7,9 @@ import {
   instanceLayerId,
   isInstanceLayerId,
   migrateInstanceLayers,
+  overrideTarget,
   parseInstanceLayerId,
+  pathStartsWith,
   recordInstanceOverride,
   setLayerOverride
 } from '@open-pencil/scene-graph/instances'
@@ -21,6 +23,7 @@ import {
   slotPropertyId,
   slotScope
 } from '@open-pencil/scene-graph/slots'
+import { resetOverridePaths } from '@open-pencil/scene-graph/source-metadata'
 import { expectDefined } from '@open-pencil/test-support/assert'
 
 import { observeWrites } from '../helpers/observe'
@@ -354,8 +357,10 @@ describe('content an instance claimed', () => {
     const inner = graph.getChildren(nested.id)[0]
     graph.updateNode(inner.id, { opacity: 0.5 })
     recordInstanceOverride(graph, inner.id, ['opacity'])
+    const { owner, path } = expectDefined(overrideTarget(graph, inner))
 
     resetSlotContent(graph, scope)
+    expect(resetOverridePaths(owner).some((reset) => pathStartsWith(path, reset))).toBe(true)
     graph.updateNode(innerLayer.id, { opacity: 0.25 })
     graph.syncInstances(card.id)
 

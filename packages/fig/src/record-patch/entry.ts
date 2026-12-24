@@ -1,5 +1,5 @@
 import type { GUID } from '@open-pencil/kiwi/fig'
-import type { NodeChange } from '@open-pencil/kiwi/fig/codec'
+import type { NodeChange, VariableConsumptionEntry } from '@open-pencil/kiwi/fig/codec'
 import { guidToString } from '@open-pencil/kiwi/fig/guid'
 
 const VARIABLE_TYPES = new Set(['VARIABLE', 'VARIABLE_SET'])
@@ -7,6 +7,31 @@ const VARIABLE_TYPES = new Set(['VARIABLE', 'VARIABLE_SET'])
 /** A GUID as `session:local`, or undefined when there is none. */
 export function guidKey(guid: GUID | undefined): string | undefined {
   return guid ? guidToString(guid) : undefined
+}
+
+export const bindingsOf = (fields: Record<string, unknown>, map: string) =>
+  (fields[map] as { entries?: VariableConsumptionEntry[] } | undefined)?.entries ?? []
+
+export function isGuidLike(value: object): value is GUID {
+  return (
+    'sessionID' in value &&
+    'localID' in value &&
+    typeof value.sessionID === 'number' &&
+    typeof value.localID === 'number'
+  )
+}
+
+export function forEachGuid(value: unknown, visit: (id: GUID) => void): void {
+  if (!value || typeof value !== 'object' || ArrayBuffer.isView(value)) {
+    return
+  }
+  if (isGuidLike(value)) {
+    visit(value)
+    return
+  }
+  for (const item of Array.isArray(value) ? value : Object.values(value)) {
+    forEachGuid(item, visit)
+  }
 }
 
 /**

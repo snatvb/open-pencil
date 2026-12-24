@@ -31,6 +31,7 @@ import {
   type OverridePath
 } from '@open-pencil/scene-graph/instances/overrides'
 import { ownsSlotContent, slotPropertyId } from '@open-pencil/scene-graph/slots'
+import { markOverridesReset } from '@open-pencil/scene-graph/source-metadata'
 import { isStrokeSideWeightField, STROKE_LINE_KEYS } from '@open-pencil/scene-graph/strokes'
 import { effectBindingTarget, paintBindingTarget } from '@open-pencil/scene-graph/variables'
 
@@ -454,8 +455,11 @@ function resetInstanceOverrides(graph: SceneGraph, root: SceneNode): void {
   undoSwaps(graph, resetScope(graph, root))
   // Read again: putting a swap back builds the layers of the component it goes back to.
   const scope = resetScope(graph, root)
-  const owner = overrideTarget(graph, root)?.owner
-  if (owner) clearEdits(graph, scope, owner)
+  const target = overrideTarget(graph, root)
+  if (target) {
+    clearEdits(graph, scope, target.owner)
+    markOverridesReset(target.owner, [target.path])
+  }
   const copies = scope.instances.filter((instance) => isInstanceLayerId(instance.id))
   for (const instance of copies)
     if (instance !== root || !scope.placed) restoreAssignments(graph, instance)

@@ -3,9 +3,18 @@ import type { NodeChange } from '@open-pencil/kiwi/fig/codec'
 import { guidToString } from '@open-pencil/kiwi/fig/guid'
 import { orderKeyBetween } from '@open-pencil/scene-graph/order-keys'
 
-import { entryOf, isVariable, type RecordEntry } from './entry'
+import { symbolDataOf } from '../instance-overrides/types'
+import { entryOf, guidKey, isVariable, type RecordEntry } from './entry'
 import { patchedRecord, type FigRecordFieldPatch } from './fields'
+import { goneIds, type ReplacedRecord } from './gone'
 import { withRenamedProperties, type FigPropertyRename } from './property-names'
+import {
+  isWholeReset,
+  withInteractionsOf,
+  withoutResetOverrides,
+  type FigOverrideReset
+} from './reset'
+import { withUnreadFields } from './unread'
 
 /**
  * What an edited document changes in the archive it was opened from: the records to write, by
@@ -17,6 +26,8 @@ export interface FigRecordPatch {
   /** Changed fields of records the archive holds, merged into them. */
   fields?: FigRecordFieldPatch[]
   propertyRenames?: FigPropertyRename[]
+  swapped?: GUID[]
+  resets?: FigOverrideReset[]
   /** Blobs the records add; their indices continue after the archive's. */
   blobs: Uint8Array[]
   /** Dropped together with every record below them. */
@@ -118,38 +129,83 @@ function placeVariableRecords(
 }
 
 /**
- * Add the archive records whose fields or property names the patch changes to `written`, merged,
- * and return the records removed. A record an edit moved has left a removed parent; one it left
- * in place goes with it.
+ * The archive's records that the patch writes, each beside what takes its place: the patch's own
+ * record, or the archive's with the fields or property names the patch changes.
  */
-function writeFieldPatches<Value>(
+function replacedRecords<Value>(
   archive: ReadonlyArray<RecordEntry<Value>>,
-  patch: Pick<FigRecordPatch, 'fields' | 'propertyRenames' | 'removed'>,
-  written: Map<string, RecordEntry<NodeChange>>,
+  patch: Pick<FigRecordPatch, 'fields' | 'propertyRenames' | 'swapped' | 'resets'>,
+  removed: ReadonlySet<string>,
+  written: ReadonlyMap<string, RecordEntry<NodeChange>>,
   decode: (value: Value) => NodeChange
-): Set<string> {
+): Map<string, ReplacedRecord> {
   const fields = new Map((patch.fields ?? []).map((entry) => [guidToString(entry.guid), entry]))
   const renames = new Map(
     (patch.propertyRenames ?? []).map((entry) => [guidToString(entry.guid), entry.guidByReplacedId])
   )
-  const moved = [...fields].flatMap(([id, entry]) => ('parentIndex' in entry.set ? [id] : []))
-  const removed = removedRecords(archive, patch.removed, new Set([...written.keys(), ...moved]))
+  const swapped = new Set((patch.swapped ?? []).map(guidToString))
+  const resets = new Map((patch.resets ?? []).map((entry) => [guidToString(entry.guid), entry]))
+  const replaced = new Map<string, ReplacedRecord>()
   for (const entry of archive) {
-    if (!entry.id || written.has(entry.id) || removed.has(entry.id)) continue
+    if (!entry.id || removed.has(entry.id)) continue
+    const whole = written.get(entry.id)
     const changed = fields.get(entry.id)
     const renamed = renames.get(entry.id)
-    if (!changed && !renamed) continue
+    const reset = resets.get(entry.id)
+    if (!whole && !changed && !renamed && !reset) continue
     const record = decode(entry.value)
-    const merged = changed ? patchedRecord(record, changed) : record
-    const result = renamed ? withRenamedProperties(merged, renamed) : merged
-    if (result !== record) written.set(entry.id, entryOf(result))
+    const kept = reset ? withoutResetOverrides(record, reset.paths) : record
+    const saved = renamed ? withRenamedProperties(kept, renamed) : kept
+    if (whole) {
+      replaced.set(entry.id, { saved, written: whole.value, hasSwap: swapped.has(entry.id) })
+    } else if (changed) {
+      const patched = patchedRecord(kept, changed)
+      const result = renamed ? withRenamedProperties(patched, renamed) : patched
+      replaced.set(entry.id, { saved, written: result, hasSwap: true })
+    } else if (saved !== record || (reset && isWholeReset(reset))) {
+      replaced.set(entry.id, { saved, written: saved, hasSwap: false })
+    }
   }
-  return removed
+  return replaced
+}
+
+function shownComponent<Value>(
+  archive: ReadonlyArray<RecordEntry<Value>>,
+  written: ReadonlyMap<string, RecordEntry<NodeChange>>,
+  instance: NodeChange,
+  decode: (value: Value) => NodeChange
+): NodeChange | undefined {
+  const componentId = guidKey(symbolDataOf(instance)?.symbolID)
+  const component = archive.find(({ id }) => id !== undefined && id === componentId)
+  return component ? decode(component.value) : written.get(componentId ?? '')?.value
+}
+
+function completeWrittenRecords<Value>(
+  archive: ReadonlyArray<RecordEntry<Value>>,
+  patch: Omit<FigRecordPatch, 'blobs' | 'records' | 'removed'>,
+  removed: ReadonlySet<string>,
+  written: Map<string, RecordEntry<NodeChange>>,
+  decode: (value: Value) => NodeChange
+): void {
+  const replaced = replacedRecords(archive, patch, removed, written, decode)
+  const isGone = goneIds(archive, removed, replaced, patch.replaceVariables)
+  const resetInstances = new Set(
+    (patch.resets ?? []).filter(isWholeReset).map(({ guid }) => guidToString(guid))
+  )
+  for (const [id, { saved, written: record, hasSwap }] of replaced) {
+    const completed = withUnreadFields(saved, record, { isGone, hasSwap })
+    const component = resetInstances.has(id)
+      ? shownComponent(archive, written, completed, decode)
+      : undefined
+    const result = component ? withInteractionsOf(component, completed, isGone) : completed
+    written.set(id, entryOf(result))
+  }
 }
 
 /**
  * Merge a patch into the archive's records. Untouched records keep their place; a written
- * record takes its archive record's, and one whose parent is new follows that parent.
+ * record takes its archive record's, and one whose parent is new follows that parent. What the
+ * archive's record holds that OpenPencil does not read stays in the one written for it.
  */
 export function mergeRecords<Value>(
   archive: ReadonlyArray<RecordEntry<Value>>,
@@ -161,7 +217,12 @@ export function mergeRecords<Value>(
     const entry = entryOf(record)
     if (entry.id) written.set(entry.id, entry)
   }
-  const removed = writeFieldPatches(archive, patch, written, decode)
+  // A record an edit moved has left a removed parent; one it left in place goes with it.
+  const moved = (patch.fields ?? []).flatMap(({ guid, set }) =>
+    'parentIndex' in set ? [guidToString(guid)] : []
+  )
+  const removed = removedRecords(archive, patch.removed, new Set([...written.keys(), ...moved]))
+  completeWrittenRecords(archive, patch, removed, written, decode)
   const archiveIds = new Set(archive.flatMap((entry) => entry.id ?? []))
   const archivePositions = new Map<string, NodeChange['parentIndex']>()
   const writer = createRecordWriter<Value | NodeChange>(written, archiveIds)

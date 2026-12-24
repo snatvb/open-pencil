@@ -7,7 +7,13 @@ interface PropertyDefinition {
   varValue?: ComponentPropAssignment['varValue']
 }
 
-const BOUND_FIELDS = new Set(['VISIBLE', 'TEXT_DATA', 'OVERRIDDEN_SYMBOL_ID', 'SLOT_CONTENT_ID'])
+/** The fields of a layer that a component property sets. */
+export const PROPERTY_BOUND_FIELDS: ReadonlySet<string> = new Set([
+  'VISIBLE',
+  'TEXT_DATA',
+  'OVERRIDDEN_SYMBOL_ID',
+  'SLOT_CONTENT_ID'
+])
 
 /** Adapt current typed property values to the interpreter's common representation. */
 function normalizeDefaults(node: NodeChange): void {
@@ -31,7 +37,7 @@ export function normalizeComponentPropertyRecords(node: NodeChange): void {
   for (const entry of node.parameterConsumptionMap?.entries ?? []) {
     const id = entry.variableData?.value?.propRefValue?.defId
     if (entry.variableData?.dataType !== 'PROP_REF' || !id || !entry.variableField) continue
-    if (!BOUND_FIELDS.has(entry.variableField)) continue
+    if (!PROPERTY_BOUND_FIELDS.has(entry.variableField)) continue
     refs.push({ defID: structuredClone(id), componentPropNodeField: entry.variableField })
   }
   if (refs.length) node.componentPropRefs = refs
