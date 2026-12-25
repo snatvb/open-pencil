@@ -9,8 +9,9 @@ import { uniqBy } from 'es-toolkit/array'
 import { isEmptyObject } from 'es-toolkit/predicate'
 
 import type { GUID } from '@open-pencil/kiwi/fig'
-import { guidToString, stringToGuid } from '@open-pencil/kiwi/fig/guid'
+import { guidToString } from '@open-pencil/kiwi/fig/guid'
 import type { ComponentPropertyDefinition, SceneGraph, SceneNode } from '@open-pencil/scene-graph'
+import { formerPropertyIds } from '@open-pencil/scene-graph/components'
 
 import {
   claimNewGuid,
@@ -75,6 +76,20 @@ function copiedProperty(
   )
 }
 
+function reusableCopyGuid(
+  context: SceneNodeToKiwiContext,
+  component: SceneNode,
+  propertyId: string
+): GUID | undefined {
+  for (const [id, property] of keptPropertyCopies(component)) {
+    const guid = parseGuidOrNull(id, { wholeParts: true })
+    if (guid && property === propertyId && !context.componentPropertyDefinitionsById.has(id)) {
+      return guid
+    }
+  }
+  return undefined
+}
+
 /** The GUID a variant's copy of a set property is written with. */
 function copyGuid(
   context: SceneNodeToKiwiContext,
@@ -85,12 +100,22 @@ function copyGuid(
   const guids = context.propertyCopyGuids.get(variant.id) ?? new Map<string, GUID>()
   const known = guids.get(propertyId)
   if (known) return known
-  const kept = [...keptPropertyCopies(variant)].find(([, copied]) => copied === propertyId)?.[0]
-  const guid = kept
-    ? stringToGuid(kept)
-    : claimNewGuid(1, localIdCounter, context.assignedGuidValues)
+  const guid =
+    reusableCopyGuid(context, variant, propertyId) ??
+    claimNewGuid(1, localIdCounter, context.assignedGuidValues)
   context.propertyCopyGuids.set(variant.id, guids.set(propertyId, guid))
   return guid
+}
+
+export function writtenCopyNames(
+  component: SceneNode,
+  copyGuids: ReadonlyMap<string, GUID>
+): Map<string, GUID> {
+  const former = [...keptPropertyCopies(component)].flatMap(([id, property]) => {
+    const guid = copyGuids.get(property)
+    return guid ? [[id, guid] as const] : []
+  })
+  return new Map([...copyGuids, ...former])
 }
 
 const propertyHoldersByExport = new WeakMap<PropertyCopyGuids, Map<string, string>>()
@@ -198,7 +223,10 @@ function hasOwnGuid(
 export function savedPropertyCopyIds(graph: SceneGraph): string[] {
   return [...graph.getAllNodes()].flatMap((node) =>
     node.type === 'COMPONENT'
-      ? savedPropertyCopies(node).flatMap(({ id }) => (id ? [guidToString(id)] : []))
+      ? [
+          ...savedPropertyCopies(node).flatMap(({ id }) => (id ? [guidToString(id)] : [])),
+          ...formerPropertyIds(node).keys()
+        ]
       : []
   )
 }

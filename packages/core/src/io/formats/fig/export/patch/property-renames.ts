@@ -1,9 +1,10 @@
 import { uniq } from 'es-toolkit/array'
 
 import type { FigPropertyRename } from '@open-pencil/fig'
-import type { IsPropertyRenamed } from '@open-pencil/fig/node-change'
+import { type IsPropertyRenamed, writtenCopyNames } from '@open-pencil/fig/node-change'
 import { stringToGuid } from '@open-pencil/kiwi/fig/guid'
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
+import { ownLayers } from '@open-pencil/scene-graph/components'
 
 import type { FigExportSetup } from '#core/io/formats/fig/export/setup'
 import { archiveBaseline, type ArchiveBaseline } from '#core/kiwi/fig/session/archive/changes'
@@ -58,16 +59,6 @@ export function archivePropertyRenames(graph: SceneGraph): IsPropertyRenamed {
   }
 }
 
-function layersOf(graph: SceneGraph, parentId: string): string[] {
-  return graph
-    .getChildren(parentId)
-    .flatMap((layer) =>
-      layer.type === 'INSTANCE' || layer.type === 'COMPONENT'
-        ? [layer.id]
-        : [layer.id, ...layersOf(graph, layer.id)]
-    )
-}
-
 /** An older OpenPencil named the set's GUID on instances in a variant, beside the variant's copy. */
 export function propertyRenames(
   { graph, propertyCopyGuids }: FigExportSetup,
@@ -76,15 +67,17 @@ export function propertyRenames(
   const referenceNames = new Map<string, FigPropertyRename['references']>()
   const assignmentNames = new Map<string, FigPropertyRename['assignments']>()
   for (const id of archiveBaseline(graph)?.before.keys() ?? []) {
-    const copies = propertyCopyGuids.get(id)
-    if (!copies) {
+    const component = graph.getNode(id)
+    const copyGuids = propertyCopyGuids.get(id)
+    if (!component || !copyGuids) {
       continue
     }
-    for (const layerId of [id, ...layersOf(graph, id)]) {
-      referenceNames.set(layerId, copies)
+    const names = writtenCopyNames(component, copyGuids)
+    for (const layer of [component, ...ownLayers(graph, id)]) {
+      referenceNames.set(layer.id, names)
     }
-    for (const instanceId of graph.instanceIndex.get(id) ?? []) {
-      assignmentNames.set(instanceId, copies)
+    for (const instance of graph.getInstances(id)) {
+      assignmentNames.set(instance.id, names)
     }
   }
   return uniq([...referenceNames.keys(), ...assignmentNames.keys()]).flatMap((id) => {

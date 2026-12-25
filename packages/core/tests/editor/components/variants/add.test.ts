@@ -41,7 +41,8 @@ describe('Add variant', () => {
       defaultValue: 'Default',
       variantOptions: ['Default', 'Variant2']
     })
-    expect(value).toMatchObject({ id: property, name: 'Label', type: 'TEXT' })
+    expect(value).toMatchObject({ name: 'Label', type: 'TEXT' })
+    expect(value.id).not.toBe(property)
 
     const copy = defined(editor.graph.getNode(added))
     expect(chip).toMatchObject({ name: 'Property 1=Default', x: 20, y: 20 })

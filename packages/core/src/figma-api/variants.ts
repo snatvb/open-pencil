@@ -59,7 +59,8 @@ export function combineComponentsAsVariants(
     components,
     parentId,
     index,
-    variantSetProps(graph, components, parentId, 'script')
+    variantSetProps(graph, components, parentId, 'script'),
+    { propertyIds: 'kept' }
   )
   applyVariantProperties(graph, components, componentSet.id)
 

@@ -8,7 +8,10 @@ import { isInstanceLayerId } from './layer-ids'
 
 const CONTENT_FIELDS = { TEXT: 'text', VISIBLE: 'visible' } as const
 
-function contentOf(layer: SceneNode, reference: ComponentPropertyReference): string | undefined {
+export function contentOf(
+  layer: SceneNode,
+  reference: ComponentPropertyReference
+): string | undefined {
   if (reference.field === 'TEXT') {
     return layer.type === 'TEXT' ? layer.text : undefined
   }

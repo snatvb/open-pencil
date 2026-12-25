@@ -1,7 +1,7 @@
 import { groupBy } from 'es-toolkit'
 
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
-import { moveLayers } from '@open-pencil/scene-graph/components'
+import { moveLayers, type MoveLayersOptions } from '@open-pencil/scene-graph/components'
 import { getAxisAlignedBoundsInParent } from '@open-pencil/scene-graph/coordinate'
 import { groupBounds } from '@open-pencil/scene-graph/group-bounds'
 import { maxOf } from '@open-pencil/std/arrays'
@@ -69,7 +69,8 @@ export function wrapNodes(
   nodes: readonly SceneNode[],
   parentId: string,
   index: number | undefined,
-  props: Partial<SceneNode> = {}
+  props: Partial<SceneNode> = {},
+  moveOptions: MoveLayersOptions = {}
 ): SceneNode {
   const ordered = inStackOrder(graph, nodes, parentId)
   // A group spans only the layers it shows, as Figma's does; other containers span them all, and
@@ -94,7 +95,8 @@ export function wrapNodes(
   moveLayers(
     graph,
     ordered.map((node) => node.id),
-    container.id
+    container.id,
+    moveOptions
   )
   if (index !== undefined) graph.insertChildAt(container.id, parentId, index)
   return container

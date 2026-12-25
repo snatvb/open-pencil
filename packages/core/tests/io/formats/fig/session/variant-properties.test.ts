@@ -425,6 +425,29 @@ test.each(['all', 'first-page'] as const)(
   }
 )
 
+test.each(['all', 'first-page'] as const)(
+  'a variant from a file without copies takes the property another set has already (%s)',
+  async (as) => {
+    const graph = await open(await fileFromOlderOpenPencil(), as)
+    const post = graph.createNode('COMPONENT_SET', graph.getPages()[0].id, {
+      name: 'Post',
+      componentPropertyDefinitions: [
+        { id: 'post:caption', name: 'Caption', type: 'TEXT', defaultValue: 'Post' }
+      ]
+    })
+    moveDim(graph, post.id)
+    const saved = await exportFigFile(graph)
+    const reopened = await open(saved)
+    const captions = named(reopened, 'Post').componentPropertyDefinitions.filter(
+      ({ name }) => name === 'Caption'
+    )
+    expect(captions).toMatchObject([{ defaultValue: 'Post' }])
+    for (const name of ['Desk', 'Hall']) {
+      expect(lampSwitched(reopened, name)).toEqual(workingLamp(name))
+    }
+  }
+)
+
 test('a whole save gives a variant deleted from a file without copies ids of its own', async () => {
   const graph = await open(await fileFromOlderOpenPencil())
   deleteDim(graph)

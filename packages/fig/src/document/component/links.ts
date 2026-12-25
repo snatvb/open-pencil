@@ -1,6 +1,7 @@
 import type { GUID } from '@open-pencil/kiwi/fig'
 import { guidToString, stringToGuid } from '@open-pencil/kiwi/fig/guid'
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
+import { formerPropertyIds } from '@open-pencil/scene-graph/components'
 import {
   deleteLayerOverride,
   hasLayerOverride,
@@ -35,13 +36,14 @@ export function savedPropertyCopies(component: SceneNode): SavedCopy[] {
 
 /** The copies a component's file saved for it, not for the variant it was duplicated from. */
 export function keptPropertyCopies(component: SceneNode): PropertyCopies {
-  return new Map(
-    savedPropertyCopies(component).flatMap(({ id, parentPropDefId, keptBy }) =>
-      id && parentPropDefId && keptBy === component.id
-        ? [[guidToString(id), guidToString(parentPropDefId)]]
-        : []
-    )
-  )
+  const former = formerPropertyIds(component)
+  const saved = savedPropertyCopies(component).flatMap(({ id, parentPropDefId, keptBy }) => {
+    const property = parentPropDefId && guidToString(parentPropDefId)
+    return id && property && keptBy === component.id
+      ? [[guidToString(id), former.get(property) ?? property] as const]
+      : []
+  })
+  return new Map([...saved, ...former])
 }
 
 /** The set a variant belongs to, or none for any other node. */
@@ -135,7 +137,8 @@ function foldVariantPropertyCopies(
   const cache = new Map<string, PropertyCopies>()
   const copiesInSet = (variant: SceneNode, set: SceneNode): PropertyCopies => {
     const properties = new Set(set.componentPropertyDefinitions.map((item) => item.id))
-    return new Map([...copiesOf(variant)].filter(([, property]) => properties.has(property)))
+    const known = [...copiesOf(variant), ...keptPropertyCopies(variant)]
+    return new Map(known.filter(([, property]) => properties.has(property)))
   }
   const copies = (variant: SceneNode): PropertyCopies => {
     let own = cache.get(variant.id)

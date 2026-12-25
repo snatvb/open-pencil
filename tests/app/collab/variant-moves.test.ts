@@ -111,3 +111,91 @@ test('collaborators see a variant renamed for the set it moves into, and its nam
     { bindGraphEvents: true }
   )
 })
+
+test('collaborators see a deleted variant keep the set’s defaults, and its instance its look', async () => {
+  await withSyncedStores(
+    async ({ hostStore, peerStore, hostSync }) => {
+      const { graph } = hostStore
+      const { set, variant, instance } = addLatch(graph)
+      const [dot] = graph.getChildren(variant)
+      graph.updateNode(dot.id, { visible: false })
+      graph.syncInstances(variant)
+      hostSync.syncAllNodesToYjs()
+      const expectBoth = async (isDeleted: boolean) => {
+        await settleGraphSync()
+        for (const store of [hostStore, peerStore]) {
+          store.flushComponentSync()
+          const main = expectDefined(store.graph.getNode(variant), 'variant')
+          expect(main.parentId !== set).toBe(isDeleted)
+          expect(main.componentPropertyDefinitions.map(({ defaultValue }) => defaultValue)).toEqual(
+            isDeleted ? ['true'] : []
+          )
+          expect(store.graph.getChildren(instance)[0].visible).toBe(false)
+        }
+      }
+      await expectBoth(false)
+      hostStore.select([variant])
+      hostStore.deleteSelected()
+      await expectBoth(true)
+      hostStore.undo.undo()
+      await expectBoth(false)
+      hostStore.undo.redo()
+      await expectBoth(true)
+    },
+    { bindGraphEvents: true }
+  )
+})
+
+test('collaborators see a joined component keep its text under the set’s property', async () => {
+  await withSyncedStores(
+    async ({ hostStore, peerStore, hostSync }) => {
+      const { graph } = hostStore
+      const { page, set } = addLatch(graph)
+      const label = (id: string, defaultValue: string) => ({
+        id,
+        name: 'Label',
+        type: 'TEXT' as const,
+        defaultValue
+      })
+      const definitions = graph.getNode(set)?.componentPropertyDefinitions ?? []
+      graph.updateNode(set, {
+        componentPropertyDefinitions: [label('latch:label', 'Set'), ...definitions]
+      })
+      const joining = graph.createNode('COMPONENT', page, {
+        componentPropertyDefinitions: [label('own:label', 'Own')]
+      }).id
+      graph.createNode('TEXT', joining, {
+        text: 'Own',
+        componentPropertyReferences: [{ propertyId: 'own:label', field: 'TEXT' }]
+      })
+      const placed = expectDefined(graph.createInstance(joining, page), 'instance').id
+      hostSync.syncAllNodesToYjs()
+      const seenIn = (seen: SceneGraph) => ({
+        labels: seen
+          .getNode(set)
+          ?.componentPropertyDefinitions.flatMap(({ type, defaultValue }) =>
+            type === 'TEXT' ? [defaultValue] : []
+          ),
+        bound: seen.getChildren(joining)[0].componentPropertyReferences[0].propertyId,
+        texts: [joining, placed].map((id) => seen.getChildren(id)[0].text)
+      })
+      const expectBoth = async (bound: string, texts: string[], defaultValue = 'Set') => {
+        await settleGraphSync()
+        for (const store of [hostStore, peerStore]) {
+          store.flushComponentSync()
+          expect(seenIn(store.graph)).toEqual({ labels: [defaultValue], bound, texts })
+        }
+      }
+      await expectBoth('own:label', ['Own', 'Own'])
+      hostStore.reorderChildWithUndo(joining, set, 2)
+      await expectBoth('latch:label', ['Own', 'Own'])
+      hostStore.undo.undo()
+      await expectBoth('own:label', ['Own', 'Own'])
+      hostStore.undo.redo()
+      await expectBoth('latch:label', ['Own', 'Own'])
+      peerStore.setComponentPropertyDefault(set, 'latch:label', 'Fresh')
+      await expectBoth('latch:label', ['Fresh', 'Fresh'], 'Fresh')
+    },
+    { bindGraphEvents: true }
+  )
+})

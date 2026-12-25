@@ -1,12 +1,13 @@
 import type { SceneGraph } from '../graph'
 import type { SceneNode } from '../types'
+import { moveVariantPropertiesToSet, type SetPropertyIds } from './join'
 import { joiningComponent, nameJoinedVariants, type JoiningComponent } from './joined-variant'
 import { leavingSetChanges } from './owner'
-import { moveVariantPropertiesToSet } from './properties'
 
 export interface MoveLayersOptions {
   place?: (nodeId: string) => void
   writeProperties?: (write: () => void) => void
+  propertyIds?: SetPropertyIds
 }
 
 export function moveLayers(
@@ -15,7 +16,8 @@ export function moveLayers(
   newParentId: string,
   {
     place = (id) => graph.reparentNode(id, newParentId),
-    writeProperties = (write) => write()
+    writeProperties = (write) => write(),
+    propertyIds
   }: MoveLayersOptions = {}
 ): void {
   const taken = new Map<string, Partial<SceneNode>>()
@@ -44,7 +46,7 @@ export function moveLayers(
     for (const [id, changes] of taken) {
       graph.updateNode(id, changes)
     }
-    moveVariantPropertiesToSet(graph, newParentId)
+    moveVariantPropertiesToSet(graph, newParentId, propertyIds)
     nameJoinedVariants(graph, newParentId, joining)
   })
 }
