@@ -1,5 +1,9 @@
 import { describe, expect, test } from 'bun:test'
 
+import { expectDefined } from '@open-pencil/test-support/assert'
+
+import { duplicateAndDrag, handleMoveMove, handleMoveUp } from '#vue/shared/input/move/drag'
+
 import { createMoveHarness } from './harness'
 
 // Orders from Figma desktop 126, which reorders auto layout children while they are dragged:
@@ -81,4 +85,23 @@ describe('dragging along an auto layout row', () => {
     dragBy(['B0', 'B1'], 'B0', 120)
     expect(order()).toBe('A0 C0 D0 B0 | A1 C1 D1 B1')
   })
+})
+
+test('undoing an Alt drag along an auto layout row takes the copy away, and redo brings it back', () => {
+  const { editor, order } = rows()
+  const found = [...editor.graph.getAllNodes()].find(({ name }) => name === 'A0')
+  const first = expectDefined(found, 'A0')
+  editor.select([first.id])
+  const { drag } = duplicateAndDrag(20, 20, 20, 20, editor)
+  handleMoveMove(drag, 100, 20, 100, 20, editor)
+  handleMoveUp(drag, editor)
+  const copied = order()
+  expect(copied.split(' ').toSorted()).toEqual(['A0', 'A0', 'B0', 'C0', 'D0'])
+
+  editor.undoAction()
+  expect(order()).toBe('A0 B0 C0 D0')
+  expect([...editor.state.selectedIds]).toEqual([first.id])
+  expect(editor.undo.canUndo).toBe(false)
+  editor.redoAction()
+  expect(order()).toBe(copied)
 })

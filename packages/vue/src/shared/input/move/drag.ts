@@ -417,6 +417,25 @@ function deselectClicked(d: DragMove, editor: Editor) {
   }
 }
 
+function commitDuplicates(d: DragMove, editor: Editor) {
+  editor.commitDuplicateMove([...d.originals.keys()], d.duplicatedPreviousSelection ?? new Set())
+}
+
+/** Puts the layers where the indicator shows in an auto layout frame, as one undo step. */
+function dropInFlow(d: DragMove, place: { parentId: string; index: number }, editor: Editor) {
+  // Claiming a slot records its own step; the batch makes it one undo with the reorder.
+  editor.undo.runBatch(d.duplicated ? 'Duplicate' : 'Reorder', () => {
+    trackRenames(editor.graph, (currentId) => {
+      if (d.duplicated) {
+        commitDuplicates(d, editor)
+      }
+      for (const id of d.originals.keys()) {
+        editor.reorderInAutoLayout(currentId(id), currentId(place.parentId), place.index)
+      }
+    })
+  })
+}
+
 function discardDuplicates(d: DragMove, editor: Editor) {
   const previousSelection = d.duplicatedPreviousSelection ?? new Set<string>()
   for (const id of [...d.originals.keys()].toReversed()) {
@@ -477,14 +496,7 @@ export function handleMoveUp(d: DragMove, editor: Editor) {
       deselectClicked(d, editor)
       return
     }
-    // Claiming a slot records its own step; the batch makes it one undo with the reorder.
-    editor.undo.runBatch('Reorder', () => {
-      trackRenames(editor.graph, (currentId) => {
-        for (const id of d.originals.keys()) {
-          editor.reorderInAutoLayout(currentId(id), currentId(indicator.parentId), indicator.index)
-        }
-      })
-    })
+    dropInFlow(d, indicator, editor)
     editor.setDropTarget(null)
     return
   }
@@ -525,10 +537,7 @@ export function handleMoveUp(d: DragMove, editor: Editor) {
       layOutOriginalParents(d, editor)
     }
     if (d.duplicated) {
-      editor.commitDuplicateMove(
-        [...d.originals.keys()],
-        d.duplicatedPreviousSelection ?? new Set<string>()
-      )
+      commitDuplicates(d, editor)
     } else if (moved && d.keepParents) {
       // Parents and order stay, so the step records positions alone.
       editor.commitMove(new Map([...d.originals].map(([id, { x, y }]) => [id, { x, y }])))
