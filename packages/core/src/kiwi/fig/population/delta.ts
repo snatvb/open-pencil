@@ -1,6 +1,7 @@
 import { isEqual } from 'es-toolkit/predicate'
 
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
+import { trackPropertyRenames } from '@open-pencil/scene-graph/components'
 
 export interface FigPopulationDelta {
   created: Array<[string, SceneNode]>
@@ -156,6 +157,7 @@ export function beginFigPopulation(graph: SceneGraph) {
   const diverged: string[] = []
   const created: string[] = []
   const createdIds = new Set<string>()
+  const propertyRenames = trackPropertyRenames(graph)
   return {
     /** How many new layers it has added. */
     get created(): number {
@@ -179,6 +181,7 @@ export function beginFigPopulation(graph: SceneGraph) {
       changes: Pick<FigPopulationDelta, 'updated' | 'deleted'>,
       edited: ReadonlySet<string> = new Set()
     ): FigPopulationRebase {
+      propertyRenames.stop()
       graph.applyImportedStateDuring(() => {
         for (const [id, fields] of changes.updated) {
           if (!edited.has(id)) {
@@ -213,12 +216,14 @@ export function beginFigPopulation(graph: SceneGraph) {
       })
       return { diverged, staleInstances }
     },
+    renameLoadedProperties: propertyRenames.renameUses,
     /**
      * Removes the layers added so far, for a load that will not finish. A layer someone put
      * inside one of them meanwhile is not the load's: it moves out to the nearest layer that
      * stays, keeping its place on the canvas, before the load's layer goes.
      */
     rollback(): void {
+      propertyRenames.stop()
       graph.applyImportedStateDuring(() => {
         for (const id of created.toReversed()) {
           const node = graph.getNode(id)

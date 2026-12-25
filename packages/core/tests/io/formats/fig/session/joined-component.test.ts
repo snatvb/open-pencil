@@ -169,7 +169,7 @@ test('a joined component links a copy to the set’s property, which its untouch
     'the copy of Glow'
   )
   const boundBefore = boundGuid(recordNamed(recordsOf(before), 'Bulb'), 'VISIBLE')
-  expect(guidOf(glow.id)).toBe(boundBefore)
+  expect(guidOf(copy.id)).toBe(boundBefore)
   expect(boundGuid(recordNamed(records, 'Bulb'), 'VISIBLE')).toBe(guidOf(copy.id))
   expect(guidOf(copy.id)).not.toBe(guidOf(glow.id))
 })

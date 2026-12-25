@@ -7,6 +7,7 @@ import type {
   SceneNode
 } from '@open-pencil/scene-graph'
 import { withLiveComments } from '@open-pencil/scene-graph/comments'
+import { isInstanceLayerId } from '@open-pencil/scene-graph/instances'
 
 import type { EditorContext } from '#core/editor/types'
 import { computeAllLayouts } from '#core/layout'
@@ -25,6 +26,7 @@ import {
 } from './document-change'
 import { writeRecord, type RecordChange, type Side } from './records'
 import { carryChildren, keepLiveOrder, renamesTo } from './renamed-layers'
+import { restoreWithPropertyRenames } from './renamed-properties'
 
 /** Keys of an object or a map, with its entries, so both merge the same way. */
 function entriesOf(value: unknown): Map<unknown, unknown> | null {
@@ -230,6 +232,10 @@ function restoredPluginData(states: FieldStates, side: Side): unknown {
   return [...restoredEntries(live, before, after, side, 1).values()]
 }
 
+function takesOnlyReferencesFromComponent(id: string, changes: Partial<SceneNode>): boolean {
+  return isInstanceLayerId(id) && isEqual(Object.keys(changes), ['componentPropertyReferences'])
+}
+
 function restoreLayer(graph: SceneGraph, update: LayerUpdate, side: Side): void {
   const node = graph.getNode(update.id)
   if (!node) return
@@ -256,7 +262,13 @@ function restoreLayer(graph: SceneGraph, update: LayerUpdate, side: Side): void 
       changes.source.editedFields = markedLike(changes.source.editedFields, node)
     }
   }
-  graph.restoreNodeProperties(update.id, changes, update.fields?.absent[side] ?? [])
+  const restore = () =>
+    graph.restoreNodeProperties(update.id, changes, update.fields?.absent[side] ?? [])
+  if (takesOnlyReferencesFromComponent(node.id, changes)) {
+    graph.applyComponentDerivedDuring(restore)
+  } else {
+    restore()
+  }
 }
 
 /**
@@ -343,15 +355,17 @@ export function applyDocumentChange(graph: SceneGraph, change: DocumentChange, s
     // carried over, such as a collaborator's put into an agent's frame: those move out here.
     keepOthersLayers(graph, new Set(removed.map(({ id }) => id)))
     for (const node of removed) graph.deleteNode(node.id)
-    for (const update of change.updated) {
-      restoreLayer(graph, update, side)
-      // A Hug frame's size comes back with the places layout gave its children for it, so the
-      // next layout moves them from this size.
-      const sized =
-        update.fields && ('width' in update.fields[side] || 'height' in update.fields[side])
-      const node = sized ? graph.getNode(update.id) : undefined
-      if (node) restoredHuggedSize(node)
-    }
+    restoreWithPropertyRenames(graph, change.updated, side, () => {
+      for (const update of change.updated) {
+        restoreLayer(graph, update, side)
+        // A Hug frame's size comes back with the places layout gave its children for it, so the
+        // next layout moves them from this size.
+        const sized =
+          update.fields && ('width' in update.fields[side] || 'height' in update.fields[side])
+        const node = sized ? graph.getNode(update.id) : undefined
+        if (node) restoredHuggedSize(node)
+      }
+    })
     keepLiveOrder(graph, carried, change.children, renames, side)
   })
   // What variant switches kept for layers the edit renamed, and the copies removed inside them,

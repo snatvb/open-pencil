@@ -1,6 +1,8 @@
 import { expect, test } from 'bun:test'
 
+import { addBadge, addIcons, FANCY, PLAIN } from '#core-tests/helpers/badge-components'
 import { populationPort } from '#core-tests/helpers/fig/population-worker'
+import { asInstance } from '#core-tests/helpers/fig/variant-properties'
 
 import { createEditor } from '@open-pencil/core'
 import { exportFigFile } from '@open-pencil/core/io/formats/fig'
@@ -8,6 +10,7 @@ import { initCodec } from '@open-pencil/kiwi/fig/codec'
 import { SceneGraph } from '@open-pencil/scene-graph'
 import { compareCodeUnits } from '@open-pencil/std/strings'
 import { expectDefined } from '@open-pencil/test-support/assert'
+import { layerNamed } from '@open-pencil/test-support/traversal'
 
 import { parseFigFileViaWorker } from '#core/io/formats/fig/read'
 import { deserializeSceneGraph, serializeSceneGraph } from '#core/kiwi/fig/parse/transfer'
@@ -190,3 +193,54 @@ test('a component edited while a page loads reaches the instances the page bring
     client.terminate()
   }
 })
+
+test.each(['combined', 'taken apart again by undo'])(
+  'an instance keeps its value when its component is %s while the page loads',
+  async (what) => {
+    await initCodec()
+    const source = new SceneGraph()
+    const uses = source.addPage('Uses').id
+    addIcons(source)
+    for (const [name, look] of Object.entries({ Plain: PLAIN, Fancy: FANCY })) {
+      const badge = addBadge(source, name, look)
+      const use = expectDefined(source.createInstance(badge.id, uses, { name: 'Use' }), 'use')
+      asInstance(source, use.id).setProperties({ [`Label#${name}:label`]: 'Mine' })
+    }
+    const bytes = await exportFigFile(source)
+    const backend = openReaderSession(bytes.slice().buffer, 'first-page')
+    const graph = copyOf(backend.graph)
+    registerReaderRecovery(graph, bytes.slice().buffer, structuredClone(backend.checkpoint()))
+    const worker = populationPort()
+    const client = createPopulationWorkerClient(graph, worker.worker, worker.port)
+    const editor = createEditor({ graph })
+    const combine = () => {
+      editor.select(['Plain', 'Fancy'].map((name) => layerNamed(graph, name).id))
+      editor.createComponentSetFromComponents()
+    }
+    try {
+      if (what !== 'combined') {
+        combine()
+      }
+      const page = graph.getPages()[1].id
+      const pending = client.populate(page)
+      worker.edits.forEach((edits) => applyFigGraphEdits(backend.graph, structuredClone(edits)))
+      const result = structuredClone(backend.populate(page))
+      if (what === 'combined') {
+        combine()
+      } else {
+        editor.undoAction()
+      }
+      const { requestId, baseRevision } = worker.request()
+      worker.send({ type: 'population-result', requestId, baseRevision, ...result })
+      expect(await pending).toBe(true)
+      const inPanel = graph.getChildren(page).map(({ id }) => {
+        const [label] = Object.values(asInstance(graph, id).componentProperties)
+        return label.value
+      })
+      expect(inPanel).toEqual(['Mine', 'Mine'])
+    } finally {
+      client.terminate()
+      editor.dispose()
+    }
+  }
+)
