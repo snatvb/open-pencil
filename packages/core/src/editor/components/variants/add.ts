@@ -2,6 +2,7 @@ import type { SceneNode } from '@open-pencil/scene-graph'
 import { createComponentPropertyId } from '@open-pencil/scene-graph/components'
 import { buildVariantName } from '@open-pencil/scene-graph/variant-name'
 import { maxOf } from '@open-pencil/std/arrays'
+import { firstFreeName } from '@open-pencil/std/strings'
 
 import { assertNodeEditable } from '#core/editor/capabilities'
 import { VARIANT_SET_PADDING, variantSetProps } from '#core/editor/components/variants/set'
@@ -58,10 +59,7 @@ function wrapInVariantSet(ctx: EditorContext, component: SceneNode): string | un
 
 /** The first `Variant2`, `Variant3`, … no variant of the property uses yet, as Figma names them. */
 function nextVariantValue(options: readonly string[]): string {
-  const taken = new Set(options)
-  let index = 2
-  while (taken.has(`Variant${index}`)) index++
-  return `Variant${index}`
+  return firstFreeName(new Set(options), (index) => `Variant${index}`)
 }
 
 /**

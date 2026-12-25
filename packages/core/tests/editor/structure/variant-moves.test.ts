@@ -114,6 +114,31 @@ test('a variant moved into another set brings its property, and undo takes it ba
   expect(uses.map((id) => dotSwitchedOn(graph, id))).toEqual(uses.map(() => WORKING_DOT))
 })
 
+test('a variant moved into a set with another property is renamed for it, undone, and redone', () => {
+  const { graph, editor, shut } = openLatch()
+  const kind = { id: 'sign:kind', name: 'Kind', type: 'VARIANT' as const, defaultValue: 'Plain' }
+  const sign = graph.createNode('COMPONENT_SET', graph.getPages()[0].id, {
+    name: 'Sign',
+    componentPropertyDefinitions: [kind]
+  })
+  const before = layers(graph)
+  editor.reorderChildWithUndo(shut, sign.id, 0)
+  const after = layers(graph)
+  expect(graph.getNode(shut)).toMatchObject({
+    name: 'Kind=Latch, Property 2=Shut',
+    componentPropertyValues: { Kind: 'Latch', 'Property 2': 'Shut' }
+  })
+  expect(sign.componentPropertyDefinitions.map(({ name }) => name)).toEqual([
+    'Show dot',
+    'Kind',
+    'Property 2'
+  ])
+  editor.undo.undo()
+  expect(layers(graph)).toEqual(before)
+  editor.undo.redo()
+  expect(layers(graph)).toEqual(after)
+})
+
 test('a variant moved out and back leaves the document as it was', () => {
   const { graph, editor, shut, page, set } = openLatch()
   const definitions = () =>
@@ -123,6 +148,35 @@ test('a variant moved out and back leaves the document as it was', () => {
   editor.reorderChildWithUndo(shut, set, 1)
   expect(definitions()).toEqual(before)
   expect(graph.getNode(set)?.childIds.indexOf(shut)).toBe(1)
+})
+
+test('a set that lists its variant property first keeps its order, through undo and redo', () => {
+  const { graph, editor, shut, page, set } = openLatch()
+  const lamp = graph.createNode('COMPONENT', page, {
+    name: 'Lamp',
+    componentPropertyDefinitions: [
+      { id: 'lamp:glow', name: 'Glow', type: 'BOOLEAN', defaultValue: 'true' }
+    ]
+  })
+  graph.updateNode(set, {
+    componentPropertyDefinitions: graph.getNode(set)?.componentPropertyDefinitions.toReversed()
+  })
+  const names = () => graph.getNode(set)?.componentPropertyDefinitions.map(({ name }) => name)
+  const before = layers(graph)
+  editor.reorderChildWithUndo(shut, page, 0)
+  editor.reorderChildWithUndo(shut, set, 1)
+  expect(names()).toEqual(['State', 'Show dot'])
+  editor.reorderChildWithUndo(lamp.id, set, 2)
+  expect(names()).toEqual(['State', 'Show dot', 'Glow'])
+  const after = layers(graph)
+  for (let step = 0; step < 3; step++) {
+    editor.undo.undo()
+  }
+  expect(layers(graph)).toEqual(before)
+  for (let step = 0; step < 3; step++) {
+    editor.undo.redo()
+  }
+  expect(layers(graph)).toEqual(after)
 })
 
 test.each(['canvas', 'script'])(
