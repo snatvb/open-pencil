@@ -79,7 +79,7 @@ test('dragging variants of two sets into one of them moves the property to that 
   drag([shut, other.variants[0]], [170, 30], [720, 30])
   expect(parentOf(shut)).toBe(other.set)
   expect(definedBy(shut)).toEqual([])
-  expect(definedBy(other.set)).toEqual([DOT, 'other:dot', 'Other:state'])
+  expect(definedBy(other.set)).toEqual(['other:dot', DOT, 'Other:state'])
   const after = layers(editor.graph)
   editor.undoAction()
   expect(layers(editor.graph)).toEqual(before)

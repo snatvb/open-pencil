@@ -167,7 +167,9 @@ for (const [place, putDim] of Object.entries(PLACES)) {
           as === 'new' ? lampAndTorch() : await open(await exportFigFile(lampAndTorch()), as)
         putDim(graph)
         for (const opacity of [0.9, 0.8, 0.7]) {
-          graph.updateNode(layerNamed(graph, 'Mode=Dim').id, { opacity })
+          graph.updateNode(expectDefined(layerNamed(graph, 'Dim glow').parentId, 'Dim'), {
+            opacity
+          })
           const bytes = await save(graph, written)
           await expectWorkingLamps(bytes)
           graph = await open(bytes, as)

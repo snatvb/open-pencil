@@ -1,5 +1,6 @@
 import type { SceneGraph } from '../graph'
 import type { SceneNode } from '../types'
+import { joiningComponent, nameJoinedVariants, type JoiningComponent } from './joined-variant'
 import { leavingSetChanges } from './owner'
 import { moveVariantPropertiesToSet } from './properties'
 
@@ -18,11 +19,13 @@ export function moveLayers(
   }: MoveLayersOptions = {}
 ): void {
   const taken = new Map<string, Partial<SceneNode>>()
-  let bringsProperties = false
+  const joining: JoiningComponent[] = []
+  const joinsSet = graph.getNode(newParentId)?.type === 'COMPONENT_SET'
   for (const id of nodeIds) {
     const node = graph.getNode(id)
     const previousParentId = node?.parentId
     const changes = node ? leavingSetChanges(graph, node) : {}
+    const joined = joinsSet && node?.type === 'COMPONENT' ? joiningComponent(graph, node) : null
     place(id)
     if (!node || node.parentId === previousParentId) {
       continue
@@ -30,11 +33,11 @@ export function moveLayers(
     if (changes.componentPropertyDefinitions?.length) {
       taken.set(id, changes)
     }
-    bringsProperties ||=
-      node.type === 'COMPONENT' && (taken.has(id) || node.componentPropertyDefinitions.length > 0)
+    if (joined) {
+      joining.push(joined)
+    }
   }
-  const joinsSet = bringsProperties && graph.getNode(newParentId)?.type === 'COMPONENT_SET'
-  if (taken.size === 0 && !joinsSet) {
+  if (taken.size === 0 && joining.length === 0) {
     return
   }
   writeProperties(() => {
@@ -42,5 +45,6 @@ export function moveLayers(
       graph.updateNode(id, changes)
     }
     moveVariantPropertiesToSet(graph, newParentId)
+    nameJoinedVariants(graph, newParentId, joining)
   })
 }

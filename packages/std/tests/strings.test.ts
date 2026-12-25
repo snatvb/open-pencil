@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import { compareCodeUnits, searchFold } from '#std/strings'
+import { compareCodeUnits, firstFreeName, searchFold } from '#std/strings'
 
 describe('compareCodeUnits', () => {
   test('orders by code unit, whatever the locale would say', () => {
@@ -36,4 +36,10 @@ describe('searchFold', () => {
     expect(searchFold('A\u0307')).toBe('a\u0307')
     expect(searchFold('cat').includes(searchFold('a\u0307'))).toBe(false)
   })
+})
+
+test('firstFreeName skips the names taken, from the number it starts at', () => {
+  const taken = new Set(['Icon2', 'Icon4'])
+  const icon = (number: number) => `Icon${number}`
+  expect([firstFreeName(taken, icon), firstFreeName(taken, icon, 4)]).toEqual(['Icon3', 'Icon5'])
 })

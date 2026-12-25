@@ -2,6 +2,7 @@ import { uniqBy } from 'es-toolkit/array'
 
 import type { SceneGraph } from '../graph'
 import type { SceneNode } from '../types'
+import { isVariantProperty } from './definitions'
 
 /**
  * The component that defines a main component's properties: its set when it is a variant,
@@ -18,7 +19,9 @@ export function leavingSetChanges(graph: SceneGraph, component: SceneNode): Part
   if (owner === component) {
     return {}
   }
-  const shared = owner.componentPropertyDefinitions.filter(({ type }) => type !== 'VARIANT')
+  const shared = owner.componentPropertyDefinitions.filter(
+    (definition) => !isVariantProperty(definition)
+  )
   return {
     componentPropertyDefinitions: uniqBy(
       [...shared, ...component.componentPropertyDefinitions],
