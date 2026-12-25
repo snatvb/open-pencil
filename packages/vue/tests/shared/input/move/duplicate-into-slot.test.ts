@@ -97,6 +97,23 @@ describe('Alt dragging a layer of a slot its instance has not edited', () => {
     expect(contents).toEqual([shown, shown])
   })
 
+  test('a copy from a component the slot shows stays in the slot beside it, as one step', () => {
+    const { h, body, slot, names } = setup('NONE')
+    const { graph } = editor
+    const main = h.node('COMPONENT', body.id, { name: 'Cup', x: 120, y: 20 })
+    h.node('RECTANGLE', main.id, { name: 'Rim', width: 10, height: 10 })
+    graph.syncInstances(expectDefined(body.parentId))
+    const cup = expectDefined(graph.getChildren(slot().id).at(-1), 'cup')
+
+    altDrag(expectDefined(graph.getChildren(cup.id)[0], 'rim'), [330, 90])
+    expect(names()).toEqual(['Lamp', 'Tray', 'Cup', 'Rim'])
+    expect(ownsSlotContent(graph, slot())).toBe(true)
+
+    editor.undoAction()
+    expect(names()).toEqual(['Lamp', 'Tray', 'Cup'])
+    expect(ownsSlotContent(graph, slot())).toBe(false)
+  })
+
   test('a drag that ends where it began leaves the slot to its component', () => {
     const { slot, names } = setup('NONE')
     altDrag(expectDefined(editor.graph.getChildren(slot().id)[0]), [330, 30])

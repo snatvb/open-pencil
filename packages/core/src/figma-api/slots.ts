@@ -26,7 +26,7 @@ import {
 } from '@open-pencil/scene-graph/slots'
 import { remapCopiedReferences } from '@open-pencil/scene-graph/transfer'
 
-import { acceptingParent } from '#core/editor/components/slots'
+import { copyPlace, moveCopyToPlace } from '#core/editor/components/slots/copy-place'
 import { claimSlot } from '#core/figma-api/claims'
 import { graphOf } from '#core/figma-api/graph'
 
@@ -180,15 +180,15 @@ function showOriginalComponents(g: SceneGraph, source: SceneNode, clone: SceneNo
  * becomes a frame.
  */
 export function cloneBeside(g: SceneGraph, node: SceneNode, parentId: string): SceneNode | null {
-  const targetId = acceptingParent({ graph: g }, parentId)
-  const scope = slotScope(g, targetId)
+  const place = copyPlace(g, node)
+  const scope = slotScope(g, place?.parentId ?? parentId)
   if (scope.kind === 'slot') claimSlot(g, scope)
   const clone = g.cloneTree(node.id, node.parentId ?? parentId)
   if (!clone) {
     return null
   }
-  if (targetId !== parentId) {
-    g.reparentNode(clone.id, targetId)
+  if (place) {
+    moveCopyToPlace(g, clone, node, place)
   }
   if (scope.kind === 'slot' && outermostMainComponents(g, clone.id).length > 0) {
     showOriginalComponents(g, node, clone)

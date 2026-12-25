@@ -280,6 +280,29 @@ describe('cloning and detaching inside an instance', () => {
     expect(opened.getChildren(firstPage(opened)).at(-1)?.name).toBe('Edge')
   })
 
+  test('a clone out of nested instances lands beside the outermost, bound to nothing', async () => {
+    const editor = await cardEditor('new', 1)
+    const { graph } = editor
+    const card = layerNamed(graph, 'Card')
+    graph.updateNode(card.id, {
+      componentPropertyDefinitions: [
+        ...card.componentPropertyDefinitions,
+        { id: 'card:words', name: 'Words', type: 'TEXT', defaultValue: 'Hi' }
+      ]
+    })
+    graph.createNode('TEXT', card.id, {
+      name: 'Words',
+      text: 'Hi',
+      componentPropertyReferences: [{ propertyId: 'card:words', field: 'TEXT' }]
+    })
+    graph.syncInstances(card.id)
+    graph.syncInstances(layerNamed(graph, 'Outer 1').id)
+    const words = layerNamed(graph, 'Words', layerNamed(graph, 'Use').id)
+    const clone = expectDefined(new FigmaAPI(graph).getNodeById(words.id)).clone()
+    expect(clone.parent?.id).toBe(firstPage(graph))
+    expect(graph.getNode(clone.id)?.componentPropertyReferences).toEqual([])
+  })
+
   /** `Item` holds an instance `Panel use` whose own slot holds `Base`; `node` gives those `Use` shows. */
   async function nestedSlots(prepare: (editor: Editor) => void = () => undefined) {
     const editor = await cardEditor()

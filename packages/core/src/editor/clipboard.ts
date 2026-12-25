@@ -34,6 +34,11 @@ import { copiesAsInstance, createDuplicateActions } from './clipboard/duplicate'
 import { createClipboardExportActions } from './clipboard/export'
 import { createClipboardFontActions } from './clipboard/fonts'
 import { createClipboardImageActions } from './clipboard/images'
+import {
+  keepingCanvasPlace,
+  placesBesideInstance,
+  settleBesideInstance
+} from './clipboard/paste/beside-instance'
 import { createPastedConnectorEnds } from './clipboard/paste/connectors'
 import { replaceTargetsWithCreated, selectedReplacementTargets } from './clipboard/paste/replace'
 import {
@@ -305,6 +310,9 @@ export function createClipboardActions(ctx: EditorContext) {
     }
     const pasteTarget = currentId(targetBefore)
     const requestedTarget = currentId(requestedBefore)
+    const sourceIds = nodes.map(({ id }) => currentId(id))
+    const returnsToSource = ownShownCopies && !cursorPos && replacementTargets.length === 0
+    const besideInstance = returnsToSource ? placesBesideInstance(ctx, sourceIds, pasteTarget) : []
     for (const [pastedId, componentId] of liveComponents) {
       if (copiesAsInstance(ctx.graph, componentId, pasteTarget)) {
         asInstances.set(pastedId, componentId)
@@ -342,6 +350,7 @@ export function createClipboardActions(ctx: EditorContext) {
       if (mainSafeTarget !== requestedBefore) {
         stackAboveRequested(ctx.graph, created, requestedTarget)
       }
+      settleBesideInstance(ctx.graph, created, sourceIds, besideInstance)
       placementActions.keepCanvasTransforms(created, placement.transforms)
 
       if (replacementTargets.length > 0) {
@@ -351,7 +360,10 @@ export function createClipboardActions(ctx: EditorContext) {
 
       if (cursorPos) placementActions.centerNodesAtCanvasPoint(created, cursorPos)
       else if (returningTo === targetBefore) placementActions.placeReturned(created)
-      else placementActions.placePasted(created, placement, pasteTarget, requestedTarget)
+      else {
+        const placedFrom = keepingCanvasPlace(placement, besideInstance)
+        placementActions.placePasted(created, placedFrom, pasteTarget, requestedTarget)
+      }
       computeAllLayouts(ctx.graph, ctx.state.currentPageId)
       ctx.setSelectedIds(new Set(created))
       return created

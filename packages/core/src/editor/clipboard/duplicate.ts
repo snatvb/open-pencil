@@ -10,6 +10,15 @@ import {
 import type { Rect, Vector } from '@open-pencil/scene-graph/primitives'
 
 import { prepareSlotEdits } from '#core/editor/components/slots'
+import {
+  copyPlace,
+  inTreeOrder,
+  moveCopyToPlace,
+  stackAbove,
+  stackAboveInstances,
+  type CopyBesideInstance,
+  type CopyPlace
+} from '#core/editor/components/slots/copy-place'
 import { recordEdit } from '#core/editor/history/edit'
 import type { EditorContext } from '#core/editor/types'
 
@@ -88,13 +97,15 @@ export function createDuplicateActions(
 
   function duplicateLayers(selectedNodes: SceneNode[]) {
     const selectedSet = new Set(selectedNodes.map((n) => n.id))
-    const stackIndex = (node: SceneNode) =>
-      ctx.graph.getNode(node.parentId ?? ctx.state.currentPageId)?.childIds.indexOf(node.id) ?? -1
     // Copy in stacking order, not selection order, so the copies stack as their originals do.
-    const topLevel = selectedNodes
-      .filter((n) => !n.parentId || !selectedSet.has(n.parentId))
-      .sort((a, b) => stackIndex(a) - stackIndex(b))
-    const parents = topLevel.map((node) => node.parentId ?? ctx.state.currentPageId)
+    const topLevel = inTreeOrder(
+      ctx.graph,
+      selectedNodes.filter((n) => !n.parentId || !selectedSet.has(n.parentId)),
+      (node) => node
+    )
+    const parents = topLevel.map(
+      (node) => copyPlace(ctx.graph, node)?.parentId ?? ctx.state.currentPageId
+    )
     const currentId = prepareSlotEdits(ctx, parents)
     if (!currentId) return
     recordEdit(ctx, { label: 'Duplicate', selection: 'restore' }, () =>
@@ -107,42 +118,64 @@ export function createDuplicateActions(
 
   function duplicateInto(topLevel: readonly SceneNode[], parents: readonly string[]) {
     const newRootIds: string[] = []
-    // The topmost layer each parent's copies came from.
-    const topSource = new Map<string, number>()
-
+    const copiesByParent = new Map<string, { ids: string[]; topmost: SceneNode }>()
     const placed: Rect[] = []
     for (const node of topLevel) {
-      const parentId = node.parentId ?? ctx.state.currentPageId
+      const place = copyPlace(ctx.graph, node)
+      if (!place) continue
+      const { parentId, above } = place
       const position =
-        topLevel.length === 1 ? placement.duplicatePosition(node, placed) : { x: node.x, y: node.y }
-      const sourceIndex = ctx.graph.getNode(parentId)?.childIds.indexOf(node.id) ?? -1
-      const clone = duplicateNode(ctx, node, parentId, position)
+        topLevel.length === 1 && above === node
+          ? placement.duplicatePosition(node, placed)
+          : { x: node.x, y: node.y }
+      const clone = duplicateTo(node, place, position)
       if (!clone) continue
-      topSource.set(parentId, Math.max(topSource.get(parentId) ?? -1, sourceIndex))
+      const { ids } = copiesByParent.get(parentId) ?? { ids: [] }
+      copiesByParent.set(parentId, { ids: [...ids, clone.id], topmost: above })
       placed.push(getAxisAlignedBoundsInParent([clone], parentId, ctx.graph))
       newRootIds.push(clone.id)
     }
 
     // Figma stacks the copies directly above the topmost layer they copy, in their own order,
     // not on top of everything in the parent.
-    const stacked = new Map<string, number>()
-    const stacking = newRootIds.flatMap((id) => {
-      const parentId = ctx.graph.getNode(id)?.parentId
-      const top = parentId ? topSource.get(parentId) : undefined
-      if (!parentId || top === undefined || top < 0) return []
-      const offset = stacked.get(parentId) ?? 0
-      stacked.set(parentId, offset + 1)
-      return [{ id, parentId, index: top + 1 + offset }]
-    })
-    for (const { id, parentId, index } of stacking) ctx.graph.insertChildAt(id, parentId, index)
+    for (const { ids, topmost } of copiesByParent.values()) {
+      stackAbove(ctx.graph, ids, topmost)
+    }
     if (newRootIds.length === 0) return
     // A copy joins its parent's flow and a hugging parent resizes.
     ctx.runLayoutForParents(parents)
     ctx.setSelectedIds(new Set(newRootIds))
   }
 
+  function duplicateTo(node: SceneNode, place: CopyPlace, position: Vector): SceneNode | null {
+    const copy = duplicateNode(ctx, node, node.parentId ?? place.parentId, position)
+    if (copy) {
+      moveCopyToPlace(ctx.graph, copy, node, place)
+    }
+    return copy
+  }
+
+  /**
+   * Copies layers for a drag to carry off, each where its original is drawn. The caller records
+   * the edit with `commitDuplicateMove`.
+   */
+  function duplicateForDrag(nodes: readonly SceneNode[]): SceneNode[] {
+    const besideInstance: CopyBesideInstance[] = []
+    const copies = nodes.flatMap((source) => {
+      const place = copyPlace(ctx.graph, source)
+      const copy = place && duplicateTo(source, place, { x: source.x, y: source.y })
+      if (copy && place.above !== source) {
+        besideInstance.push({ copyId: copy.id, source, above: place.above })
+      }
+      return copy ? [copy] : []
+    })
+    stackAboveInstances(ctx.graph, besideInstance)
+    return copies
+  }
+
   return {
     duplicateSelected,
+    duplicateForDrag,
     duplicateNode: (node: SceneNode, parentId: string, position: Vector) =>
       duplicateNode(ctx, node, parentId, position)
   }

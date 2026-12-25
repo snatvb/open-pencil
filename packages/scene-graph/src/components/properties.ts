@@ -234,7 +234,19 @@ export function unbindComponentProperties(
   rootId: string,
   definitions: readonly ComponentPropertyDefinition[]
 ): void {
-  if (definitions.length === 0) {
+  for (const layer of graph.getChildren(rootId)) {
+    unbindLayerProperties(graph, layer.id, definitions)
+  }
+}
+
+/** Unbinds a layer and the layers in it, as `unbindComponentProperties` does those under a root. */
+export function unbindLayerProperties(
+  graph: SceneGraph,
+  layerId: string,
+  definitions: readonly ComponentPropertyDefinition[]
+): void {
+  const layer = graph.getNode(layerId)
+  if (!layer || definitions.length === 0) {
     return
   }
   const lost = new Set(definitions.map(({ id }) => id))
@@ -250,9 +262,7 @@ export function unbindComponentProperties(
       visit(child)
     }
   }
-  for (const layer of graph.getChildren(rootId)) {
-    visit(layer)
-  }
+  visit(layer)
 }
 
 function removePropertyFromNode(graph: SceneGraph, node: SceneNode, propertyId: string): void {
