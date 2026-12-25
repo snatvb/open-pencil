@@ -3,10 +3,13 @@ import { describe, expect, test } from 'bun:test'
 import {
   type FigEntryListPatch,
   type FigRecordPatch,
+  completeWholeRecords,
   patchFigRecords
 } from '#fig/record-patch/index'
+import { unreadPart } from '#fig/record-patch/whole'
 
 import type { NodeChange } from '@open-pencil/kiwi/fig/codec'
+import { guidToString } from '@open-pencil/kiwi/fig/guid'
 import { guid } from '@open-pencil/test-support/fig/guid'
 
 type Fields = Record<string, unknown>
@@ -65,13 +68,32 @@ function saved(archived: NodeChange, patch: Partial<FigRecordPatch>, others: Nod
     record(OTHER, 'FRAME'),
     ...others
   ]
-  const result = patchFigRecords(archive, {
-    records: [],
-    removed: [],
-    replaceVariables: false,
-    ...patch
-  })
-  return result.find((change) => change.guid === INSTANCE)
+  const whole = { records: [], removed: [], replaceVariables: false, ...patch }
+  const result = patchFigRecords(archive, whole).find(({ guid }) => guid === INSTANCE)
+  if (!patch.fields && whole.records.some(({ guid }) => guid === INSTANCE)) {
+    const inWholeFile = wholeFile(archive, whole).find(({ guid }) => guid === INSTANCE)
+    expect(inWholeFile).toEqual(result)
+  }
+  return result
+}
+
+function wholeFile(
+  archive: NodeChange[],
+  { records, removed, replaceVariables, ...edits }: Omit<FigRecordPatch, 'blobs'>
+): NodeChange[] {
+  const kept = archive.filter(
+    ({ guid, type }) =>
+      !!guid && !removed.includes(guid) && !(replaceVariables && type === 'VARIABLE')
+  )
+  const added = records.filter((change) => !archive.some(({ guid }) => guid === change.guid))
+  const replaced = kept.map((change) => records.find(({ guid }) => guid === change.guid) ?? change)
+  const written = [...added, ...replaced]
+  const saved = {
+    unread: archive.map(unreadPart),
+    archiveIds: archive.flatMap(({ guid }) => (guid ? [guidToString(guid)] : [])),
+    renumbered: { records: new Map(), properties: new Map(), modes: new Map() }
+  }
+  return completeWholeRecords(written, saved, edits)
 }
 
 const UNREAD = {

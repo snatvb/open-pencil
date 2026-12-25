@@ -1,5 +1,6 @@
 import type {
   FigArchiveRecordInfo,
+  FigCitedRecords,
   FigPatchedArchiveInput,
   FigRecordPatch,
   FigSessionCheckpoint
@@ -69,6 +70,11 @@ export interface FigSessionRecordPagesRequest {
   recordIds: string[]
 }
 
+export interface FigSessionUnreadPartsRequest {
+  type: 'unread-parts'
+  requestId: string
+}
+
 export interface FigSessionPatchArchiveRequest {
   type: 'patch-archive'
   requestId: string
@@ -100,6 +106,7 @@ export type FigSessionRequest =
   | FigSessionArchiveInfoRequest
   | FigSessionComponentPagesRequest
   | FigSessionRecordPagesRequest
+  | FigSessionUnreadPartsRequest
   | FigSessionPatchArchiveRequest
   | FigSessionRetireRequest
   | FigSessionCancelRequest
@@ -137,6 +144,7 @@ export type FigSessionResponse =
   | { type: 'archive-info-result'; requestId: string; info: FigArchiveRecordInfo }
   | { type: 'component-pages-result'; requestId: string; pageIds: string[] }
   | { type: 'record-pages-result'; requestId: string; pageIds: (string | null)[] }
+  | { type: 'unread-parts-result'; requestId: string; parts: FigCitedRecords }
   /** The archive is patched and streaming on the request's port. */
   | { type: 'patch-archive-result'; requestId: string }
   | { type: 'archive-error'; requestId: string; error: string }

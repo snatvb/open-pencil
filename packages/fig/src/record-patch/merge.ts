@@ -180,7 +180,7 @@ function shownComponent<Value>(
   return component ? decode(component.value) : written.get(componentId ?? '')?.value
 }
 
-function completeWrittenRecords<Value>(
+export function completeWrittenRecords<Value>(
   archive: ReadonlyArray<RecordEntry<Value>>,
   patch: Omit<FigRecordPatch, 'blobs' | 'records' | 'removed'>,
   removed: ReadonlySet<string>,
@@ -202,6 +202,12 @@ function completeWrittenRecords<Value>(
   }
 }
 
+export function entriesById(records: readonly NodeChange[]): Map<string, RecordEntry<NodeChange>> {
+  return new Map(
+    records.map(entryOf).flatMap((entry) => (entry.id ? [[entry.id, entry] as const] : []))
+  )
+}
+
 /**
  * Merge a patch into the archive's records. Untouched records keep their place; a written
  * record takes its archive record's, and one whose parent is new follows that parent. What the
@@ -212,11 +218,7 @@ export function mergeRecords<Value>(
   patch: Omit<FigRecordPatch, 'blobs'>,
   decode: (value: Value) => NodeChange
 ): Array<RecordEntry<Value | NodeChange>> {
-  const written = new Map<string, RecordEntry<NodeChange>>()
-  for (const record of patch.records) {
-    const entry = entryOf(record)
-    if (entry.id) written.set(entry.id, entry)
-  }
+  const written = entriesById(patch.records)
   // A record an edit moved has left a removed parent; one it left in place goes with it.
   const moved = (patch.fields ?? []).flatMap(({ guid, set }) =>
     'parentIndex' in set ? [guidToString(guid)] : []

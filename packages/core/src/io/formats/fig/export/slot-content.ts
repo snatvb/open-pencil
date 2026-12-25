@@ -1,9 +1,11 @@
-import type { FigSlotContent } from '@open-pencil/fig'
+import type { FigCitedRecords } from '@open-pencil/fig'
 import { slotContentAssignedBy } from '@open-pencil/fig/instance-overrides'
 import { type FigBlobTable, mapBlobIndices } from '@open-pencil/fig/node-change'
 import type { NodeChange } from '@open-pencil/kiwi/fig/codec'
 import { guidToString } from '@open-pencil/kiwi/fig/guid'
 import type { GUID } from '@open-pencil/scene-graph/primitives'
+
+import { citedInto } from './cited'
 
 /**
  * The saved slot content the written records assign but do not hold, as when an instance's
@@ -13,7 +15,7 @@ import type { GUID } from '@open-pencil/scene-graph/primitives'
  */
 export function savedSlotContentFor(
   written: readonly NodeChange[],
-  saved: FigSlotContent,
+  saved: FigCitedRecords,
   canvas: GUID,
   position: () => string,
   blobs: FigBlobTable
@@ -26,14 +28,7 @@ export function savedSlotContentFor(
     for (const id of slotContentAssignedBy(record)) if (!writtenIds.has(id)) missing.add(id)
   }
   for (const record of written) assign(record)
-  const blobIndex = new Map<number, number>()
-  const cite = (index: number) => {
-    const known = blobIndex.get(index)
-    if (known !== undefined) return known
-    const added = blobs.add(saved.blobs[index] ?? new Uint8Array())
-    blobIndex.set(index, added)
-    return added
-  }
+  const cite = citedInto(blobs, saved.blobs)
   const kept = new Set<string>()
   const records: NodeChange[] = []
   // Each pass keeps what the last one assigned; records come parent first, so one pass keeps a

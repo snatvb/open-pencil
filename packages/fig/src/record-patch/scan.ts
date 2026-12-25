@@ -116,8 +116,31 @@ export function scanMessage(
   return scanned
 }
 
+export function readRecordFields(
+  codec: RuntimeCodec,
+  bytes: Uint8Array,
+  isNamed: (field: string) => boolean
+): NodeChange {
+  const { schema } = codec
+  const { byId } = schema.definition('NodeChange')
+  const bb = new ByteBuffer(bytes)
+  const record: Record<string, unknown> = {}
+  for (let id = bb.readVarUint(); id !== 0; id = bb.readVarUint()) {
+    const field = byId[id]
+    if (!field) {
+      throw new Error('Attempted to parse invalid message')
+    }
+    if (field.isDeprecated || !isNamed(field.name)) {
+      schema.skip(field, bb)
+    } else {
+      record[field.name] = schema.read(field, bb)
+    }
+  }
+  return record
+}
+
 /** The runtime codec of an archive's own schema. */
-function archiveCodec(schemaDeflated: Uint8Array): RuntimeCodec {
+export function archiveCodec(schemaDeflated: Uint8Array): RuntimeCodec {
   return compileSchema(decodeBinarySchema(new ByteBuffer(inflateSync(schemaDeflated))))
 }
 
