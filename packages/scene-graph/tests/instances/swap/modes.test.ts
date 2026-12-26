@@ -146,6 +146,26 @@ describe('the variable modes of a nested copy swapped inside an outer instance',
   })
 })
 
+test('a copy a file records as swapped keeps a mode its layer picks and takes the others of the component it shows', () => {
+  const { graph, tabs, sizes, small, large, theme, dark } = modeSwap()
+  const light = expectDefined(graph.variableCollections.get(theme)).defaultModeId
+  graph.updateNode(tabs.off.id, { variableModes: { [sizes]: small, [theme]: dark } })
+  graph.updateNode(tabs.on.id, { variableModes: { [sizes]: large, [theme]: light } })
+  graph.syncInstances(tabs.off.id)
+  const layer = expectDefined(graph.getChildren(tabs.tabs.id)[0])
+  setLayerOverride(graph, layer, 'variableModes')
+  setLayerOverride(graph, layer, variableModeOverrideField(sizes))
+  const copy = tabs.copyOf()
+  setLayerOverride(graph, copy, 'componentId', tabs.on.id)
+
+  graph.syncInstances(tabs.tabs.id)
+
+  const swapped = expectDefined(graph.getNode(copy.id))
+  expect(instanceMainComponent(graph, swapped)?.id).toBe(tabs.on.id)
+  expect(swapped.variableModes).toEqual({ [sizes]: small, [theme]: light })
+  expect(expectDefined(swapped.fills[0]).color).toEqual(RED)
+})
+
 function cardVariantsWithChips() {
   const graph = new SceneGraph()
   const pageId = graph.getPages()[0].id

@@ -8,6 +8,7 @@ import { initCodec } from '@open-pencil/kiwi/fig/codec'
 import type { NodeChange } from '@open-pencil/kiwi/fig/codec'
 import { guidToString } from '@open-pencil/kiwi/fig/guid'
 import { SceneGraph, type SceneNode } from '@open-pencil/scene-graph'
+import { easingPreset } from '@open-pencil/scene-graph/variables'
 import { expectDefined } from '@open-pencil/test-support/assert'
 
 import { createEditor } from '#core/editor'
@@ -128,12 +129,26 @@ async function open(options: BadgeOptions): Promise<SceneGraph> {
   return parseFigFile((await exportFigFile(badgeDocument(options))).slice().buffer)
 }
 
+function addAnimatedLayer(graph: SceneGraph): void {
+  const easing = easingPreset('LINEAR')
+  const keyframes = [0, 1].map((time) => ({
+    time,
+    value: { type: 'FLOAT' as const, value: time },
+    easing
+  }))
+  graph.createNode('RECTANGLE', named(graph, 'Host').id, {
+    keyframeTracks: { opacity: { operation: 'SET', keyframes } }
+  })
+}
+
 async function saves(graph: SceneGraph): Promise<Uint8Array[]> {
   const host = named(graph, 'Host')
   graph.updateNode(host.id, { x: host.x + 1 })
   const patched = await exportFigFile(graph)
+  addAnimatedLayer(graph)
+  const wholeOverArchive = await exportFigFile(graph)
   releaseFigArchive(graph)
-  return [patched, await exportFigFile(graph)]
+  return [patched, wholeOverArchive, await exportFigFile(graph)]
 }
 
 async function reopened(graph: SceneGraph): Promise<SceneGraph[]> {
@@ -236,6 +251,26 @@ test('a removed nested binding stays removed across saves and reopens', async ()
     }
   }
 })
+
+test.each([
+  ['placed', 'top'],
+  ['nested', 'nested']
+] as const)(
+  'choosing the variant a %s instance already shows removes its binding for good',
+  async (_, placed) => {
+    const opened = await open({ placed, savedSwap: placed === 'nested', roomy: false })
+    const badge = (graph: SceneGraph) =>
+      placed === 'top' ? named(graph, 'Top badge') : nestedBadge(graph)
+    createEditor({ graph: opened }).switchInstanceVariant(badge(opened).id, 'Size', 'small')
+
+    for (const graph of await reopened(opened)) {
+      for (const again of [graph, ...(await reopened(graph))]) {
+        expect(shownName(again, badge(again))).toBe('Size=small, State=on')
+        expect(badge(again).variantBindings).toEqual({})
+      }
+    }
+  }
+)
 
 function removeSizeVariable(graph: SceneGraph): void {
   const size = [...graph.variables.values()].find((variable) => variable.name === 'Size')

@@ -41,18 +41,28 @@ const leadsTo = (...targets: (typeof PAGE)[]) => ({
   actions: targets.map((transitionNodeID) => ({ transitionNodeID }))
 })
 
-const variantBy = (variable: typeof PAGE) => ({
+const variantResolvedFrom = (argument: Fields) => ({
   variableField: 'VARIANT_PROPERTIES',
   variableData: {
     dataType: 'EXPRESSION',
     value: {
       expressionValue: {
         expressionFunction: 'RESOLVE_VARIANT',
-        expressionArguments: [{ dataType: 'ALIAS', value: { alias: { guid: variable } } }]
+        expressionArguments: [argument]
       }
     }
   }
 })
+const alias = (variable: typeof PAGE) => ({
+  dataType: 'ALIAS',
+  value: { alias: { guid: variable } }
+})
+const variantBy = (variable: typeof PAGE) => variantResolvedFrom(alias(variable))
+const variantByPropertyMap = (variable: typeof PAGE) =>
+  variantResolvedFrom({
+    dataType: 'MAP',
+    value: { mapValue: { values: [{ key: 'Size', value: alias(variable) }] } }
+  })
 const opacityBy = (variable: typeof PAGE) => ({
   variableField: 'OPACITY',
   variableData: { dataType: 'ALIAS', value: { alias: { guid: variable } } }
@@ -119,6 +129,7 @@ describe('a record written whole over one the archive holds', () => {
     ['a field', { opacity: 0.5 }],
     ['a list', { exportSettings: [{ imageType: 'PNG' }] }],
     ['a binding', bindings(opacityBy(OTHER))],
+    ['a variant binding by a map of properties', bindings(variantByPropertyMap(OTHER))],
     [
       'an aspect ratio',
       { targetAspectRatio: { value: { x: 1, y: 2 } }, proportionsConstrained: true }

@@ -203,3 +203,76 @@ test('an instance pasted beside its live component keeps the end it has outside 
     dot.id
   ])
 })
+
+function badgePickedByVariable(isNested: boolean): Editor {
+  const editor = openEditor()
+  const { graph } = editor
+  const page = editor.state.currentPageId
+  const density = graph.createCollection('Density')
+  const roomy = expectDefined(graph.createMode(density.id, 'Roomy'), 'Roomy mode')
+  const size = graph.createVariable('Size', 'STRING', density.id, 'small')
+  size.valuesByMode[roomy] = 'large'
+  const set = graph.createNode('COMPONENT_SET', page, {
+    name: 'Badge',
+    componentPropertyDefinitions: [
+      { id: '8:1', name: 'Size', type: 'VARIANT', defaultValue: 'small' }
+    ]
+  })
+  const [small] = ['small', 'large'].map((value) => {
+    const variant = graph.createNode('COMPONENT', set.id, {
+      name: `Size=${value}`,
+      componentPropertyValues: { Size: value }
+    })
+    const [note, plate] = ['Note', 'Plate'].map((name, index) =>
+      graph.createNode('RECTANGLE', variant.id, { name, x: index * 200, width: 20, height: 20 })
+    )
+    const link = createConnector(graph, variant.id, {
+      start: boundEndpoint(note.id),
+      end: boundEndpoint(plate.id)
+    })
+    graph.updateNode(link.id, { name: 'Link' })
+    return variant
+  })
+  const host = graph.createNode('FRAME', page, { name: 'Host', x: 900, width: 600, height: 600 })
+  const use = { name: 'Badge use', variantBindings: { '8:1': size.id } }
+  if (isNested) {
+    const panel = graph.createNode('COMPONENT', page, { name: 'Panel', y: 900 })
+    graph.createInstance(small.id, panel.id, { ...use, name: 'Badge in Panel' })
+    const panelUse = expectDefined(graph.createInstance(panel.id, host.id), 'Panel use')
+    graph.updateNode(panelUse.childIds[0], { name: 'Badge use' })
+  } else {
+    graph.createInstance(small.id, host.id, use)
+  }
+  editor.updateNodeWithUndo(host.id, { variableModes: { [density.id]: roomy } })
+  const dot = graph.createNode('RECTANGLE', host.id, { name: 'Dot', y: 400 })
+  const outside = createConnector(graph, host.id, {
+    start: boundEndpoint(childOf(graph, layerNamed(graph, 'Badge use'), 'Plate').id),
+    end: boundEndpoint(dot.id)
+  })
+  graph.updateNode(outside.id, { name: 'Outside' })
+  return editor
+}
+
+test.each([
+  ['placed', false],
+  ['nested', true]
+])(
+  'connectors follow the layers of a %s instance whose variant a variable picked into a document without its set',
+  async (_, isNested) => {
+    const editor = badgePickedByVariable(isNested)
+    await Promise.resolve()
+    const target = openEditor()
+    await target.pasteSnapshot(await copyNamed(editor, ['Host']))
+    await Promise.resolve()
+
+    const { graph } = target
+    const use = layerNamed(graph, 'Badge use')
+    const [note, plate] = ['Note', 'Plate'].map((name) => childOf(graph, use, name).id)
+    expect(graph.getNode(use.componentId ?? '')?.name).toBe('Size=large')
+    expect(connectorEndIds(graph, childOf(graph, use, 'Link'))).toEqual([note, plate])
+    expect(connectorEndIds(graph, layerNamed(graph, 'Outside'))).toEqual([
+      plate,
+      layerNamed(graph, 'Dot').id
+    ])
+  }
+)
