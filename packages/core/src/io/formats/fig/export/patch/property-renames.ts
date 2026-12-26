@@ -61,7 +61,7 @@ export function archivePropertyRenames(graph: SceneGraph): IsPropertyRenamed {
 
 /** An older OpenPencil named the set's GUID on instances in a variant, beside the variant's copy. */
 export function propertyRenames(
-  { graph, propertyCopyGuids }: FigExportSetup,
+  { graph, propertyCopyGuids }: Pick<FigExportSetup, 'graph' | 'propertyCopyGuids'>,
   guidByLayer: ReadonlyMap<string, string>
 ): FigPropertyRename[] {
   const referenceNames = new Map<string, FigPropertyRename['references']>()

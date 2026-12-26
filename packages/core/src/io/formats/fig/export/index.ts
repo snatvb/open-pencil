@@ -48,6 +48,7 @@ import {
   prepareFigExport
 } from './setup'
 import { savedSlotContentFor } from './slot-content'
+import { withUnreadOfArchive } from './unread'
 import { appendVariableNodeChanges, sequentialPositions, assignSharedStyleGuids } from './variables'
 
 type InternalResourceContext = FigExportSetup & {
@@ -178,6 +179,8 @@ async function writeFigFile(
   options: FigFileExtrasOptions
 ): Promise<ReadableStream<Uint8Array>> {
   await initCodec()
+  const archive = figArchive(sourceGraph)
+  const archiveInfo = archive?.info()
   populateFigInternalPages(sourceGraph)
   // The export reads the document itself and writes nothing to it. Only pages still in the
   // archive need a copy, which they load into instead of the document.
@@ -188,7 +191,7 @@ async function writeFigFile(
     checkpoint = populateReaderExport(sourceGraph, graph) ?? checkpoint
   }
   graph = withoutComponentsInInstances(graph)
-  const archived = await figArchive(sourceGraph)?.info()
+  const archived = await archiveInfo
   const setup = await prepareFigExport(graph, runtime, {
     withoutComments: options.withoutComments,
     // Records read from the file keep their GUIDs, slot content among them, and new ones start
@@ -264,19 +267,23 @@ async function writeFigFile(
     appendAll(nodeChanges, keyframeRecords)
   }
 
+  const images = new Map(graph.images)
+  const written =
+    archive && archived
+      ? await withUnreadOfArchive(nodeChanges, sourceGraph, setup, archive, archived)
+      : nodeChanges
   const msg: Record<string, unknown> = {
     type: 'NODE_CHANGES',
     sessionID: 0,
     ackID: 0,
-    nodeChanges
+    nodeChanges: written
   }
 
   if (blobs.blobs.length > 0) {
     msg.blobs = blobs.blobs.map((bytes) => ({ bytes }))
   }
 
-  const images = new Map(graph.images)
-  const imageNames = nameImagesForFigma(nodeChanges, images)
+  const imageNames = nameImagesForFigma(written, images)
   const kiwiData = compiled.encodeMessage(msg)
   const extras = await figFileExtras(graph, images, imageNames, options)
 

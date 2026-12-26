@@ -1,8 +1,10 @@
 import {
   figArchiveComponentUsePages,
   figArchiveRecordPages,
+  figArchiveUnreadParts,
   patchFigArchive,
   type FigArchiveRecordInfo,
+  type FigCitedRecords,
   type FigPatchedArchiveInput,
   type FigRecordPatch
 } from '@open-pencil/fig'
@@ -25,6 +27,7 @@ export interface FigArchiveAccess {
   componentPages(componentIds: string[]): Promise<string[]>
   /** The archive GUID of the page each record is on, `null` for one on no page. */
   recordPages(recordIds: string[]): Promise<(string | null)[]>
+  unreadParts(): Promise<FigCitedRecords>
   /** The archive with the patch applied, streaming from wherever the archive is held. */
   patch(patch: FigRecordPatch, input: FigPatchedArchiveInput): Promise<ReadableStream<Uint8Array>>
   /** The document closed: release whatever holds the archive. */
@@ -58,6 +61,7 @@ export function createFigArchiveOperations(bytes: ArrayBuffer, info: () => FigAr
     componentPages: (componentIds: string[]) => figArchiveComponentUsePages(bytes, componentIds),
     recordPages: (recordIds: string[]) =>
       figArchiveRecordPages(bytes, recordIds).map((pageId) => pageId ?? null),
+    unreadParts: () => figArchiveUnreadParts(bytes),
     patch: async (patch: FigRecordPatch, input: FigPatchedArchiveInput) =>
       patchFigArchive(bytes, patch, input, await loadFigDataCompressor(input.compressionLevel))
   }
@@ -73,6 +77,7 @@ export function localFigArchive(
     info: async () => operations.info(),
     componentPages: async (componentIds) => operations.componentPages(componentIds),
     recordPages: async (recordIds) => operations.recordPages(recordIds),
+    unreadParts: async () => operations.unreadParts(),
     patch: (patch, input) => operations.patch(patch, input),
     close: () => undefined
   }
@@ -86,6 +91,7 @@ type ArchiveResponse = Extract<
       | 'archive-info-result'
       | 'component-pages-result'
       | 'record-pages-result'
+      | 'unread-parts-result'
       | 'patch-archive-result'
       | 'archive-error'
   }
@@ -96,6 +102,7 @@ const ARCHIVE_RESPONSES = new Set<FigSessionResponse['type']>([
   'archive-info-result',
   'component-pages-result',
   'record-pages-result',
+  'unread-parts-result',
   'patch-archive-result',
   'archive-error'
 ])
@@ -219,6 +226,13 @@ export function workerFigArchive(
         'record-pages-result',
         (response) => response.pageIds,
         (access) => access.recordPages(recordIds)
+      ),
+    unreadParts: () =>
+      ask(
+        { type: 'unread-parts' },
+        'unread-parts-result',
+        (response) => response.parts,
+        (access) => access.unreadParts()
       ),
     patch: (patch, input) => {
       const channel = new MessageChannel()

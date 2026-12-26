@@ -34,6 +34,52 @@ export function forEachGuid(value: unknown, visit: (id: GUID) => void): void {
   }
 }
 
+/** Figma gives a property the GUID of a variable's mode, so each kind has a map of its own. */
+export interface FigRenumberedIds {
+  records: ReadonlyMap<string, GUID>
+  properties: ReadonlyMap<string, GUID>
+  modes: ReadonlyMap<string, GUID>
+}
+
+type IdKind = keyof FigRenumberedIds
+
+const ID_KIND_BY_FIELD: ReadonlyMap<string, IdKind> = new Map([
+  ['componentPropDefs', 'properties'],
+  ['parentPropDefId', 'properties'],
+  ['defId', 'properties'],
+  ['defID', 'properties'],
+  ['propDefId', 'properties'],
+  ['guidKey', 'properties'],
+  ['variableSetModes', 'modes'],
+  ['parentModeId', 'modes'],
+  ['modeID', 'modes'],
+  ['variableModeID', 'modes'],
+  ['targetVariableModeID', 'modes']
+])
+
+const idKindOf = (field: string, holder: IdKind): IdKind =>
+  field === 'id' ? holder : (ID_KIND_BY_FIELD.get(field) ?? 'records')
+
+export function withRenumberedIds<T>(value: T, ids: FigRenumberedIds): T {
+  if (Object.values(ids).every(({ size }) => size === 0)) {
+    return value
+  }
+  const renumbered = (item: unknown, kind: IdKind): unknown => {
+    if (!item || typeof item !== 'object' || ArrayBuffer.isView(item)) {
+      return item
+    }
+    if (isGuidLike(item)) {
+      return ids[kind].get(guidToString(item)) ?? item
+    }
+    return Array.isArray(item)
+      ? item.map((entry) => renumbered(entry, kind))
+      : Object.fromEntries(
+          Object.entries(item).map(([key, field]) => [key, renumbered(field, idKindOf(key, kind))])
+        )
+  }
+  return renumbered(value, 'records') as T
+}
+
 /**
  * A record as merging sees it: its identity, place and type, with its contents either the bytes
  * the archive holds or a record to encode.

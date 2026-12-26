@@ -21,7 +21,7 @@ import {
   isModeledVariableType,
   variableCollectionId
 } from '../document/variables'
-import { mapBlobIndices } from '../node-change/blobs'
+import { withCitedBlobs, type FigCitedRecords } from './cited'
 import { forEachGuid, guidKey } from './entry'
 import { mergeRecords, type FigRecordPatch } from './merge'
 import { scanMessage } from './scan'
@@ -34,6 +34,8 @@ export {
   type FigRecordFieldPatch
 } from './fields'
 export { patchFigRecords, type FigRecordPatch } from './merge'
+export type { FigCitedRecords } from './cited'
+export type { FigRenumberedIds } from './entry'
 export { type FigPropertyRename, withRenamedProperties } from './property-names'
 export type { FigOverrideReset } from './reset'
 export {
@@ -42,6 +44,7 @@ export {
   figComponentUsePages,
   figRecordPages
 } from './pages'
+export { completeWholeRecords, figArchiveUnreadParts } from './whole'
 
 /** Archive facts a patch is built against: where new blob indices and new GUIDs start. */
 /** A variable record the reader left out, with the collection it names as the reader finds it. */
@@ -74,13 +77,7 @@ export interface FigArchiveRecordInfo {
    * The slot content frames the file keeps and the records below them, for a save that writes
    * an instance's slot assignment without the layers to show its content.
    */
-  slotContent: FigSlotContent
-}
-
-/** Records kept apart from the archive, with the blobs they cite, which their indices number. */
-export interface FigSlotContent {
-  records: NodeChange[]
-  blobs: Uint8Array[]
+  slotContent: FigCitedRecords
 }
 
 export interface FigPatchedArchiveInput {
@@ -121,29 +118,10 @@ export function figArchiveRecordInfo(archive: {
     nextLocalId: highestLocalId(archive.records) + 1,
     imageHashes: [...archive.imageHashes],
     documentId: guidKey(archive.records.find((record) => record.type === 'DOCUMENT')?.guid) ?? null,
-    slotContent: withCitedBlobs(archive.slotContent, archive.blobs),
+    slotContent: withCitedBlobs(archive.slotContent, (index) => archive.blobs.at(index)),
     unreadVariables: unreadVariables(archive.resources),
     duplicateResources: duplicateResourceIds(archive.records)
   }
-}
-
-/** Records with the archive blobs they cite, renumbered from 0 in the order they are cited. */
-function withCitedBlobs(
-  records: readonly NodeChange[],
-  archiveBlobs: readonly Uint8Array[]
-): FigSlotContent {
-  const cited = new Map<number, number>()
-  const blobs: Uint8Array[] = []
-  const renumbered = records.map((record) =>
-    mapBlobIndices(record, (index) => {
-      const known = cited.get(index)
-      if (known !== undefined) return known
-      cited.set(index, blobs.length)
-      blobs.push(archiveBlobs[index] ?? new Uint8Array())
-      return blobs.length - 1
-    })
-  )
-  return { records: renumbered, blobs }
 }
 
 function unreadVariables(resources: readonly NodeChange[]): FigUnreadVariable[] {
