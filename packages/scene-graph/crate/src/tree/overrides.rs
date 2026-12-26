@@ -195,8 +195,12 @@ impl Recorder<'_, '_> {
                         if tree[layer].owner.is_some() && self.is_made_by(layer, place) =>
                     {
                         let assigned = properties.assigned_by_owners(list)?;
-                        let assigned = assigned.into_iter().map(guid_string);
-                        self.record(layer, assigned.map(OverriddenField::Assignment));
+                        let assigned: Vec<_> = assigned
+                            .into_iter()
+                            .map(|property| self.assigned_property(layer, property))
+                            .map(OverriddenField::Assignment)
+                            .collect();
+                        self.record(layer, assigned);
                     }
                     Entry::Override(_) => claimed |= self.declares(part, step.owner),
                     Entry::Record(_) if step.only.contains(FieldFilter::MODES) => {
@@ -212,6 +216,26 @@ impl Recorder<'_, '_> {
         Ok(())
     }
 
+    /// The property an assignment on an instance names: the set's, where the file names the copy
+    /// of it that the variant shown has (`foldAssignmentOverrides`). The links tell which copies
+    /// stand for a set's: such an instance assigns the set's property and no longer the copy.
+    fn assigned_property(&self, layer: LayerId, property: u64) -> Id {
+        let index = &self.tree.document.index;
+        let copied = self.tree[layer].component.and_then(|variant| {
+            let record = self.tree.record_of(self.tree[variant].source);
+            index.definitions[index.records[record].definitions.range()]
+                .iter()
+                .find(|definition| definition.id == property && definition.parent != NO_GUID)
+        });
+        let assignments = &self.links[layer.0].component_property_assignments;
+        let own = guid_string(property);
+        copied
+            .filter(|_| !assignments.contains_key(&own))
+            .map(|definition| guid_string(definition.parent))
+            .filter(|set| assignments.contains_key(set))
+            .unwrap_or(own)
+    }
+
     /// Whether an expansion is the one a layer was made from, since two may place it.
     fn is_made_by(&self, layer: LayerId, place: Place) -> bool {
         self.tree[layer].source == Source::Placed(place)
@@ -219,11 +243,12 @@ impl Recorder<'_, '_> {
 
     /// Whether an occurrence's record declares overrides: an instance of its own. A copy of a
     /// nested instance carries the claims of the component that holds it, which its layers show
-    /// already.
+    /// already, and an instance on a page whose component the file lacks keeps its record whole.
     fn declares(&self, part: usize, occurrence: OccurrenceId) -> bool {
         let place = Place { part, occurrence };
         self.tree.layer_at(place).is_some_and(|layer| {
             self.tree[layer].owner.is_none()
+                && !self.tree.whole.contains(&layer)
                 && self.is_instance(layer)
                 && self.is_made_by(layer, place)
         })

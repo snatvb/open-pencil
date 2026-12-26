@@ -1,4 +1,4 @@
-import { isEqual, uniq } from 'es-toolkit'
+import { isEmptyObject, isEqual, omitBy, uniq } from 'es-toolkit'
 
 import { parseFigmaClipboard } from '@open-pencil/fig/clipboard'
 import { CommittedGraphEventError, type SceneGraph, type SceneNode } from '@open-pencil/scene-graph'
@@ -316,7 +316,8 @@ export function createClipboardActions(ctx: EditorContext) {
     const dependencyTrees = separateDependencies(dependencies, createdTrees).map((node) =>
       pastedTree(node)
     )
-    const { pastedCopyPath, pastedReferences } = createPastedReferences(
+    const { pastedCopyPath, pastedReferences, recordPastedInstance } = createPastedReferences(
+      ctx.graph,
       [...liveTrees, ...selectedTrees, ...dependencyTrees],
       { issued, swapProperty }
     )
@@ -337,6 +338,7 @@ export function createClipboardActions(ctx: EditorContext) {
       const componentId = asInstances.get(source.id)
       const instance = componentId && createInstanceLike(ctx.graph, componentId, parentId, source)
       if (instance) {
+        recordPastedInstance(source, instance)
         return instance.id
       }
       const { id: _id, childIds: _childIds, children = [], parentId: _parentId, ...rest } = source
@@ -371,6 +373,9 @@ export function createClipboardActions(ctx: EditorContext) {
         const componentId = asInstances.get(node.id)
         // Figma shows the component as it is now, not as it was copied.
         const instance = componentId ? ctx.graph.createInstance(componentId, pasteTarget) : null
+        if (instance) {
+          recordPastedInstance(node, instance)
+        }
         const pastedId = tree ? createNodeTree(node, pasteTarget, tree) : instance?.id
         if (pastedId) {
           created.push(pastedId)
@@ -381,12 +386,8 @@ export function createClipboardActions(ctx: EditorContext) {
       for (const [source, id, tree, scope] of pastedLayers) {
         const node = ctx.graph.getNode(id)
         const resolved = pastedReferences(source, tree, scope)
-        if (
-          node &&
-          (node.componentId !== resolved.componentId ||
-            !isEqual(node.instanceOverrides, resolved.instanceOverrides))
-        )
-          ctx.graph.updateNode(id, resolved)
+        const changed = node && omitBy(resolved, (value, key) => isEqual(node[key], value))
+        if (changed && !isEmptyObject(changed)) ctx.graph.updateNode(id, changed)
       }
       recordPastedVariants(
         ctx.graph,
