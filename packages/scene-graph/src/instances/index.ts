@@ -1,6 +1,3 @@
-import { uniq } from 'es-toolkit/array'
-import { isEqual } from 'es-toolkit/predicate'
-
 import { writeChanged } from '../changed-fields'
 import type { NodeCloneMode } from '../copy'
 import type { SceneGraph } from '../graph'
@@ -10,33 +7,24 @@ import {
   computeConstrainedResizeChanges,
   sharedResizeSnapshot
 } from '../resize'
-import { changesMoreThanStrokeLines } from '../strokes'
 import type { SceneNode } from '../types'
 import { applyBoundPaintColorsIn } from '../variables/paints'
-import { instanceLayerLineage, overrideTarget } from './addressing'
+import { instanceLayerLineage } from './addressing'
 import { copyScopeOf, createCopies, syncsFromComponent } from './build'
 import { keepOwnContentSize } from './content-size'
 import { sourceInTargetCoordinates } from './coordinates'
 import { groupCopyRemovals, type CopyRemovals } from './copies'
 import { canCreateInstance } from './cycles'
-import { INSTANCE_ROOT_SYNC_PROPS, isOverridableField } from './fields'
+import { INSTANCE_ROOT_SYNC_PROPS } from './fields'
 import { parseInstanceLayerId } from './layer-ids'
-import {
-  cloneInstanceOverrideState,
-  copyInstanceOverrideState,
-  bindingOverrideField,
-  deleteInstanceOverride,
-  getInstanceOverride as getOverrideAt,
-  hasInstanceOverride as hasOverrideAt,
-  overriddenBindingField,
-  setInstanceOverride,
-  variableModeOverrideCollection,
-  variableModeOverrideField
-} from './overrides'
-import { layerOverrideValue } from './overrides/values'
 import { ownSyncedProps } from './own-props'
 import { syncCopyFromSource, syncInstanceChildren } from './sync'
-import { copyProp, updateSyncedProps, withSyncedStyleBindings } from './synced-fields'
+import {
+  copyProp,
+  resolveSyncedBindings,
+  updateSyncedProps,
+  withSyncedStyleBindings
+} from './synced-fields'
 
 export { canCreateInstance, createsComponentCycle, cycleSafeParent } from './cycles'
 export {
@@ -111,6 +99,14 @@ export {
   shownMissingComponentId
 } from './missing-component'
 export { isLegacyInstanceLayer, migrateInstanceLayers } from './migrate'
+export {
+  bindingOverrideFields,
+  forgetInstanceOverride,
+  instanceOverrideFields,
+  pickedVariableModeFields,
+  recordInstanceOverride,
+  refreshInstanceOverrideValues
+} from './record'
 export { applySyncedStrokeLines } from './synced-fields'
 export {
   appliedOverrideValue,
@@ -280,7 +276,7 @@ function syncFromComponent(
   const { updates, kept } = ownSyncedProps(graph, instance, source)
   // An instance that hugs its layers sizes to what it shows, not to the component.
   keepOwnContentSize(graph, updates, instance, source)
-  updateSyncedProps(graph, instance, updates, kept)
+  updateSyncedProps(graph, instance, resolveSyncedBindings(graph, instance, updates, kept), kept)
   const scope = copyScopeOf(graph, instance)
   if (scope) syncInstanceChildren(graph, scope, component, instance, removals)
 }
@@ -336,124 +332,4 @@ export function getInstances(graph: SceneGraph, componentId: string): SceneNode[
     if (node) instances.push(node)
   }
   return instances
-}
-
-/**
- * The fields `changes` overrides on an instance layer. New strokes that change only what the
- * layer's line fields say override those fields, not the paints (`changesMoreThanStrokeLines`).
- */
-export function instanceOverrideFields(node: SceneNode, changes: Partial<SceneNode>): string[] {
-  const keys = Object.keys(changes)
-  const fields =
-    !changes.strokes || changesMoreThanStrokeLines(node, changes)
-      ? keys
-      : keys.filter((field) => field !== 'strokes')
-  return [
-    ...fields,
-    ...pickedVariableModeFields(node, changes),
-    ...bindingOverrideFields(node, changes)
-  ]
-}
-
-export function pickedVariableModeFields(node: SceneNode, changes: Partial<SceneNode>): string[] {
-  const picked = changes.variableModes
-  if (!picked) {
-    return []
-  }
-  return uniq([...Object.keys(node.variableModes), ...Object.keys(picked)])
-    .filter((collection) => picked[collection] !== node.variableModes[collection])
-    .map(variableModeOverrideField)
-}
-
-/**
- * The override field of each binding `changes` sets or removes on the layer, which an edit claims
- * beside `boundVariables`, as `unbindVariable` does, so the layer's other bindings keep following
- * the component.
- */
-export function bindingOverrideFields(node: SceneNode, changes: Partial<SceneNode>): string[] {
-  const bindings = changes.boundVariables
-  if (!bindings) return []
-  return uniq([...Object.keys(node.boundVariables), ...Object.keys(bindings)])
-    .filter((field) => node.boundVariables[field] !== bindings[field])
-    .map(bindingOverrideField)
-}
-
-/**
- * Drops `field` from every instance that claims it for the layer, as a binding authored on the
- * layer takes over from a literal value its instance kept.
- */
-export function forgetInstanceOverride(graph: SceneGraph, nodeId: string, field: string): void {
-  const node = graph.getNode(nodeId)
-  const target = node && overrideTarget(graph, node)
-  if (!target || !hasOverrideAt(target.owner.instanceOverrides, target.path, field)) return
-  const overrides = cloneInstanceOverrideState(target.owner.instanceOverrides)
-  deleteInstanceOverride(overrides, target.path, field)
-  graph.updateNode(target.owner.id, { instanceOverrides: overrides })
-}
-
-/**
- * Records `fields` of a layer inside an instance as overridden, on its outermost instance, with
- * the values the layer shows now; call it after the edit. A field recorded already takes its
- * new value.
- */
-export function recordInstanceOverride(
-  graph: SceneGraph,
-  nodeId: string,
-  fields: Iterable<string>
-): void {
-  writeOverrideValues(graph, nodeId, fields, true)
-}
-
-/**
- * Gives the fields among `fields` that a layer inside an instance already overrides the values
- * it shows now: a change that follows the layer's source, such as a style it uses, keeps what the
- * instance claims in step with what it draws, and claims nothing new.
- */
-export function refreshInstanceOverrideValues(
-  graph: SceneGraph,
-  nodeId: string,
-  fields: Iterable<string>
-): void {
-  writeOverrideValues(graph, nodeId, fields, false)
-}
-
-function writeOverrideValues(
-  graph: SceneGraph,
-  nodeId: string,
-  fields: Iterable<string>,
-  claim: boolean
-): void {
-  const node = graph.nodes.get(nodeId)
-  const target = node && overrideTarget(graph, node)
-  if (!target) return
-  const { owner, path } = target
-
-  const changed: [string, unknown][] = []
-  const unpicked: string[] = []
-  for (const field of uniq([...fields])) {
-    const collection = variableModeOverrideCollection(field)
-    if (
-      !isOverridableField(field) &&
-      overriddenBindingField(field) === null &&
-      collection === undefined
-    )
-      continue
-    const recorded = hasOverrideAt(owner.instanceOverrides, path, field)
-    if (!recorded && !claim) continue
-    const value = layerOverrideValue(node, field)
-    if (collection !== undefined && value === null) {
-      if (recorded) unpicked.push(field)
-      continue
-    }
-    if (!recorded || !isEqual(getOverrideAt(owner.instanceOverrides, path, field), value))
-      changed.push([field, value])
-  }
-  if (changed.length === 0 && unpicked.length === 0) return
-
-  // A new state rather than an edit of the old one, so a preview that captured the old state
-  // puts it back on cancel. Its values are shared, as a slider records one on every frame.
-  const overrides = copyInstanceOverrideState(owner.instanceOverrides)
-  for (const field of unpicked) deleteInstanceOverride(overrides, path, field)
-  for (const [field, value] of changed) setInstanceOverride(overrides, path, field, value)
-  graph.updateNode(owner.id, { instanceOverrides: overrides })
 }

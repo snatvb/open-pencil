@@ -14,7 +14,7 @@ import {
   recordedVariant,
   setLayerOverride
 } from './addressing'
-import { lineageOverrides } from './adopt'
+import { isAdoptedField, lineageOverrides } from './adopt'
 import { sourceInTargetCoordinates } from './coordinates'
 import { canCreateInstance } from './cycles'
 import { parseInstanceLayerId } from './layer-ids'
@@ -25,7 +25,7 @@ import {
   setInstanceOverride,
   type InstanceOverrideState
 } from './overrides'
-import { isAdoptedField, ownSyncedProps } from './own-props'
+import { ownSyncedProps } from './own-props'
 import { followComponentLayers, layerSources, type FollowOptions } from './swap'
 import { followModes, withBindingModesOf } from './swapped-modes'
 import { applySyncedModes, applySyncedStrokeLines } from './synced-fields'

@@ -1,6 +1,7 @@
 // Synchronizing the copies an instance shows with the layers they copy, matched by their ids.
 import { isEqual } from 'es-toolkit/predicate'
 
+import { SIZE_FIELDS } from '../fields/geometry'
 import type { SceneGraph } from '../graph'
 import { isOwnedSlotContent, ownsSlotContent, slotPropertyId } from '../slots/frames'
 import type { SceneNode } from '../types'
@@ -32,7 +33,7 @@ import {
   type CopyScope
 } from './build'
 import { syncedContentMarks } from './content-marks'
-import { keepOwnContentSize } from './content-size'
+import { keepOwnContentSize, remeasureChangedText } from './content-size'
 import { sourceInTargetCoordinates } from './coordinates'
 import {
   createInstanceSyncContext,
@@ -54,8 +55,7 @@ import {
   NOTHING_PROTECTED,
   syncBindingFields
 } from './protection'
-import { sourceWithEffectiveModes } from './swapped-modes'
-import { copySyncedFields, updateSyncedProps } from './synced-fields'
+import { copySyncedFields, resolveSyncedBindings, updateSyncedProps } from './synced-fields'
 import { hasVariantBindings, withIndexedLayerNames } from './variant-paths'
 import { followVectorGeometry } from './vector-geometry'
 
@@ -132,8 +132,10 @@ function shownVariant(
   if (!picked && !recordsSwapAt(context.owner, copyPath(instChild))) {
     return { shown, effectiveSource: compChild }
   }
-  const component = sourceWithEffectiveComponent(graph, compChild, instChild)
-  return { shown, effectiveSource: sourceWithEffectiveModes(graph, component, instChild) }
+  return {
+    shown,
+    effectiveSource: sourceWithEffectiveComponent(graph, compChild, instChild, shown)
+  }
 }
 
 /**
@@ -215,6 +217,7 @@ export function syncCopy(
     instParent,
     factor: componentScale / compChild.componentScale,
     skip: kept,
+    sizesFromShownComponent: SIZE_FIELDS.filter((key) => effectiveSource[key] !== compChild[key]),
     recorded
   })
   // So are the marks only plugin data keeps, such as its icon or what it is in a listing, as the
@@ -232,10 +235,13 @@ export function syncCopy(
   })
   if (pluginData) updates.pluginData = pluginData
   Object.assign(updates, assignedFieldValues(graph, instChild, compChild))
+  const resolve = () => resolveSyncedBindings(graph, instChild, updates, kept)
+  const resolvedText = instChild.type === 'TEXT' ? resolve() : undefined
+  remeasureChangedText(updates, instChild)
   keepOwnContentSize(graph, updates, instChild, source, placement)
   // The path is drawn at the size the copy ends up with, which content sizing can keep as its own.
   followVectorGeometry(updates, instChild, source)
-  updateSyncedProps(graph, instChild, updates, kept, source)
+  updateSyncedProps(graph, instChild, resolvedText ?? resolve(), kept, source)
   return placement.placed !== source
 }
 

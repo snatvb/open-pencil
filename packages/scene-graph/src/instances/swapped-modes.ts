@@ -29,6 +29,20 @@ function modesSetApartFrom(
   )
 }
 
+/** The modes `source`, an instance of `original`, sets once it shows `effective` instead. */
+export function modesShowing(
+  graph: SceneGraph,
+  source: SceneNode,
+  original: SceneNode,
+  effective: SceneNode
+): VariableModes {
+  const recorded = overriddenFields(graph, source)
+  const own = modesSetApartFrom(source, original, (collection) =>
+    recorded.has(variableModeOverrideField(collection))
+  )
+  return { ...effective.variableModes, ...own }
+}
+
 export function sourceWithEffectiveModes(
   graph: SceneGraph,
   source: SceneNode,
@@ -42,11 +56,7 @@ export function sourceWithEffectiveModes(
   if (!original || !effective || original.id === effective.id) {
     return source
   }
-  const recorded = overriddenFields(graph, source)
-  const own = modesSetApartFrom(source, original, (collection) =>
-    recorded.has(variableModeOverrideField(collection))
-  )
-  return { ...source, variableModes: { ...effective.variableModes, ...own } }
+  return { ...source, variableModes: modesShowing(graph, source, original, effective) }
 }
 
 /**
