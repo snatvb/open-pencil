@@ -143,7 +143,9 @@ export function parseFigBuffer(
   return {
     ...decodeFigKiwiCanvas(archive.canvas(), onPages, headers),
     images: archive.images(),
-    videos: archive.videos(),
+    videos: archive.videos((name, error) =>
+      console.warn(`[.fig] Video "${name}" could not be read, a save leaves it out:`, error)
+    ),
     thumbnailPNG: archive.contents('thumbnail.png'),
     metaJSON: meta ? new TextDecoder().decode(meta) : null
   }
@@ -236,10 +238,14 @@ function zipArchive(bytes: Uint8Array) {
     images: (): Array<[string, Uint8Array]> =>
       folder('images/').map(([name, entry]) => [name, zipEntryContents(bytes, entry)]),
     /** Clips nothing here decodes, so an unreadable one is left out rather than failing the file. */
-    videos: (): Array<[string, Uint8Array]> =>
+    videos: (onUnreadable?: (name: string, error: unknown) => void): Array<[string, Uint8Array]> =>
       folder('videos/').flatMap(([name, entry]) => {
-        const data = attempt(() => zipEntryContents(bytes, entry))[1]
-        return data ? [[name, data]] : []
+        const [error, data] = attempt(() => zipEntryContents(bytes, entry))
+        if (data) {
+          return [[name, data]]
+        }
+        onUnreadable?.(name, error)
+        return []
       })
   }
 }
@@ -351,7 +357,6 @@ export interface FigArchiveContents {
   videos?: Iterable<readonly [string, Uint8Array]>
 }
 
-/** The entries of a `.fig` archive, in the order Figma writes them. */
 function figArchiveEntries(contents: FigArchiveContents): ZipStreamEntry[] {
   return [
     { name: 'canvas.fig', data: contents.canvasFig },

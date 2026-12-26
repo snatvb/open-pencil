@@ -1,4 +1,4 @@
-import { expect, setDefaultTimeout, test } from 'bun:test'
+import { expect, setDefaultTimeout, spyOn, test } from 'bun:test'
 
 import { open } from '#core-tests/helpers/fig/archive'
 import { layerNamed } from '#core-tests/helpers/fig/patch'
@@ -144,13 +144,15 @@ test('videos stay views of the archive and are written without compressing them'
   expect([entry.method, entry.compressedSize]).toEqual([0, CLIP.byteLength])
 })
 
+const LOCAL_HEADER_BYTES = 30
+
 async function archiveWithUnreadableClip(): Promise<Uint8Array> {
   const bytes = await archiveWith({
     [videoEntry]: [CLIP, { level: 9 }],
     [unusedEntry]: UNUSED_CLIP
   })
   const entry = expectDefined(readZipDirectory(bytes)?.find(({ name }) => name === videoEntry))
-  const contents = entry.localOffset + 30 + entry.name.length
+  const contents = entry.localOffset + LOCAL_HEADER_BYTES + entry.name.length
   return bytes.fill(0xff, contents, contents + entry.compressedSize)
 }
 
@@ -162,6 +164,19 @@ test.each(savesOf)('a file %s survives a clip it cannot read', async (_, edit) =
   expect(mediaOf(layerNamed(await open(saved), 'Second'))).toEqual([
     ['VIDEO', posterName, clipName]
   ])
+})
+
+test('opening a file with a clip it cannot read warns once, naming the clip', async () => {
+  const bytes = await archiveWithUnreadableClip()
+  const warn = spyOn(console, 'warn').mockImplementation(() => undefined)
+  try {
+    await open(bytes)
+    expect(warn.mock.calls.map(([message]) => message)).toEqual([
+      `[.fig] Video "${clipName}" could not be read, a save leaves it out:`
+    ])
+  } finally {
+    warn.mockRestore()
+  }
 })
 
 test.each(savesOf)('a file %s survives a clip it does not hold', async (_, edit) => {
