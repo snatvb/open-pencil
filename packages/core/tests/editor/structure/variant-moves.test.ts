@@ -95,24 +95,39 @@ describe.each(Object.entries(WAYS_OUT))('a variant moved out of its set by %s', 
   })
 })
 
-test('a variant moved into another set brings its property, and undo takes it back', () => {
-  const latch = openLatch()
-  const { graph, editor, shut, uses } = latch
-  const other = addLatchSet(graph)
-  graph.updateNode(other.id, {
-    componentPropertyDefinitions: [
-      { id: 'other:state', name: 'State', type: 'VARIANT', defaultValue: 'Open' }
-    ]
-  })
-  const before = layers(graph)
-  editor.reorderChildWithUndo(shut, other.id, 0)
-  expect(other.componentPropertyDefinitions.map(({ id }) => id)).toEqual([LATCH_DOT, 'other:state'])
-  expect(graph.getNode(shut)?.componentPropertyDefinitions).toEqual([])
-  editor.undo.undo()
-  expect(layers(graph)).toEqual(before)
-  editor.undo.redo()
-  expect(uses.map((id) => dotSwitchedOn(graph, id))).toEqual(uses.map(() => WORKING_DOT))
-})
+const WAYS_IN: Record<string, (latch: Latch, setId: string) => unknown> = {
+  'the layers panel': ({ editor, shut }, setId) => editor.reorderChildWithUndo(shut, setId, 0),
+  appendChild: (latch, setId) => proxied(latch, setId).appendChild(proxied(latch, latch.shut)),
+  insertChild: (latch, setId) => proxied(latch, setId).insertChild(0, proxied(latch, latch.shut))
+}
+
+test.each(Object.entries(WAYS_IN))(
+  'a variant moved into another set by %s brings its property, and undo takes it back',
+  async (_way, moveIn) => {
+    const latch = openLatch()
+    const { graph, editor, shut, uses } = latch
+    const other = addLatchSet(graph)
+    graph.updateNode(other.id, {
+      componentPropertyDefinitions: [
+        { id: 'other:state', name: 'State', type: 'VARIANT', defaultValue: 'Open' }
+      ]
+    })
+    const before = layers(graph)
+    await recorded(editor, () => moveIn(latch, other.id))
+    const after = layers(graph)
+    expect(other.componentPropertyDefinitions.map(({ name }) => name)).toEqual([
+      'Show dot',
+      'State'
+    ])
+    expect(other.componentPropertyDefinitions[0].id).not.toBe(LATCH_DOT)
+    expect(graph.getNode(shut)?.componentPropertyDefinitions).toEqual([])
+    editor.undo.undo()
+    expect(layers(graph)).toEqual(before)
+    editor.undo.redo()
+    expect(layers(graph)).toEqual(after)
+    expect(uses.map((id) => dotSwitchedOn(graph, id))).toEqual(uses.map(() => WORKING_DOT))
+  }
+)
 
 test('a variant moved into a set with another property is renamed for it, undone, and redone', () => {
   const { graph, editor, shut } = openLatch()

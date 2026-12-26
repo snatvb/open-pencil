@@ -112,6 +112,7 @@ const SAVED_FIELD_RULES: Readonly<Record<string, SavedFieldRule>> = {
   strokeGeometry: SAVED,
   vectorData: SAVED,
   componentPropDefs: { rule: 'saved', replay: replayPropertyDefinitions },
+  formerPropertyIds: LAYER,
   componentPropRefs: SAVED,
   componentPropAssignments: SAVED,
   symbolData: { rule: 'saved', replay: replayMissingComponent },

@@ -72,14 +72,17 @@ test('dragging variants out of their set gives each its property, and undo takes
   expect(layers(editor.graph)).toEqual(after)
 })
 
-test('dragging variants of two sets into one of them moves the property to that set', () => {
+test('dragging variants of two sets into one of them links them to that set’s property', () => {
   const { editor, drag, latch, other, parentOf, definedBy } = openLatch()
   const before = layers(editor.graph)
   const [, shut] = latch.variants
   drag([shut, other.variants[0]], [170, 30], [720, 30])
   expect(parentOf(shut)).toBe(other.set)
   expect(definedBy(shut)).toEqual([])
-  expect(definedBy(other.set)).toEqual(['other:dot', DOT, 'Other:state'])
+  expect(definedBy(other.set)).toEqual(['other:dot', 'Other:state'])
+  expect(editor.graph.getChildren(shut)[0].componentPropertyReferences).toEqual([
+    { propertyId: 'other:dot', field: 'VISIBLE' }
+  ])
   const after = layers(editor.graph)
   editor.undoAction()
   expect(layers(editor.graph)).toEqual(before)
