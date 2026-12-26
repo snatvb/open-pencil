@@ -12,26 +12,67 @@ function isInternalPage(node: SceneNode): boolean {
   return node.type === 'CANVAS' && node.internalOnly
 }
 
+/** An edit racing the undo that hid a component can clear its `deletedFrom`; the page still tells. */
+function isHidden(graph: SceneGraph, node: SceneNode): boolean {
+  const parent = node.parentId ? graph.getNode(node.parentId) : undefined
+  return node.deletedFrom.length > 0 || (parent !== undefined && isInternalPage(parent))
+}
+
 /** Whether a layer is in a deleted main component kept for its instances, or the page of those. */
 export function isKept(graph: SceneGraph, id: string): boolean {
   const isKeptRoot = (node: SceneNode) => node.deletedFrom.length > 0 || isInternalPage(node)
   return graph.closest(id, isKeptRoot) !== undefined
 }
 
+/** What a step finds of the layers it brings back that are in the document already. */
+export interface KeptContents {
+  /** Main components that never went, and all the step has inside them, still there or not. */
+  ids: ReadonlySet<string>
+  /** Those of them that stay where they are now, or gone. */
+  settledIds: ReadonlySet<string>
+  /** Layers that are not the step's, though they have the id of one. */
+  takenIds: readonly string[]
+}
+
 /**
- * Whether a layer a step brings back never went: it is in one of the step's main components, which
- * stayed for an instance, or it is the page that keeps those.
+ * Finds the layers a step would bring back in main components kept for an instance, or that
+ * someone took out of one since. Only a hidden component goes back to its place; what is inside it
+ * is as people left it. A component in sight again counts as the step's when an instance uses it
+ * or it holds a layer of the step, as its id alone could be another's. `restored` lists parents
+ * first.
  */
-export function neverWent(
-  graph: SceneGraph,
-  id: string,
-  restored: readonly StoredLayer[]
-): boolean {
-  const isRestoredMain = ({ type, id: mainId, deletedFrom }: SceneNode) =>
-    (type === 'COMPONENT' || type === 'COMPONENT_SET') &&
-    restored.some((layer) => layer.id === mainId && (layer.type === type || deletedFrom.length > 0))
-  const node = graph.getNode(id)
-  return node !== undefined && (isInternalPage(node) || !!graph.closest(id, isRestoredMain))
+export function keptContents(graph: SceneGraph, restored: readonly StoredLayer[]): KeptContents {
+  const childIdsById = new Map(restored.map(({ id, childIds }) => [id, childIds]))
+  const isUsed = (node: SceneNode) =>
+    [node, ...graph.getChildren(node.id)].some(({ id }) => graph.getInstances(id).length > 0)
+  const isKeptMain = (node: SceneNode) => {
+    const childIds = childIdsById.get(node.id)
+    return (
+      childIds !== undefined &&
+      (isHidden(graph, node) ||
+        ((node.type === 'COMPONENT' || node.type === 'COMPONENT_SET') &&
+          (isUsed(node) || node.childIds.some((id) => childIds.includes(id)))))
+    )
+  }
+  const ids = new Set<string>()
+  const settledIds = new Set<string>()
+  const takenIds: string[] = []
+  for (const { id, parentId } of restored) {
+    const live = graph.getNode(id)
+    const wasInside = parentId !== null && ids.has(parentId)
+    if (live && isInternalPage(live)) {
+      continue
+    }
+    if (wasInside || graph.closest(id, isKeptMain)) {
+      ids.add(id)
+      if (wasInside || !live || !isHidden(graph, live)) {
+        settledIds.add(id)
+      }
+    } else if (live) {
+      takenIds.push(id)
+    }
+  }
+  return { ids, settledIds, takenIds }
 }
 
 /**
@@ -67,8 +108,8 @@ export function keepNeededLayers(
 
 /** Puts a kept main component back where `stored` has it; its child list restores the order. */
 export function bringBackKeptMain(graph: SceneGraph, stored: StoredLayer): void {
-  const isMain = graph.getNode(stored.id)?.deletedFrom.length
-  if (!isMain || !stored.parentId || !graph.getNode(stored.parentId)) {
+  const main = graph.getNode(stored.id)
+  if (!main || !isHidden(graph, main) || !stored.parentId || !graph.getNode(stored.parentId)) {
     return
   }
   const mayHoldPropertiesOfItsSet = graph.getNode(stored.parentId)?.type === 'COMPONENT_SET'

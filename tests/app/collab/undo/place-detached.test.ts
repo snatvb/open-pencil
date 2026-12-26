@@ -1,8 +1,6 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
 
 import { initCodec } from '@open-pencil/kiwi/fig/codec'
-import type { NodeType, SceneNode } from '@open-pencil/scene-graph'
-import { boundEndpoint } from '@open-pencil/scene-graph/connectors'
 import { expectDefined, getNodeOrThrow } from '@open-pencil/test-support/assert'
 
 import { settleAll, withRoom, type Room } from '#tests/helpers/collab/undo-room'
@@ -13,256 +11,208 @@ beforeAll(async () => {
 
 const BOX = { width: 40, height: 20 }
 
-function add(room: Room, type: NodeType, parentId: string, props: Partial<SceneNode>): string {
-  return room.graph.createNode(type, parentId, { ...BOX, ...props }).id
-}
-
-const box = (room: Room, parentId: string, name: string, props: Partial<SceneNode> = {}) =>
-  add(room, 'RECTANGLE', parentId, { name, ...props })
-
 const childIds = ({ graph }: Room, id: string) => graph.getChildren(id).map((child) => child.id)
 
-const detachByHand = async ({ ann }: Room, useId: string) => {
+/** A component Ann made of a frame holding a layer and an instance. */
+async function made({ ann, graph, pageId, share }: Room): Promise<string> {
+  const icon = graph.createNode('COMPONENT', pageId, { name: 'Icon', ...BOX }).id
+  graph.createNode('RECTANGLE', icon, { name: 'Glyph', ...BOX })
+  const frame = graph.createNode('FRAME', pageId, { name: 'Card', width: 200, height: 100 }).id
+  graph.createNode('RECTANGLE', frame, { name: 'Plate', ...BOX, x: 30 })
+  graph.createInstance(icon, frame, { name: 'Star', y: 40 })
+  await share()
+  ann.select([frame])
+  ann.createComponentFromSelection()
+  await settleAll()
+  return expectDefined([...ann.state.selectedIds][0], 'component')
+}
+
+type Detach = (room: Room, useId: string) => void
+
+const byHand: Detach = ({ ann }, useId) => {
   ann.select([useId])
   ann.detachInstance()
-  await settleAll()
 }
 
-/** Ben places the component `build` fills, and Ann detaches his instance. */
-async function placeAndDetach(room: Room, build: (mainId: string) => void): Promise<string> {
-  const mainId = add(room, 'COMPONENT', room.pageId, { name: 'Main', width: 200, height: 100 })
-  build(mainId)
-  await room.share()
-  const useId = await room.place(mainId, room.screensId)
-  await detachByHand(room, useId)
-  return useId
-}
+const DETACHES: [string, Detach][] = [
+  ['hand', byHand],
+  ['undoing its component', ({ ann }) => ann.undoAction()]
+]
 
-/** Undoes Ben's placement and returns what is left on his page, which both people agree on. */
-async function undoPlacement(room: Room): Promise<string[]> {
-  room.ben.undoAction()
-  await settleAll()
-  expect(childIds({ ...room, graph: room.ben.graph }, room.screensId)).toEqual(
-    childIds(room, room.screensId)
-  )
-  return childIds(room, room.screensId)
-}
+const CARD = 'Plate Star=Icon(Glyph)'
 
-function duplicate({ ann }: Room, id: string): string {
-  ann.select([id])
-  ann.duplicateSelected()
-  return expectDefined([...ann.state.selectedIds][0], 'duplicate')
-}
+describe.each(DETACHES)('an instance detached by %s since it was placed', (by, detach) => {
+  const isGone = by !== 'hand'
 
-describe('undoing the placement of an instance detached since keeps', () => {
-  test('a changed duplicate of one of its layers', async () => {
+  test('stays with all it holds when the placement is undone and redone', async () => {
     await withRoom(async (room) => {
-      const { ann, graph } = room
-      const useId = await placeAndDetach(room, (mainId) => box(room, mainId, 'Plate'))
-      const twin = duplicate(room, childIds(room, useId)[0])
-      ann.updateNodeWithUndo(twin, { opacity: 0.25 }, 'Fade')
-      ann.reorderChildWithUndo(twin, useId, 0)
+      const { ann, ben, graph, screensId, share, seen, place } = room
+      const older = graph.createNode('RECTANGLE', screensId, { name: 'Older', ...BOX, x: 600 }).id
+      await share()
+      const useId = await place(await made(room), screensId)
+      detach(room, useId)
       await settleAll()
-      expect(await undoPlacement(room)).toEqual([twin])
-      await room.seen()
-      expect(getNodeOrThrow(graph, twin).opacity).toBe(0.25)
+      ann.recordEdit({ label: 'Move in' }, () => graph.reparentNode(older, useId))
+      const glyph = childIds(room, childIds(room, useId)[1])[0]
+      ann.updateNodeWithUndo(glyph, { opacity: 0.25 }, 'Fade')
+      const before = await seen()
+      expect(before.pages[1]).toBe(`Screens(Use(${CARD} Older))`)
+      const held = childIds(room, useId)
+      for (let round = 0; round < 2; round++) {
+        ben.undoAction()
+        expect(await seen()).toEqual(before)
+        expect(ben.undo.canUndo).toBe(false)
+        ben.redoAction()
+        expect(await seen()).toEqual(before)
+        expect(ben.undo.canRedo).toBe(false)
+      }
+      expect(childIds(room, useId)).toEqual(held)
+      expect(getNodeOrThrow(graph, glyph).opacity).toBe(0.25)
     })
   })
 
-  test('a layer like several of its own, one of them deleted', async () => {
+  test('stays in the frame someone moved it into', async () => {
     await withRoom(async (room) => {
-      const { ann, graph } = room
-      const useId = await placeAndDetach(room, (mainId) => {
-        for (let count = 0; count < 3; count++) {
-          box(room, mainId, 'Bar')
-        }
-      })
-      const added = ann.recordEdit({ label: 'Add' }, () => {
-        graph.deleteNode(childIds(room, useId)[2])
-        const id = box(room, useId, 'Bar', { opacity: 0.5 })
-        graph.insertChildAt(id, useId, 0)
-        return id
-      })
+      const { ben, graph, screensId, share, seen, place } = room
+      const panel = graph.createNode('FRAME', screensId, { name: 'Panel', x: 500, width: 300 }).id
+      await share()
+      const useId = await place(await made(room), screensId)
+      detach(room, useId)
       await settleAll()
-      expect(await undoPlacement(room)).toEqual([added])
-      await room.seen()
-      expect(getNodeOrThrow(graph, added).opacity).toBe(0.5)
+      graph.reparentNode(useId, panel)
+      const before = await seen()
+      ben.undoAction()
+      expect(await seen()).toEqual(before)
+      ben.redoAction()
+      expect(await seen()).toEqual(before)
     })
   })
 
-  test('one of two equal layers, where it was', async () => {
+  test('stays while the others placed in the same step go and come back', async () => {
     await withRoom(async (room) => {
-      const { graph, screensId } = room
-      const useId = await placeAndDetach(room, (mainId) => box(room, mainId, 'Plate', { x: 30 }))
-      const [plate] = childIds(room, useId)
-      const twin = duplicate(room, plate)
-      graph.updateNode(twin, { x: 30, y: 0 })
-      const behind = box(room, screensId, 'Behind')
-      const above = box(room, screensId, 'Above')
-      graph.insertChildAt(behind, screensId, 0)
+      const { ben, screensId, seen } = room
+      const mainId = await made(room)
+      const useId = ben.recordEdit({ label: 'Paste' }, () => {
+        ben.graph.createNode('RECTANGLE', screensId, { name: 'Under', ...BOX })
+        const use = ben.graph.createInstance(mainId, screensId, { name: 'Use', x: 300 })
+        ben.graph.createNode('RECTANGLE', screensId, { name: 'Over', ...BOX })
+        return expectDefined(use, 'instance').id
+      })
       await settleAll()
-      const { x, y } = graph.getAbsolutePosition(twin)
-      expect(await undoPlacement(room)).toEqual([behind, twin, above])
-      await room.seen()
-      expect(graph.getAbsolutePosition(twin)).toEqual({ x, y })
+      detach(room, useId)
+      const before = await seen()
+      for (let round = 0; round < 2; round++) {
+        ben.undoAction()
+        expect((await seen()).pages[1]).toBe(`Screens(Use(${CARD}))`)
+        ben.redoAction()
+        expect((await seen()).pages[1]).toBe(before.pages[1])
+      }
+      expect(before.pages[1]).toBe(`Screens(Under Use(${CARD}) Over)`)
     })
   })
 
-  test('a duplicated group with changed contents, whole', async () => {
+  test('moves out whole when the frame it was duplicated in goes', async () => {
     await withRoom(async (room) => {
-      const { graph } = room
-      const useId = await placeAndDetach(room, (mainId) => {
-        const row = add(room, 'FRAME', mainId, { name: 'Row' })
-        box(room, row, 'Cell')
-      })
-      const twin = duplicate(room, childIds(room, useId)[0])
-      const [cell] = childIds(room, twin)
-      graph.updateNode(twin, { x: 0, y: 0 })
-      graph.updateNode(cell, { opacity: 0.5 })
-      graph.insertChildAt(twin, useId, 0)
+      const { ben, graph, screensId, seen, place } = room
+      const mainId = await made(room)
+      const panel = graph.createNode('FRAME', screensId, { name: 'Panel', x: 20, width: 400 }).id
+      const first = await place(mainId, panel)
+      ben.state.currentPageId = screensId
+      ben.select([panel])
+      ben.duplicateSelected()
       await settleAll()
-      expect(await undoPlacement(room)).toEqual([twin])
-      await room.seen()
-      expect(childIds(room, twin)).toEqual([cell])
+      const copy = expectDefined([...ben.state.selectedIds][0], 'copied frame')
+      const useId = childIds(room, copy)[0]
+      detach(room, useId)
+      await settleAll()
+      const placeOfUse = graph.getAbsolutePosition(useId)
+      const kept = isGone ? `Panel(Use(${CARD}))` : `Panel(Use=Card(${CARD}))`
+      ben.undoAction()
+      expect((await seen()).pages[1]).toBe(`Screens(${kept} Use(${CARD}))`)
+      expect(graph.getAbsolutePosition(useId)).toEqual(placeOfUse)
+      ben.redoAction()
+      const { pages } = await seen()
+      expect(childIds(room, copy)).toEqual([])
+      expect(pages[1].split('Use').length).toBe(3)
+      expect(graph.getAbsolutePosition(useId)).toEqual(placeOfUse)
+      ben.undoAction()
+      expect((await seen()).pages[1]).toBe(`Screens(${kept} Use(${CARD}))`)
+      expect(graph.getNode(first)?.parentId).toBe(panel)
     })
   })
 
-  test('a layer put into one of its frames', async () => {
+  test('stays when someone made a component of it', async () => {
     await withRoom(async (room) => {
-      const useId = await placeAndDetach(room, (mainId) => {
-        const row = add(room, 'FRAME', mainId, { name: 'Row' })
-        box(room, row, 'Cell')
-      })
-      const own = box(room, childIds(room, useId)[0], 'Cell', { opacity: 0.5 })
+      const { ann, ben, screensId, seen, place } = room
+      const useId = await place(await made(room), screensId)
+      detach(room, useId)
       await settleAll()
-      expect(await undoPlacement(room)).toEqual([own])
-      await room.seen()
+      ann.select([useId])
+      ann.createComponentFromSelection()
+      const before = await seen()
+      ben.undoAction()
+      expect(await seen()).toEqual(before)
+      ben.redoAction()
+      expect(await seen()).toEqual(before)
     })
   })
 
-  test('a nested instance changed inside, whole and linked', async () => {
+  test('comes back on redo when someone deleted the frame', async () => {
     await withRoom(async (room) => {
-      const { ann, graph, pageId } = room
-      const icon = add(room, 'COMPONENT', pageId, { name: 'Icon' })
-      box(room, icon, 'Glyph')
-      const useId = await placeAndDetach(room, (mainId) => {
-        graph.createInstance(icon, mainId, { name: 'Star' })
-        box(room, mainId, 'Label')
-      })
-      const [star] = childIds(room, useId)
-      const [glyph] = childIds(room, star)
-      ann.updateNodeWithUndo(glyph, { opacity: 0.5 }, 'Fade')
+      const { ben, graph, screensId, seen, place } = room
+      const useId = await place(await made(room), screensId)
+      detach(room, useId)
       await settleAll()
-      expect(await undoPlacement(room)).toEqual([star])
-      await room.seen()
-      expect(getNodeOrThrow(graph, star).componentId).toBe(icon)
-      expect(getNodeOrThrow(graph, glyph).opacity).toBe(0.5)
+      graph.deleteNode(useId)
+      await settleAll()
+      ben.undoAction()
+      expect((await seen()).pages[1]).toBe('Screens')
+      ben.redoAction()
+      const again = isGone ? `Screens(Use(${CARD}))` : `Screens(Use=Card(${CARD}))`
+      expect((await seen()).pages[1]).toBe(again)
+    })
+  })
+
+  test('stays when the component comes back between undo and redo', async () => {
+    await withRoom(async (room) => {
+      const { ann, ben, screensId, seen, place } = room
+      const useId = await place(await made(room), screensId)
+      detach(room, useId)
+      await settleAll()
+      ben.undoAction()
+      await settleAll()
+      if (isGone) {
+        ann.redoAction()
+      } else {
+        ann.undoAction()
+      }
+      const between = await seen()
+      ben.redoAction()
+      expect(await seen()).toEqual(between)
+      ben.undoAction()
+      expect((await seen()).pages[1]).toBe(isGone ? between.pages[1] : 'Screens')
     })
   })
 })
 
-const ORDINARY: [string, (room: Room, mainId: string) => void][] = [
-  [
-    'looks of every kind',
-    (room, mainId) => {
-      const color = { r: 1, g: 0, b: 0, a: 1 }
-      const row = add(room, 'FRAME', mainId, { name: 'Row', layoutMode: 'HORIZONTAL' })
-      add(room, 'TEXT', row, {
-        name: 'Title',
-        text: 'Go on',
-        styleRuns: [{ start: 0, length: 2, style: { fontWeight: 700 } }]
-      })
-      add(room, 'ELLIPSE', row, {
-        name: 'Dot',
-        fills: [{ type: 'SOLID', color, opacity: 1, visible: true }]
-      })
-      box(room, row, 'Plate', {
-        cornerRadius: 4,
-        effects: [
-          {
-            type: 'DROP_SHADOW',
-            color,
-            offset: { x: 0, y: 2 },
-            radius: 4,
-            spread: 0,
-            visible: true
-          }
-        ],
-        pluginData: [{ pluginId: 'sample', key: 'note', value: 'kept' }]
-      })
-    }
-  ],
-  [
-    'a nested instance the component overrides',
-    (room, mainId) => {
-      const { ann, graph, pageId } = room
-      const icon = add(room, 'COMPONENT', pageId, { name: 'Icon' })
-      box(room, icon, 'Glyph')
-      const badge = add(room, 'COMPONENT', pageId, { name: 'Badge' })
-      const inner = graph.createInstance(icon, badge, { name: 'Star' })
-      const [glyph] = childIds(room, expectDefined(inner, 'inner').id)
-      ann.updateNodeWithUndo(glyph, { opacity: 0.5 }, 'Fade')
-      const outer = expectDefined(graph.createInstance(badge, mainId, { name: 'Mark' }), 'outer')
-      const [star] = childIds(room, outer.id)
-      ann.updateNodeWithUndo(childIds(room, star)[0], { visible: false }, 'Hide')
-    }
-  ],
-  [
-    'component properties and a slot',
-    (room, mainId) => {
-      room.graph.updateNode(mainId, {
-        componentPropertyDefinitions: [
-          { id: 'main:body', name: 'Body', type: 'SLOT', defaultValue: '' },
-          { id: 'main:shown', name: 'Shown', type: 'BOOLEAN', defaultValue: 'true' }
-        ]
-      })
-      const body = add(room, 'FRAME', mainId, {
-        name: 'Body',
-        componentPropertyReferences: [{ propertyId: 'main:body', field: 'SLOT_CONTENT' }]
-      })
-      box(room, body, 'Lamp')
-      box(room, mainId, 'Dot', {
-        componentPropertyReferences: [{ propertyId: 'main:shown', field: 'VISIBLE' }]
-      })
-    }
-  ],
-  [
-    'a connector between its layers',
-    (room, mainId) => {
-      const from = box(room, mainId, 'From')
-      const to = box(room, mainId, 'To', { x: 120, y: 60 })
-      add(room, 'CONNECTOR', mainId, {
-        name: 'Line',
-        connectorStart: boundEndpoint(from),
-        connectorEnd: boundEndpoint(to)
-      })
-    }
-  ]
-]
-
-test.each(ORDINARY)(
-  'undoing the placement of an instance detached since leaves nothing: %s',
-  async (_name, build) => {
-    await withRoom(async (room) => {
-      const useId = await placeAndDetach(room, (mainId) => build(room, mainId))
-      expect(childIds(room, useId).length).toBeGreaterThan(0)
-      expect(await undoPlacement(room)).toEqual([])
-      room.ben.redoAction()
-      await settleAll()
-      expect(childIds(room, room.screensId)).toEqual([useId])
-      expect(getNodeOrThrow(room.graph, useId).type).toBe('INSTANCE')
-      expect(await undoPlacement(room)).toEqual([])
-    })
-  }
-)
-
-test('text measured since does not count as changed', async () => {
+test('one person’s own detach is undone before the placement, as before', async () => {
   await withRoom(async (room) => {
-    const useId = await placeAndDetach(room, (mainId) => {
-      add(room, 'TEXT', mainId, { name: 'Title', text: 'Go on' })
-    })
-    room.graph.updateNode(childIds(room, useId)[0], { derivedTextHeight: 18 })
-    await settleAll()
-    expect(await undoPlacement(room)).toEqual([])
+    const { ann, graph, screensId, seen } = room
+    const mainId = await made(room)
+    const use = ann.recordEdit({ label: 'Place' }, () =>
+      graph.createInstance(mainId, screensId, { name: 'Use' })
+    )
+    byHand(room, expectDefined(use, 'instance').id)
+    const pages = async () => (await seen()).pages[1]
+    for (let round = 0; round < 2; round++) {
+      ann.undoAction()
+      expect(await pages()).toBe(`Screens(Use=Card(${CARD}))`)
+      ann.undoAction()
+      expect(await pages()).toBe('Screens')
+      ann.redoAction()
+      expect(await pages()).toBe(`Screens(Use=Card(${CARD}))`)
+      ann.redoAction()
+      expect(await pages()).toBe(`Screens(Use(${CARD}))`)
+    }
   })
 })

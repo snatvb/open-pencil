@@ -196,11 +196,29 @@ describe('undoing a component someone else already uses keeps it for the instanc
       const mainId = drawn(opened)
       await place(mainId, screensId)
       ben.graph.updateNode(mainId, { name: 'Primary', opacity: 0.5 })
+      await settleAll()
+      expect(getNodeOrThrow(graph, mainId)).toMatchObject({ name: 'Primary', opacity: 0.5 })
       ann.undoAction()
       expect((await seen()).hidden).toEqual(['Primary(Plate)'])
       ann.redoAction()
       expect((await seen()).pages[0]).toBe('Page 1(Primary(Plate))')
       expect(getNodeOrThrow(graph, mainId).opacity).toBe(0.5)
+    })
+  })
+
+  test('a change of the component racing the undo leaves it there to bring back', async () => {
+    await withRoom(async (opened) => {
+      const { ann, ben, screensId, seen, place } = opened
+      const mainId = drawn(opened)
+      await place(mainId, screensId)
+      ben.graph.updateNode(mainId, { name: 'Primary' })
+      ann.undoAction()
+      expect((await seen()).hidden).toEqual(['Primary(Plate)'])
+      ann.redoAction()
+      expect(await seen()).toEqual({
+        pages: ['Page 1(Primary(Plate))', 'Screens(Use=Primary(Plate))'],
+        hidden: []
+      })
     })
   })
 
@@ -275,16 +293,17 @@ describe('both people undo', () => {
       await settleAll()
       ann.undoAction()
       await settleAll()
+      const placed = { pages: ['Page 1', 'Screens(Use(Plate))'], hidden: [] }
       for (let round = 0; round < 2; round++) {
         ben.redoAction()
-        expect(await seen()).toEqual({ pages: ['Page 1', 'Screens(Use(Plate))'], hidden: [] })
+        expect(await seen()).toEqual(placed)
         ben.undoAction()
-        expect(await seen()).toEqual({ pages: ['Page 1', 'Screens'], hidden: [] })
+        expect(await seen()).toEqual(placed)
       }
       ann.redoAction()
       await settleAll()
       ben.redoAction()
-      expect((await seen()).pages).toEqual(['Page 1(Button(Plate))', 'Screens(Use=Button(Plate))'])
+      expect((await seen()).pages).toEqual(['Page 1(Button(Plate))', 'Screens(Use(Plate))'])
     })
   })
 

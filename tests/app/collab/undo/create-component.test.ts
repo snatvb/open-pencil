@@ -259,56 +259,6 @@ describe('the other person’s own history after that', () => {
   const FRAME = 'Page 1(Card(Label Dot))'
   const withFrame = [FRAME, 'Screens(Use(Label Dot))']
 
-  test('undoing the placement takes the frame away, redo brings a frame', async () => {
-    await withRoom(async (room) => {
-      const { ann, ben, screensId, seen, place } = room
-      await place(await cardComponent(room), screensId)
-      ann.undoAction()
-      await settleAll()
-      for (let round = 0; round < 2; round++) {
-        ben.undoAction()
-        expect((await seen()).pages).toEqual([FRAME, 'Screens'])
-        ben.redoAction()
-        expect((await seen()).pages).toEqual(withFrame)
-      }
-    })
-  })
-
-  const DETACHES: [string, (room: Room, useId: string) => void][] = [
-    ['undo', ({ ann }) => ann.undoAction()],
-    [
-      'hand',
-      ({ ann }, useId) => {
-        ann.select([useId])
-        ann.detachInstance()
-      }
-    ]
-  ]
-  test.each(DETACHES)(
-    'a layer moved into the frame detached by %s stays when the placement is undone',
-    async (_name, detach) => {
-      await withRoom(async (room) => {
-        const { ann, ben, graph, screensId, share, seen, place } = room
-        const keep = layer(room, screensId, 'Label', { x: 600 })
-        await share()
-        const useId = await place(await cardComponent(room), screensId)
-        detach(room, useId)
-        await settleAll()
-        const own = childNamed(room, useId, 'Label')
-        ann.recordEdit({ label: 'Move in' }, () => {
-          graph.deleteNode(own)
-          graph.reparentNode(keep, useId)
-        })
-        await settleAll()
-        const { x } = graph.getAbsolutePosition(keep)
-        ben.undoAction()
-        expect((await seen()).pages[1]).toBe('Screens(Label)')
-        expect(graph.getChildren(screensId).map(({ id }) => id)).toEqual([keep])
-        expect(graph.getAbsolutePosition(keep).x).toBe(x)
-      })
-    }
-  )
-
   test('an edit of the frame stays through redo and can be undone', async () => {
     await withRoom(async (room) => {
       const { ann, ben, graph, screensId, seen, place } = room

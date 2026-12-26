@@ -1,11 +1,11 @@
-import { uniq } from 'es-toolkit'
+import { mapValues, uniq } from 'es-toolkit'
 
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { instanceMainComponent, isInstanceLayerId } from '@open-pencil/scene-graph/instances'
 
 import { syncComponentsHolding } from '#core/editor/components/sync'
 
-import type { DocumentChange } from './document-change'
+import type { ChildList, DocumentChange } from './document-change'
 import { isOutdatedCopy } from './outdated-copies'
 import type { Side } from './records'
 import { collectSubtrees } from './subtree'
@@ -86,10 +86,19 @@ export function detachFromMissingMains(
   detachAll(graph, () => placedLayers().filter(lacksMain))
 }
 
+/** A child list that does not move the children `ids` names, though others may go beside them. */
+export function leavingInPlace(list: ChildList, ids: ReadonlySet<string>): ChildList {
+  const others = (children: string[]) => children.filter((id) => !ids.has(id))
+  return list.placed
+    ? { ...list, placed: others(list.placed) }
+    : { ...list, childIds: others(list.childIds) }
+}
+
 /**
- * What undo or redo of `change` replays: all of it but swaps and detaches of a layer that was
- * detached since, or that would come back as an instance of a main component gone since. Those
- * leave the layer and its contents as they are.
+ * What undo or redo of `change` replays: all of it but making, swapping, or detaching an instance
+ * that was detached since, as in Figma, and swaps and detaches that would bring back an instance
+ * of a main component gone since. Those leave the layer and its contents as they are, so making an
+ * instance may find it still there.
  */
 export function withoutLostInstances(
   graph: SceneGraph,
@@ -112,10 +121,15 @@ export function withoutLostInstances(
     const wasDetached = fields[other].componentId && live.type !== 'INSTANCE'
     return wasDetached || (mainId && isGone(mainId))
   })
-  if (lost.length === 0) {
+  const leaving = side === 'before' ? change.created : change.deleted
+  const leftAlone = [
+    ...leaving.filter(({ id }) => graph.getNode(id)?.type !== 'INSTANCE'),
+    ...restored
+  ].filter(({ id, type }) => type === 'INSTANCE' && graph.isContainer(id))
+  if (lost.length === 0 && leftAlone.length === 0) {
     return change
   }
-  const lostIds = new Set(lost.map(({ id }) => id))
+  const lostIds = new Set([...lost, ...leftAlone].map(({ id }) => id))
   for (const { id, parentId } of [...change.created, ...change.deleted]) {
     if (parentId && lostIds.has(parentId)) {
       lostIds.add(id)
@@ -128,6 +142,8 @@ export function withoutLostInstances(
     created: others(change.created),
     deleted: others(change.deleted),
     updated: others(change.updated),
-    children: { before: others(change.children.before), after: others(change.children.after) }
+    children: mapValues(change.children, (lists) =>
+      others(lists).map((list) => leavingInPlace(list, lostIds))
+    )
   }
 }
