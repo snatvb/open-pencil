@@ -1,3 +1,4 @@
+import { attempt } from 'es-toolkit/util'
 import { unzipSync, zipSync, type Unzipped, type Zippable } from 'fflate'
 import * as v from 'valibot'
 
@@ -46,6 +47,7 @@ export interface FigParseResult {
   nodeChanges: NodeChange[]
   blobs: Uint8Array[]
   images: Array<[string, Uint8Array]>
+  videos: Array<[string, Uint8Array]>
   figKiwiVersion: number
   /** Deflated Kiwi schema bytes from the original file, retained for round-trip fidelity. */
   figSchemaDeflated: Uint8Array
@@ -119,7 +121,7 @@ function parseRawFigKiwi(
 
   const decoded = decodeFigKiwiCanvas(bytes, onPages, headers)
   const thumbnailPNG = chunks.slice(2).find(isPNG) ?? null
-  return { ...decoded, images: [], thumbnailPNG, metaJSON: null }
+  return { ...decoded, images: [], videos: [], thumbnailPNG, metaJSON: null }
 }
 
 /**
@@ -140,7 +142,10 @@ export function parseFigBuffer(
   const meta = archive.contents('meta.json')
   return {
     ...decodeFigKiwiCanvas(archive.canvas(), onPages, headers),
-    images: archive.folder('images/'),
+    images: archive.images(),
+    videos: archive.videos((name, error) =>
+      console.warn(`[.fig] Video "${name}" could not be read, a save leaves it out:`, error)
+    ),
     thumbnailPNG: archive.contents('thumbnail.png'),
     metaJSON: meta ? new TextDecoder().decode(meta) : null
   }
@@ -162,6 +167,7 @@ function unzipFigArchive(
   return {
     ...decodeFigKiwiCanvas(canvasData, onPages, headers),
     images: archiveFolder(archive, 'images/'),
+    videos: archiveFolder(archive, 'videos/'),
     thumbnailPNG: archive['thumbnail.png'] ?? null,
     metaJSON: Object.hasOwn(archive, 'meta.json') ? new TextDecoder().decode(metaBytes) : null
   }
@@ -176,7 +182,7 @@ export interface FigArchiveParts {
   /** A design file or a FigJam board, by the canvas's header. */
   kind: FigFileKind
   images: Array<[string, Uint8Array]>
-  /** Video clips, kept so a patched archive still holds the clips its video paints name. */
+  /** Video clips, kept so a written archive still holds the clips its video paints name. */
   videos: Array<[string, Uint8Array]>
   thumbnailPNG: Uint8Array | null
   metaJSON: string | null
@@ -215,6 +221,10 @@ function zipArchive(bytes: Uint8Array) {
     const entry = name === null ? undefined : byName.get(name)
     return entry ? zipEntryContents(bytes, entry) : null
   }
+  const folder = (prefix: 'images/' | 'videos/') =>
+    entries
+      .filter((entry) => entry.name.startsWith(prefix) && entry.name !== prefix)
+      .map((entry) => [entry.name.slice(prefix.length), entry] as const)
   return {
     contents,
     readableInPlace: () => complete && entries.every((entry) => isZipEntryInPlace(bytes, entry)),
@@ -225,10 +235,18 @@ function zipArchive(bytes: Uint8Array) {
         `No canvas data found in .fig file. Entries: ${entries.map((entry) => entry.name).join(', ')}`
       )
     },
-    folder: (prefix: 'images/' | 'videos/'): Array<[string, Uint8Array]> =>
-      entries
-        .filter((entry) => entry.name.startsWith(prefix) && entry.name !== prefix)
-        .map((entry) => [entry.name.slice(prefix.length), zipEntryContents(bytes, entry)])
+    images: (): Array<[string, Uint8Array]> =>
+      folder('images/').map(([name, entry]) => [name, zipEntryContents(bytes, entry)]),
+    /** Clips nothing here decodes, so an unreadable one is left out rather than failing the file. */
+    videos: (onUnreadable?: (name: string, error: unknown) => void): Array<[string, Uint8Array]> =>
+      folder('videos/').flatMap(([name, entry]) => {
+        const [error, data] = attempt(() => zipEntryContents(bytes, entry))
+        if (data) {
+          return [[name, data]]
+        }
+        onUnreadable?.(name, error)
+        return []
+      })
   }
 }
 
@@ -248,8 +266,8 @@ export function readFigArchiveParts(buffer: ArrayBuffer): FigArchiveParts {
   const meta = archive.contents('meta.json')
   return {
     ...canvasParts(archive.canvas()),
-    images: archive.folder('images/'),
-    videos: archive.folder('videos/'),
+    images: archive.images(),
+    videos: archive.videos(),
     thumbnailPNG: archive.contents('thumbnail.png'),
     metaJSON: meta ? new TextDecoder().decode(meta) : null
   }
@@ -335,21 +353,23 @@ export interface FigArchiveContents {
   thumbnailPNG: Uint8Array
   metaJSON: string
   images?: readonly FigImageEntry[]
+  /** Video clips by the names video paints refer to them by. */
+  videos?: Iterable<readonly [string, Uint8Array]>
 }
 
-/** The entries of a `.fig` archive, in the order Figma writes them. */
 function figArchiveEntries(contents: FigArchiveContents): ZipStreamEntry[] {
   return [
     { name: 'canvas.fig', data: contents.canvasFig },
     { name: 'thumbnail.png', data: contents.thumbnailPNG },
     { name: 'meta.json', data: new TextEncoder().encode(contents.metaJSON), deflate: true },
-    ...(contents.images ?? []).map((image) => ({ name: image.name, data: image.data }))
+    ...(contents.images ?? []).map((image) => ({ name: image.name, data: image.data })),
+    ...Array.from(contents.videos ?? [], ([name, data]) => ({ name: `videos/${name}`, data }))
   ]
 }
 
 /**
- * A `.fig` archive written as its reader asks for it, the images passing through as views of the
- * bytes given, so a save never holds the archive whole.
+ * A `.fig` archive written as its reader asks for it, the images and videos passing through as
+ * views of the bytes given, so a save never holds the archive whole.
  */
 export function streamFigArchive(contents: FigArchiveContents): ReadableStream<Uint8Array> {
   return zipStream(figArchiveEntries(contents))
