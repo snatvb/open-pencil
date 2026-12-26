@@ -41,7 +41,7 @@ import { extractShapeTrack, readNodeChangePluginData } from '../node-change/plug
 import { linkSlideAnimations } from '../node-change/slides'
 import type { BindingReferenceDiagnostic } from './bindings/references'
 import { createPlacedRecords } from './bindings/variant'
-import { foldVariantPropertyCopies, type PropertyCopies } from './component/links'
+import { linkComponentProperties, type PropertyCopies } from './component/links'
 import { keepMissingComponent, missingComponentProps } from './component/missing'
 import { linkComponentPropertyValues } from './component/values'
 import type { ComponentConstruction } from './components'
@@ -533,7 +533,7 @@ function assembleReader(
   // Before instances sync, so they bind and assign the set properties their variants' copies
   // stand for.
   const componentSources = new Map([...componentIds].map(([source, node]) => [node, source]))
-  foldVariantPropertyCopies(graph, layers.created(), (variant) =>
+  linkComponentProperties(graph, layers.created(), (variant) =>
     state.propertyCopies(componentSources.get(variant.id) ?? variant.id)
   )
   for (const instanceId of resync) graph.syncInstance(instanceId)
