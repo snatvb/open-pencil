@@ -23,6 +23,13 @@ import {
   type LayerUpdate,
   type SelectionChange
 } from './document-change'
+import { bringBackKeptMain, isKept, keepNeededLayers, keptContents } from './kept-mains'
+import {
+  detachFromMainsTakenApart,
+  detachFromMissingMains,
+  leavingInPlace,
+  withoutLostInstances
+} from './lost-mains'
 import { pluginDataByKey } from './plugin-data'
 import { writeRecord, type RecordChange, type Side } from './records'
 import { carryChildren, keepLiveOrder } from './renamed-layers'
@@ -306,12 +313,15 @@ export function keepOthersLayers(
  */
 export function applyDocumentChange(graph: SceneGraph, change: DocumentChange, side: Side): void {
   const restored = side === 'before' ? change.deleted : change.created
-  const removed = side === 'before' ? change.created : change.deleted
+  const leaving = side === 'before' ? change.created : change.deleted
   // A layer the step brings back whose id another layer took meanwhile cannot come back without
   // replacing that one, so nothing changes.
-  for (const { id } of restored) {
-    if (graph.getNode(id)) throw new Error(`Layer id collision ${id}: the step cannot be replayed`)
+  const kept = keptContents(graph, restored)
+  if (kept.takenIds.length > 0) {
+    throw new Error(`Layer id collision ${kept.takenIds[0]}: the step cannot be replayed`)
   }
+  const broughtBack = new Set(restored.map(({ id }) => id).filter((id) => !kept.settledIds.has(id)))
+  detachFromMainsTakenApart(graph, change, side)
   if (change.settings) restoreSettings(graph, change.settings, side)
   restoreRecordChanges(graph.variableCollections, change.collections, side, (id) =>
     graph.willChangeCollection(id)
@@ -324,19 +334,32 @@ export function applyDocumentChange(graph: SceneGraph, change: DocumentChange, s
       graph.willChangeCollection(id)
     )
   }
-  graph.preserveSourceMetadataDuring(() => {
+  const ids = idsOnSide(change.renames, side)
+  const carried = graph.preserveSourceMetadataDuring(() => {
     for (const node of restored) {
+      if (kept.settledIds.has(node.id)) {
+        continue
+      }
+      if (graph.getNode(node.id)) {
+        bringBackKeptMain(graph, node)
+        continue
+      }
       const { parentId, childIds: _childIds, ...fields } = structuredClone(node)
       if (!parentId || !graph.getNode(parentId)) continue
       graph.createNode(node.type, parentId, { ...fields, childIds: [] })
     }
     // Parents come first, so a layer never moves under one of its own descendants.
-    const broughtBack = new Set(restored.map(({ id }) => id))
-    const ids = idsOnSide(change.renames, side)
-    const carried = carryChildren(graph, removed, restored, ids)
+    const carriedOver = carryChildren(graph, leaving, restored, ids)
     for (const list of change.children[side]) {
-      restoreChildList(graph, list, broughtBack)
+      if (!kept.ids.has(list.id)) {
+        restoreChildList(graph, leavingInPlace(list, kept.settledIds), broughtBack)
+      }
     }
+    return carriedOver
+  })
+  const needed = keepNeededLayers(graph, leaving, change.updated)
+  const removed = leaving.filter(({ id }) => !needed.has(id))
+  graph.preserveSourceMetadataDuring(() => {
     // Layers that survive have moved out of the removed ones by now, except untouched ones not
     // carried over, such as a collaborator's put into an agent's frame: those move out here.
     keepOthersLayers(graph, new Set(removed.map(({ id }) => id)))
@@ -449,7 +472,9 @@ export function restoreDocumentChange(
   selection: SelectionChange = 'clear'
 ): void {
   const colorSpace = ctx.graph.documentColorSpace
-  applyDocumentChange(ctx.graph, change, side)
+  const replayed = withoutLostInstances(ctx.graph, change, side)
+  applyDocumentChange(ctx.graph, replayed, side)
+  detachFromMissingMains(ctx.graph, replayed, side)
   if (ctx.graph.documentColorSpace !== colorSpace) {
     ctx.emitEditorEvent('document:color-space-changed', ctx.graph.documentColorSpace)
   }
@@ -476,7 +501,8 @@ export function restoreDocumentChange(
   }
   if (pageIds.has(ctx.state.currentPageId)) {
     const selected = selectedAfterReplay(ctx, change, selection, side)
-    ctx.setSelectedIds(new Set([...selected].filter((id) => ctx.graph.getNode(id))))
+    const isShown = (id: string) => ctx.graph.getNode(id) !== undefined && !isKept(ctx.graph, id)
+    ctx.setSelectedIds(new Set([...selected].filter(isShown)))
     ctx.state.hoveredNodeId = null
   }
   ctx.requestRender()
