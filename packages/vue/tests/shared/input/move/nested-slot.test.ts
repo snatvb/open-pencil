@@ -131,33 +131,37 @@ describe('dragging between a slot and the slot of an instance inside a component
   })
 })
 
-describe.each(['NONE', 'VERTICAL'] as const)('an Alt drag that makes the first edit of a %s slot', (mode) => {
-  test.each([
-    ['from the page', 'Box', [450, 280], 'Outer slot'],
-    ['from the slot of a component it shows', 'Deep', [450, 280], 'Outer slot'],
-    ['into the slot of a component it shows', 'Box', [380, 80], 'Inner slot']
-  ] as const)('undoes and redoes: %s', (_from, source, to, target) => {
-    const { h, layer, places } = setup(mode)
-    if (mode === 'VERTICAL') {
-      computeAllLayouts(editor.graph, h.page)
-    }
-    const box = h.node('RECTANGLE', h.page, { name: 'Box', x: 900, y: 0 })
-    const id = source === 'Box' ? box.id : layer('Deep').id
-    const grab = editor.graph.getAbsolutePosition(id)
-    const slot = editor.graph.getAbsolutePosition(layer(target).id)
-    const drop: [number, number] = target === 'Inner slot' ? [slot.x + 80, slot.y + 80] : [to[0], to[1]]
-    const before = places()
-    altDrag([id], [grab.x + 10, grab.y + 10], drop)
-    const after = places()
-    const [copy] = editor.state.selectedIds
-    expect(editor.graph.getNode(h.parentOf(copy) ?? '')?.name).toBe(target)
-    expect(after).toHaveLength(before.length + 1)
-    for (let round = 0; round < 2; round++) {
-      editor.undoAction()
-      expect(places()).toEqual(before)
-      expect(editor.undo.canUndo).toBe(false)
-      editor.redoAction()
-      expect(places()).toEqual(after)
-    }
-  })
-})
+describe.each(['NONE', 'VERTICAL'] as const)(
+  'an Alt drag that makes the first edit of a %s slot',
+  (mode) => {
+    test.each([
+      ['from the page', 'Box', [450, 280], 'Outer slot'],
+      ['from the slot of a component it shows', 'Deep', [450, 280], 'Outer slot'],
+      ['into the slot of a component it shows', 'Box', [380, 80], 'Inner slot']
+    ] as const)('undoes and redoes: %s', (_from, source, to, target) => {
+      const { h, layer, places } = setup(mode)
+      if (mode === 'VERTICAL') {
+        computeAllLayouts(editor.graph, h.page)
+      }
+      const box = h.node('RECTANGLE', h.page, { name: 'Box', x: 900, y: 0 })
+      const id = source === 'Box' ? box.id : layer('Deep').id
+      const grab = editor.graph.getAbsolutePosition(id)
+      const slot = editor.graph.getAbsolutePosition(layer(target).id)
+      const drop: [number, number] =
+        target === 'Inner slot' ? [slot.x + 80, slot.y + 80] : [to[0], to[1]]
+      const before = places()
+      altDrag([id], [grab.x + 10, grab.y + 10], drop)
+      const after = places()
+      const [copy] = editor.state.selectedIds
+      expect(editor.graph.getNode(h.parentOf(copy) ?? '')?.name).toBe(target)
+      expect(after).toHaveLength(before.length + 1)
+      for (let round = 0; round < 2; round++) {
+        editor.undoAction()
+        expect(places()).toEqual(before)
+        expect(editor.undo.canUndo).toBe(false)
+        editor.redoAction()
+        expect(places()).toEqual(after)
+      }
+    })
+  }
+)

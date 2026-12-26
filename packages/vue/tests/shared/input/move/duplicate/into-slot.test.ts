@@ -7,7 +7,7 @@ import { expectDefined } from '@open-pencil/test-support/assert'
 
 import { duplicateAndDrag, handleMoveMove, handleMoveUp } from '#vue/shared/input/move/drag'
 
-import { createMoveHarness } from './harness'
+import { createMoveHarness } from '../harness'
 
 let editor: Editor
 

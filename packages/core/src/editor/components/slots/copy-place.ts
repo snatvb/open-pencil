@@ -3,6 +3,7 @@ import { groupBy } from 'es-toolkit'
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import {
   componentPropertyDefinitions,
+  moveLayers,
   unbindLayerProperties
 } from '@open-pencil/scene-graph/components'
 
@@ -54,7 +55,7 @@ export function moveCopyToPlace(
     return
   }
   unbindFromExitedInstances(graph, copy.id, source, parentId)
-  graph.reparentNode(copy.id, parentId)
+  moveLayers(graph, [copy.id], parentId)
 }
 
 export function stackAbove(graph: SceneGraph, ids: readonly string[], above: SceneNode): void {

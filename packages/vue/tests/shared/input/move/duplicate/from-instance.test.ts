@@ -12,7 +12,7 @@ import {
   handleMoveUp
 } from '#vue/shared/input/move/drag'
 
-import { createMoveHarness } from './harness'
+import { createMoveHarness } from '../harness'
 
 let editor: Editor
 

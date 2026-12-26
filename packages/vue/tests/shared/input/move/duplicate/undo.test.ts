@@ -4,7 +4,7 @@ import type { SceneNode } from '@open-pencil/scene-graph'
 
 import { duplicateAndDrag, handleMoveMove, handleMoveUp } from '#vue/shared/input/move/drag'
 
-import { createMoveHarness } from './harness'
+import { createMoveHarness } from '../harness'
 
 const PADDED = { itemSpacing: 10, paddingLeft: 10, paddingRight: 10, paddingTop: 10 }
 

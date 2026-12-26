@@ -1,9 +1,6 @@
 import { partition } from 'es-toolkit'
 
-import {
-  parseGuidOrNull,
-  savedPropertyCopyIds
-} from '@open-pencil/fig/node-change'
+import { parseGuidOrNull, savedPropertyCopyIds } from '@open-pencil/fig/node-change'
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import type { GUID } from '@open-pencil/scene-graph/primitives'
 
