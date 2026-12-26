@@ -1,18 +1,13 @@
 import { omit } from 'es-toolkit/object'
-import * as v from 'valibot'
 
 import type { NodeChange, PluginData, PluginRelaunchData } from '@open-pencil/kiwi/fig/codec'
 import { guidToString } from '@open-pencil/kiwi/fig/guid'
 import type {
-  ExportSetting,
   PluginDataEntry,
   PluginRelaunchDataEntry,
   SceneNode,
   VectorNetwork
 } from '@open-pencil/scene-graph'
-import { EXPORT_COLOR_PROFILE_NAMES } from '@open-pencil/scene-graph/color'
-import { compactExportSetting, type ExportFormatId } from '@open-pencil/scene-graph/export-format'
-import { clampExportScale } from '@open-pencil/scene-graph/export-scale'
 import {
   SHAPE_ADDRESS,
   shapeTrackData,
@@ -29,7 +24,6 @@ import {
 import type { GUID, Rect } from '@open-pencil/scene-graph/primitives'
 import { effectBindingTarget, paintBindingTarget } from '@open-pencil/scene-graph/variables'
 
-import { readEffectiveFigmaRawField } from '../source-metadata'
 import {
   consumptionEntryFields,
   resolveTextStyleConsumptionEntry,
@@ -40,17 +34,8 @@ import {
 import { effectBindingsFromKiwi } from './variable/effects'
 import { staticVariableData } from './variable/expression'
 
-const { boundVariables, exportSettings, libraryLayer, librarySource, shapeTrack, textPathBox } =
+const { boundVariables, libraryLayer, librarySource, shapeTrack, textPathBox } =
   OPEN_PENCIL_PLUGIN_DATA
-
-const NATIVE_EXPORT_FORMATS: Record<string, ExportFormatId> = {
-  PNG: 'png',
-  JPEG: 'jpg',
-  SVG: 'svg',
-  PDF: 'pdf',
-  LOTTIE: 'lottie',
-  DOTLOTTIE: 'dotlottie'
-}
 
 /** An OpenPencil plugin-data value on a record read from a `.fig` file. */
 export function readNodeChangePluginData<T>(
@@ -62,19 +47,6 @@ export function readNodeChangePluginData<T>(
       (entry) => entry.pluginID === OPEN_PENCIL_PLUGIN_ID && entry.key === field.key
     )?.value
   )
-}
-
-export function applyExportSettingsPluginData(
-  node: Pick<SceneNode, 'exportSettings' | 'pluginData' | 'source'>
-): void {
-  if (node.exportSettings.length === 0) return
-  if (
-    !hasPluginData(node.pluginData, exportSettings) &&
-    Array.isArray(readEffectiveFigmaRawField(node, 'exportSettings'))
-  ) {
-    return
-  }
-  node.pluginData = withPluginData(node.pluginData, exportSettings, node.exportSettings)
 }
 
 /**
@@ -168,76 +140,6 @@ export function extractBoundVariables(nc: NodeChange): Record<string, string> {
   })
   if (nc.effects) Object.assign(bindings, effectBindingsFromKiwi(nc.effects))
   return bindings
-}
-
-function mapNativeImageType(imageType: unknown): ExportFormatId | null {
-  if (typeof imageType === 'string') return NATIVE_EXPORT_FORMATS[imageType] ?? null
-  if (imageType === 0) return 'png'
-  if (imageType === 1) return 'jpg'
-  if (imageType === 2) return 'svg'
-  if (imageType === 3) return 'pdf'
-  if (imageType === 7) return 'lottie'
-  if (imageType === 8) return 'dotlottie'
-  return null
-}
-
-export function extractExportSettings(nc: NodeChange): ExportSetting[] {
-  const pluginSettings = readNodeChangePluginData(nc, exportSettings)
-  if (pluginSettings) return pluginSettings
-  return (nc.exportSettings ?? []).flatMap((entry): ExportSetting[] => {
-    const native = v.safeParse(nativeExportSettingSchema, entry)
-    if (!native.success) return []
-    const format = mapNativeImageType(native.output.imageType)
-    return format ? [exportSettingFromNative(native.output, format)] : []
-  })
-}
-
-/** An enum Kiwi decodes by name, or by its index in `names` when it is a number. */
-function nativeEnum<const T extends string>(names: readonly T[], value: unknown): T | undefined {
-  const name = typeof value === 'number' ? names[value] : value
-  return names.find((candidate) => candidate === name)
-}
-
-const CONSTRAINT_TYPES = ['CONTENT_SCALE', 'CONTENT_WIDTH', 'CONTENT_HEIGHT'] as const
-const SVG_ID_MODES = ['IF_NEEDED', 'ALWAYS'] as const
-
-const nativeExportSettingSchema = v.looseObject({
-  imageType: v.unknown(),
-  suffix: v.optional(v.string()),
-  constraint: v.optional(
-    v.looseObject({ type: v.unknown(), value: v.optional(v.pipe(v.number(), v.finite())) })
-  ),
-  contentsOnly: v.optional(v.boolean()),
-  useAbsoluteBounds: v.optional(v.boolean()),
-  colorProfile: v.optional(v.unknown()),
-  svgOutlineText: v.optional(v.boolean()),
-  svgIDMode: v.optional(v.unknown()),
-  svgForceStrokeMasks: v.optional(v.boolean())
-})
-
-/** Figma's export options as the model keeps them; an option Figma left out reads as its default. */
-function exportSettingFromNative(
-  native: v.InferOutput<typeof nativeExportSettingSchema>,
-  format: ExportFormatId
-): ExportSetting {
-  const constraint = nativeEnum(CONSTRAINT_TYPES, native.constraint?.type) ?? 'CONTENT_SCALE'
-  const value = native.constraint?.value
-  const svgIDMode = nativeEnum(SVG_ID_MODES, native.svgIDMode)
-  const sized = constraint !== 'CONTENT_SCALE' && value !== undefined
-  return compactExportSetting({
-    // Clamp native CONTENT_SCALE too: malformed .fig data can carry huge multipliers.
-    scale: constraint === 'CONTENT_SCALE' && value !== undefined ? clampExportScale(value) : 1,
-    format,
-    size: sized ? { type: constraint === 'CONTENT_WIDTH' ? 'WIDTH' : 'HEIGHT', value } : undefined,
-    suffix: native.suffix,
-    contentsOnly: native.contentsOnly,
-    useAbsoluteBounds: native.useAbsoluteBounds,
-    colorProfile: nativeEnum(EXPORT_COLOR_PROFILE_NAMES, native.colorProfile),
-    svgOutlineText: native.svgOutlineText,
-    svgIdAttribute: svgIDMode === undefined ? undefined : svgIDMode === 'ALWAYS',
-    svgSimplifyStroke:
-      native.svgForceStrokeMasks === undefined ? undefined : !native.svgForceStrokeMasks
-  })
 }
 
 export function extractPluginData(nc: NodeChange): PluginDataEntry[] {

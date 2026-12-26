@@ -57,7 +57,30 @@ function defaultSlot() {
   return { api, icon, card, template, copy, placed, claim }
 }
 
+test('resetting a nested instance leaves the exports of the instance around it', () => {
+  const api = createAPI()
+  const card = api.createComponent()
+  card.appendChild(iconComponent(api, 'Icon').createInstance())
+  const copy = card.createInstance()
+  const nested = copy.children[0]
+  const layers = [copy, nested, shapeOf(nested)]
+  for (const layer of layers) {
+    layer.exportSettings = [{ format: 'PNG' }]
+  }
+  nested.removeOverrides()
+  expect(layers.map(({ exportSettings }) => exportSettings.length)).toEqual([1, 0, 0])
+})
+
 describe('reset and slot content', () => {
+  test('resetting the card leaves the exports of the icons in its assigned slot', () => {
+    const { copy, first } = assignedSlot()
+    copy.exportSettings = [{ format: 'PNG' }]
+    first.exportSettings = [{ format: 'PNG' }]
+    copy.removeOverrides()
+    expect(copy.exportSettings).toHaveLength(0)
+    expect(first.exportSettings).toHaveLength(1)
+  })
+
   test('resetting the card leaves an edited icon in its assigned slot as edited', () => {
     const { copy, first } = assignedSlot()
     shapeOf(first).opacity = 0.25

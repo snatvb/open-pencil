@@ -5,6 +5,7 @@ export * from './convert'
 export * from './derived-text/build'
 export * from './derived-text/data'
 export * from './derived-text/glyphs'
+export { extractExportSettings } from './export/settings'
 export {
   claimNewGuid,
   type IsPropertyRenamed,

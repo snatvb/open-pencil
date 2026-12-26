@@ -1,9 +1,11 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
 
+import { createEditor } from '@open-pencil/core'
 import { exportFigFile, parseFigFile } from '@open-pencil/core/io/formats/fig'
 import { effectiveFigmaRawNodeFields, parseFigBuffer, materializeDocument } from '@open-pencil/fig'
+import { symbolOverridesOf } from '@open-pencil/fig/instance-overrides'
 import { initCodec, type NodeChange } from '@open-pencil/kiwi/fig/codec'
-import { SceneGraph } from '@open-pencil/scene-graph'
+import { SceneGraph, type ExportSetting } from '@open-pencil/scene-graph'
 import { MAX_EXPORT_SCALE } from '@open-pencil/scene-graph/export-scale'
 
 function decodeExport(bytes: Uint8Array) {
@@ -73,6 +75,94 @@ describe('fig roundtrip export settings', () => {
     expect(reimportedRect?.exportSettings).toEqual(rect.exportSettings)
   })
 
+  test.each<[string, ExportSetting[], object[], boolean]>([
+    [
+      'in full',
+      [
+        { scale: 2, format: 'png', suffix: '@2x' },
+        {
+          scale: 1,
+          format: 'svg',
+          size: { type: 'WIDTH', value: 48 },
+          svgIdAttribute: true,
+          svgOutlineText: false,
+          svgSimplifyStroke: false
+        }
+      ],
+      [
+        { imageType: 'PNG', suffix: '@2x', constraint: { type: 'CONTENT_SCALE', value: 2 } },
+        {
+          imageType: 'SVG',
+          constraint: { type: 'CONTENT_WIDTH', value: 48 },
+          svgIDMode: 'ALWAYS',
+          svgOutlineText: false,
+          svgForceStrokeMasks: true
+        }
+      ],
+      false
+    ],
+    [
+      'beside its own when Figma has no such format',
+      [
+        { scale: 1, format: 'jpg' },
+        { scale: 1, format: 'webp' }
+      ],
+      [{ imageType: 'JPEG', constraint: { type: 'CONTENT_SCALE', value: 1 } }],
+      true
+    ]
+  ])('writes the exports Figma lists %s', async (_, exportSettings, native, hasOwn) => {
+    const graph = new SceneGraph()
+    graph.createNode('RECTANGLE', graph.getPages()[0].id, { name: 'Export', exportSettings })
+    const bytes = await exportFigFile(graph)
+
+    const record = decodeExport(bytes).nodeChanges.find(({ name }) => name === 'Export')
+    expect(record?.exportSettings).toMatchObject(native)
+    const keepsApart = ({ pluginData = [] }: NodeChange) =>
+      pluginData.some(({ key }) => key === 'exportsFigmaLacks')
+    expect(record && keepsApart(record)).toBe(hasOwn)
+    const reopened = await parseFigFile(bytes.slice().buffer)
+    const layer = [...reopened.getAllNodes()].find(({ name }) => name === 'Export')
+    expect(layer?.exportSettings).toEqual(exportSettings)
+
+    if (layer) {
+      reopened.updateNode(layer.id, { exportSettings: [] })
+    }
+    const cleared = decodeExport(await exportFigFile(reopened)).nodeChanges
+    const after = cleared.find(({ name }) => name === 'Export')
+    expect(after?.exportSettings ?? []).toEqual([])
+    expect(after && keepsApart(after)).toBe(false)
+  })
+
+  test('an instance lists its own exports, not those of its component', async () => {
+    const graph = new SceneGraph()
+    const page = graph.getPages()[0].id
+    const exportSettings: ExportSetting[] = [{ scale: 2, format: 'png' }]
+    const main = graph.createNode('COMPONENT', page, { name: 'Main', exportSettings })
+    graph.createInstance(main.id, page, { name: 'Same' })
+    const own = graph.createInstance(main.id, page, { name: 'Own' })
+    createEditor({ graph }).updateNodeWithUndo(own?.id ?? '', {
+      exportSettings: [{ scale: 3, format: 'jpg' }]
+    })
+    const bytes = await exportFigFile(graph)
+
+    const records = new Map(decodeExport(bytes).nodeChanges.map((record) => [record.name, record]))
+    expect(records.get('Main')?.exportSettings).toMatchObject([{ imageType: 'PNG' }])
+    expect(records.get('Same')?.exportSettings).toBeUndefined()
+    expect(records.get('Own')?.exportSettings).toMatchObject([{ imageType: 'JPEG' }])
+    const inOwnOverride = (name: string) => {
+      const record = records.get(name)
+      return (record ? symbolOverridesOf(record) : []).flatMap((entry) =>
+        entry.exportSettings ? [entry.exportSettings] : []
+      )
+    }
+    expect(inOwnOverride('Same')).toEqual([])
+    expect(inOwnOverride('Own')).toMatchObject([[{ imageType: 'JPEG' }]])
+    const reopened = [...(await parseFigFile(bytes.slice().buffer)).getAllNodes()]
+    const settingsOf = (name: string) => reopened.find((node) => node.name === name)?.exportSettings
+    expect(settingsOf('Same')).toEqual([])
+    expect(settingsOf('Own')).toEqual([{ scale: 3, format: 'jpg' }])
+  })
+
   test('maps native Figma PNG content-scale settings when plugin data is absent', () => {
     const graph = materializeDocument([
       doc(),
@@ -107,7 +197,7 @@ describe('fig roundtrip export settings', () => {
 
     expect(
       exportedRect?.pluginData?.some(
-        (entry) => entry.pluginID === 'open-pencil' && entry.key === 'exportSettings'
+        (entry) => entry.pluginID === 'open-pencil' && entry.key.startsWith('export')
       ) ?? false
     ).toBe(false)
   })

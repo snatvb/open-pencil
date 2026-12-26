@@ -40,7 +40,7 @@ import { followModes, sourceWithEffectiveModes } from './swapped-modes'
 import { syncCopy, type MatchedCopy } from './sync'
 import { withIndexedLayerNames } from './variant-paths'
 
-const REPLACED_LAYER_FIELDS = ['textPathData', 'textPathBox', 'exportSettings'] as const
+const REPLACED_LAYER_FIELDS = ['textPathData', 'textPathBox'] as const
 
 interface CopiesByLayer {
   linked: Map<string, (SceneNode | undefined)[]>

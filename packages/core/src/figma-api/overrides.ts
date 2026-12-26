@@ -449,8 +449,9 @@ function restoreAssignments(graph: SceneGraph, instance: SceneNode): void {
 
 /**
  * Figma's `resetOverrides`: the instance and every instance inside it go back to their
- * components, keeping the values their component properties set. A swap goes back too, at
- * whatever level it is reset, unless a property the instance holding it assigns made it.
+ * components, keeping the values their component properties set. Their exports, which no component
+ * gives them, go. A swap goes back too, at whatever level it is reset, unless a property the
+ * instance holding it assigns made it.
  */
 function resetInstanceOverrides(graph: SceneGraph, root: SceneNode): void {
   undoSwaps(graph, resetScope(graph, root))
@@ -483,6 +484,11 @@ function resetInstanceOverrides(graph: SceneGraph, root: SceneNode): void {
     graph.updateNode(instance.id, { name: shown.name })
     if (hasLayerOverride(graph, instance, 'name'))
       recordInstanceOverride(graph, instance.id, ['name'])
+  }
+  for (const id of scope.layers) {
+    if (graph.getNode(id)?.exportSettings.length) {
+      graph.updateNode(id, { exportSettings: [] })
+    }
   }
 }
 

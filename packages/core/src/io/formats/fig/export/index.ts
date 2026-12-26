@@ -198,7 +198,7 @@ async function writeFigFile(
     // past every GUID the file holds.
     recordOwners: checkpoint && figCheckpointRecords(checkpoint),
     nextLocalId: archived?.nextLocalId,
-    archiveRecordIds: archived?.slotContent.records.flatMap(({ guid }) =>
+    savedSlotContentIds: archived?.slotContent.records.flatMap(({ guid }) =>
       guid ? [guidToString(guid)] : []
     ),
     unreadVariables: archived?.unreadVariables

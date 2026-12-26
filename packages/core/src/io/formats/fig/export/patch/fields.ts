@@ -15,6 +15,7 @@ import type { GUID } from '@open-pencil/kiwi/fig'
 import type { NodeChange } from '@open-pencil/kiwi/fig/codec'
 import { guidToString } from '@open-pencil/kiwi/fig/guid'
 import type { SceneGraph } from '@open-pencil/scene-graph'
+import { hasPluginData, OPEN_PENCIL_PLUGIN_DATA } from '@open-pencil/scene-graph/plugin-data'
 
 import { prepareFigExport, type FigExportSetup } from '#core/io/formats/fig/export/setup'
 import { cloneSceneGraphForFigExport } from '#core/kiwi/fig/parse/transfer'
@@ -49,6 +50,11 @@ function archivedGraph(source: SceneGraph, baseline: ArchiveBaseline): SceneGrap
   return graph
 }
 
+interface SavedRecord {
+  record: NodeChange
+  wasReadWithExportData: boolean
+}
+
 /** The records the archived document writes, by GUID, for the records of these layers. */
 async function baselineRecords(
   source: SceneGraph,
@@ -58,7 +64,7 @@ async function baselineRecords(
   guids: ReadonlySet<string>,
   blobs: FigBlobTable,
   write: RecordWriter
-): Promise<Map<string, NodeChange> | null> {
+): Promise<Map<string, SavedRecord> | null> {
   const baseline = archiveBaseline(source)
   if (!baseline) return null
   const graph = archivedGraph(source, baseline)
@@ -78,7 +84,13 @@ async function baselineRecords(
   const records = write(graph, setup, ids)
   if (!records) return null
   return new Map(
-    records.flatMap((record) => (record.guid ? [[guidToString(record.guid), record]] : []))
+    records.flatMap((record) => {
+      const guid = record.guid && guidToString(record.guid)
+      const layer = guid && graph.getNode(recordOwners.get(guid) ?? '')
+      const wasReadWithExportData =
+        !!layer && hasPluginData(layer.pluginData, OPEN_PENCIL_PLUGIN_DATA.exportSettings)
+      return guid ? [[guid, { record, wasReadWithExportData }]] : []
+    })
   )
 }
 
@@ -147,6 +159,11 @@ function patchEntryList(
   return false
 }
 
+const withoutOlderExportData = ({ record, wasReadWithExportData }: SavedRecord): NodeChange =>
+  wasReadWithExportData
+    ? Object.assign({}, record, { exportSettings: null, pluginData: null })
+    : record
+
 /**
  * The fields of `record` that differ from the `saved` one, or null when none does. An
  * instance's overrides and derived values are compared entry by entry, so an edit to one layer
@@ -213,7 +230,8 @@ export async function narrowToChangedFields(
       continue
     }
     const renamed = id ? renames.get(id) : undefined
-    const changed = changedFields(renamed ? withRenamedProperties(saved, renamed) : saved, record)
+    const before = withoutOlderExportData(saved)
+    const changed = changedFields(renamed ? withRenamedProperties(before, renamed) : before, record)
     if (changed) fields.push(changed)
     // A variable the patch leaves out is dropped when variables are replaced, so it stays listed.
     else if (record.type && VARIABLE_TYPES.has(record.type))

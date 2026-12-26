@@ -54,6 +54,19 @@ const variantByVariable = (name: string, guidKey: typeof FIRST, variable: typeof
   }
 }
 
+const variantPickedBy = (expressionArguments: object[]) => ({
+  entries: [
+    {
+      variableField: 'VARIANT_PROPERTIES',
+      variableData: {
+        dataType: 'EXPRESSION',
+        resolvedDataType: 'SYMBOL_ID',
+        value: { expressionValue: { expressionFunction: 'RESOLVE_VARIANT', expressionArguments } }
+      }
+    }
+  ]
+})
+
 const UNREAD = {
   prototypeInteractions: [
     {
@@ -63,20 +76,7 @@ const UNREAD = {
   ],
   styleDescription: 'Glows at night',
   proportionsConstrained: true,
-  parameterConsumptionMap: {
-    entries: [
-      {
-        variableField: 'VARIANT_PROPERTIES',
-        variableData: {
-          dataType: 'EXPRESSION',
-          resolvedDataType: 'SYMBOL_ID',
-          value: {
-            expressionValue: { expressionFunction: 'RESOLVE_VARIANT', expressionArguments: [] }
-          }
-        }
-      }
-    ]
-  }
+  parameterConsumptionMap: variantPickedBy([])
 }
 const UNREAD_FIELDS = Object.keys(UNREAD) as (keyof typeof UNREAD)[]
 
@@ -148,7 +148,11 @@ function unreadIn(bytes: Uint8Array): Record<string, object> {
   }
 }
 
-const ALL = { instance: UNREAD, override: UNREAD, nested: UNREAD, plain: UNREAD }
+const pickedByNoVariable = variantPickedBy([
+  { dataType: 'MAP', resolvedDataType: 'MAP', value: { mapValue: { values: [] } } }
+])
+const NESTED = { ...UNREAD, parameterConsumptionMap: pickedByNoVariable }
+const ALL = { instance: UNREAD, override: UNREAD, nested: NESTED, plain: UNREAD }
 
 type Edit = (graph: SceneGraph) => void
 
@@ -224,7 +228,7 @@ describe.each(SAVES)('a file %s', (_kind, added) => {
       expect(unreadIn(saved)).toEqual({
         instance,
         override: {},
-        nested: instance,
+        nested: { ...instance, parameterConsumptionMap: pickedByNoVariable },
         plain: UNREAD
       })
     })

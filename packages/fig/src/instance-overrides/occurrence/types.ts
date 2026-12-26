@@ -1,5 +1,6 @@
 import type { GUID } from '@open-pencil/kiwi/fig'
 import type { NodeChange } from '@open-pencil/kiwi/fig/codec'
+import type { ExportSetting } from '@open-pencil/scene-graph'
 import type { Vector } from '@open-pencil/scene-graph/primitives'
 
 import type { BoundPropertyClaim } from '../bindings/properties'
@@ -23,6 +24,7 @@ export interface InstanceOccurrence {
   sourceComponentId?: GUID
   properties: NodeChange
   children: InstanceOccurrence[]
+  ownExportSettings?: ExportSetting[]
   /** Explicit property records declared by this occurrence's source. */
   propertyClaims: InstancePropertyClaim[]
   bindingClaims: BoundPropertyClaim[]

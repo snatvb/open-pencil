@@ -20,6 +20,7 @@ import { parseVariantName } from '@open-pencil/scene-graph/variant-name'
 
 import { importCanvasGuides } from './canvas-guides'
 import { convertFigmaDerivedTextGlyphs } from './derived-text/glyphs'
+import { extractExportSettings } from './export/settings'
 import { convertFontFeatures } from './font/features'
 import { convertFontVariations } from './font/variations'
 import { shrinksPastPaddingAt } from './layout-version'
@@ -29,7 +30,6 @@ import { expandPathTextLayoutBox } from './path/text-layout'
 import { preserveFigmaPayloadBlobs } from './payload'
 import {
   extractBoundVariables,
-  extractExportSettings,
   extractLibraryLayerId,
   extractLibrarySource,
   extractTextPathBox,

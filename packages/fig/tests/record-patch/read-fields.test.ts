@@ -22,7 +22,7 @@ const SLIDE_ACTIONS = [
   'packages/fig/src/node-change/slides/transition.ts'
 ]
 
-const EXPORT_SETTINGS = ['packages/fig/src/node-change/plugin-data.ts']
+const EXPORT_SETTINGS = ['packages/fig/src/node-change/export/settings.ts']
 const GRID_GAP_BINDINGS = [
   'packages/fig/src/instance-overrides/fields.ts',
   'packages/fig/src/instance-overrides/occurrence/swapped.ts',
@@ -111,8 +111,8 @@ describe('what a save takes from the archive as nobody reads it', () => {
     expect(Object.fromEntries(found)).toEqual(NAMED_FOR_ANOTHER_USE)
   })
 
-  test('is no binding the reader or the writer names', () => {
+  test('is no binding the reader or the writer names, but variants picked in a way they lack', () => {
     const named = schemaNames('VariableField').filter((field) => filesNaming(field).length > 0)
-    expect(named.filter((field) => !READ_BINDINGS.has(field))).toEqual([])
+    expect(named.filter((field) => !READ_BINDINGS.has(field))).toEqual(['VARIANT_PROPERTIES'])
   })
 })

@@ -2,14 +2,11 @@ import { describe, expect, test } from 'bun:test'
 
 import {
   extractBoundVariables,
-  extractExportSettings,
   extractLibrarySource,
   extractTextPathBox
 } from '#fig/node-change/plugin-data'
 
 import type { NodeChange } from '@open-pencil/kiwi/fig/codec'
-import type { ExportSetting } from '@open-pencil/scene-graph'
-import { clampExportScale } from '@open-pencil/scene-graph/export-scale'
 import {
   OPEN_PENCIL_PLUGIN_DATA,
   OPEN_PENCIL_PLUGIN_ID
@@ -140,112 +137,6 @@ describe('OpenPencil plugin data readers', () => {
         ]
       })
     ).toEqual({ 'effects/0/radius': '1:4' })
-  })
-
-  test('export settings clamp scales and fall back to native settings when any entry is invalid', () => {
-    const native: NodeChange = {
-      exportSettings: [{ imageType: 'SVG', constraint: { type: 'CONTENT_SCALE', value: 1 } }]
-    }
-    expect(
-      extractExportSettings(
-        withPluginValue(
-          OPEN_PENCIL_PLUGIN_DATA.exportSettings.key,
-          JSON.stringify([{ scale: 1000, format: 'png' }])
-        )
-      )
-    ).toEqual([{ scale: clampExportScale(1000), format: 'png' }])
-    for (const value of [
-      '{not json',
-      JSON.stringify({ scale: 1, format: 'png' }),
-      JSON.stringify([
-        { scale: 2, format: 'png' },
-        { scale: 1, format: 'gif' }
-      ])
-    ]) {
-      expect(
-        extractExportSettings(
-          withPluginValue(OPEN_PENCIL_PLUGIN_DATA.exportSettings.key, value, native)
-        )
-      ).toEqual([{ scale: 1, format: 'svg' }])
-    }
-  })
-
-  test('native export settings keep Figma’s options, by name or by index', () => {
-    expect(
-      extractExportSettings({
-        exportSettings: [
-          {
-            imageType: 'PNG',
-            suffix: '@2x',
-            constraint: { type: 'CONTENT_WIDTH', value: 120 },
-            contentsOnly: false,
-            useAbsoluteBounds: true,
-            colorProfile: 'SRGB'
-          },
-          {
-            imageType: 2,
-            constraint: { type: 0, value: 3 },
-            svgOutlineText: false,
-            svgIDMode: 1,
-            svgForceStrokeMasks: true,
-            colorProfile: 0
-          },
-          { imageType: 'MP4' }
-        ]
-      })
-    ).toEqual([
-      {
-        scale: 1,
-        format: 'png',
-        suffix: '@2x',
-        size: { type: 'WIDTH', value: 120 },
-        contentsOnly: false,
-        useAbsoluteBounds: true,
-        colorProfile: 'SRGB'
-      },
-      {
-        scale: 3,
-        format: 'svg',
-        svgOutlineText: false,
-        svgIdAttribute: true,
-        svgSimplifyStroke: false
-      }
-    ])
-  })
-
-  test('a native Lottie or dotLottie export setting, by name or by index, exports as such', () => {
-    expect(
-      extractExportSettings({
-        exportSettings: [
-          { imageType: 'LOTTIE' },
-          { imageType: 7 },
-          { imageType: 'DOTLOTTIE' },
-          { imageType: 8 }
-        ]
-      })
-    ).toEqual([
-      { scale: 1, format: 'lottie' },
-      { scale: 1, format: 'lottie' },
-      { scale: 1, format: 'dotlottie' },
-      { scale: 1, format: 'dotlottie' }
-    ])
-  })
-
-  test('export settings in plugin data keep Figma’s options', () => {
-    const settings: ExportSetting[] = [
-      {
-        scale: 1,
-        format: 'jpg',
-        suffix: '-small',
-        size: { type: 'HEIGHT', value: 40 },
-        colorProfile: 'DISPLAY_P3_V4'
-      }
-    ]
-    expect(
-      extractExportSettings(
-        withPluginValue(OPEN_PENCIL_PLUGIN_DATA.exportSettings.key, JSON.stringify(settings))
-      )
-    ).toEqual(settings)
   })
 
   test('library source defaults its optional fields and rejects a malformed identity', () => {

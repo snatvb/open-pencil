@@ -17,9 +17,11 @@ const RESOLVE_VARIANT = 'RESOLVE_VARIANT'
 
 /** Whether an entry binds the variant in a way the reader understands, so a save writes it anew. */
 export function resolvesVariant({ variableField, variableData }: VariableConsumptionEntry): boolean {
+  const expression = variableData?.value?.expressionValue
   return (
     variableField === VARIANT_PROPERTIES_FIELD &&
-    variableData?.value?.expressionValue?.expressionFunction === RESOLVE_VARIANT
+    expression?.expressionFunction === RESOLVE_VARIANT &&
+    expression.expressionArguments?.[0]?.value?.mapValue !== undefined
   )
 }
 

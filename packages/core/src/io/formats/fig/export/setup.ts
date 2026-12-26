@@ -217,6 +217,8 @@ export interface FigExportSetup {
 export interface FigExportSetupOptions {
   /** Saved identities on pages that may not be loaded, which nothing else may claim. */
   archiveRecordIds?: readonly string[]
+  /** Slot content a whole write copies from the archive, under the GUIDs it has there. */
+  savedSlotContentIds?: readonly string[]
   /** The first local ID a new GUID may take, above every GUID the target archive holds. */
   nextLocalId?: number
   /**
@@ -272,7 +274,10 @@ export async function prepareFigExport(
 
   const nodeSourceGuidValues = layerSourceGuids(graph)
   const sourceOwners = layerSourceOwners(graph)
-  const archiveRecordIds = new Set(options.archiveRecordIds)
+  const archiveRecordIds = new Set([
+    ...(options.archiveRecordIds ?? []),
+    ...(options.savedSlotContentIds ?? [])
+  ])
   const propertyIds = collectComponentPropertyIds(graph)
   // Before any canvas, variable or layer takes a counter GUID, so none collides with a reserved one.
   localIdCounter.value = Math.max(

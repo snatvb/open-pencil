@@ -49,6 +49,7 @@ import {
 import { fillsOwnSizingAxis } from './fill-sizing'
 import { missingComponentSwappedIn } from './missing-component'
 import { asResolved, exportedNode } from './resolved-bindings'
+import { nativeExportSettings } from './settings'
 import { claimedVariableModes } from './variable-modes'
 
 /** The instance's uniform scale, which claims divide out to write the component's space. */
@@ -429,6 +430,11 @@ export function serializeRuntimePropertyOverrides(
       const assignments = address ? nestedPropertyAssignments(context, node, localIdCounter) : []
       if (address && assignments.length > 0)
         result.push({ guidPath: { guids: address }, componentPropAssignments: assignments })
+    }
+    const ownPath = node.exportSettings.length > 0 ? addressOf(node) : undefined
+    if (ownPath) {
+      const exportSettings = nativeExportSettings(node.exportSettings)
+      result.push({ guidPath: { guids: ownPath }, exportSettings })
     }
     // Slot content the instance owns carries its own values; it has no component address.
     if (ownsSlotContent(context.graph, node)) return
