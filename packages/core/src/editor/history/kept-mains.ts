@@ -2,7 +2,7 @@ import { pick } from 'es-toolkit/object'
 
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { TRANSFORM_FIELDS } from '@open-pencil/scene-graph/fields'
-import { keepUsedMainComponents } from '@open-pencil/scene-graph/instances'
+import { keepUsedMainComponents, usedMainComponents } from '@open-pencil/scene-graph/instances'
 import { createDefaultNode } from '@open-pencil/scene-graph/node-defaults'
 
 import type { LayerUpdate, StoredLayer } from './document-change'
@@ -76,9 +76,40 @@ export function keptContents(graph: SceneGraph, restored: readonly StoredLayer[]
 }
 
 /**
+ * `leaving` without the layers inside main components that stay for an instance, and those the
+ * step made there that someone moved out since. An instance among them keeps its main in turn.
+ */
+function outsideUsedMains(
+  graph: SceneGraph,
+  leaving: readonly StoredLayer[],
+  replaced: ReadonlySet<string>
+): readonly StoredLayer[] {
+  const leavingIds = leaving.map(({ id }) => id)
+  const goingIds = new Set([...leavingIds, ...replaced])
+  const used = new Set(usedMainComponents(graph, leavingIds, goingIds).map(({ id }) => id))
+  const isInsideUsed = (id: string) => {
+    const parentId = graph.getNode(id)?.parentId
+    return parentId ? graph.closest(parentId, (node) => used.has(node.id)) !== undefined : false
+  }
+  const staying = new Set<string>()
+  for (const { id, parentId } of leaving) {
+    const wasInside = parentId !== null && (used.has(parentId) || staying.has(parentId))
+    if (wasInside || isInsideUsed(id)) {
+      staying.add(id)
+    }
+  }
+  if (staying.size === 0) {
+    return leaving
+  }
+  const others = leaving.filter(({ id }) => !staying.has(id))
+  return outsideUsedMains(graph, others, replaced)
+}
+
+/**
  * Moves the main components among `leaving` that an instance staying in the document uses to the
  * internal page, as deleting them does. Returns the layers that must not be deleted: those, all
- * inside them, and the internal page while it holds anything that stays.
+ * inside them, what the step made there and someone moved out since, and the internal page while
+ * it holds anything that stays.
  */
 export function keepNeededLayers(
   graph: SceneGraph,
@@ -87,15 +118,16 @@ export function keepNeededLayers(
 ): ReadonlySet<string> {
   const leavingIds = new Set(leaving.map(({ id }) => id))
   const relinked = updated.filter(({ fields }) => fields && 'componentId' in fields.after)
-  const going = new Set([...leavingIds, ...relinked.map(({ id }) => id)])
-  for (const { id } of leaving) {
-    for (const user of graph.getInstances(id)) {
-      if (isOutdatedCopy(graph, user)) {
-        going.add(user.id)
-      }
-    }
-  }
-  const needed = new Set(keepUsedMainComponents(graph, [...leavingIds], going))
+  const outdated = leaving
+    .flatMap(({ id }) => graph.getInstances(id))
+    .filter((user) => isOutdatedCopy(graph, user))
+  const replaced = new Set([...relinked, ...outdated].map(({ id }) => id))
+  const others = outsideUsedMains(graph, leaving, replaced)
+  const goingIds = new Set(others.map(({ id }) => id))
+  const needed = new Set([
+    ...[...leavingIds].filter((id) => !goingIds.has(id)),
+    ...keepUsedMainComponents(graph, [...goingIds], new Set([...goingIds, ...replaced]))
+  ])
   for (const id of leavingIds) {
     const node = graph.getNode(id)
     const holdsOthers = node?.childIds.some((child) => needed.has(child) || !leavingIds.has(child))

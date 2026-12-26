@@ -1,11 +1,19 @@
-import { expect, test } from 'bun:test'
+import { afterEach, expect, test } from 'bun:test'
 
 import { restoredTwin } from '#core-tests/helpers/history/storable'
 
 import type { SceneGraph } from '@open-pencil/scene-graph'
 import { expectDefined, getNodeOrThrow } from '@open-pencil/test-support/assert'
 
-import { createEditor } from '#core/editor'
+import { createEditor, type Editor } from '#core/editor'
+
+const opened: Editor[] = []
+
+afterEach(() => {
+  for (const editor of opened.splice(0)) {
+    editor.dispose()
+  }
+})
 
 const BY_OTHERS: [string, (graph: SceneGraph, mainId: string, pageId: string) => void, string[]][] =
   [
@@ -44,6 +52,7 @@ test.each(BY_OTHERS)(
   'a stored history redoes a component kept for an instance, %s',
   (_name, change, names) => {
     const editor = createEditor()
+    opened.push(editor)
     const { graph } = editor
     const pageId = editor.state.currentPageId
     const mainId = editor.recordEdit({ label: 'Make' }, () => {
@@ -55,18 +64,14 @@ test.each(BY_OTHERS)(
     editor.undoAction()
     graph.runOutsideEdits(() => change(graph, mainId, pageId))
     const twin = restoredTwin(editor, structuredClone(editor.undo.stacks))
-    try {
-      twin.redoAction()
-      const shown = twin.graph.getChildren(pageId).map(({ name }) => name)
-      expect(shown.toSorted()).toEqual(names.toSorted())
-      expect(getNodeOrThrow(twin.graph, mainId)).toMatchObject({
-        parentId: pageId,
-        deletedFrom: []
-      })
-      expect(twin.undo.canRedo).toBe(false)
-    } finally {
-      twin.dispose()
-      editor.dispose()
-    }
+    opened.push(twin)
+    twin.redoAction()
+    const shown = twin.graph.getChildren(pageId).map(({ name }) => name)
+    expect(shown.toSorted()).toEqual(names.toSorted())
+    expect(getNodeOrThrow(twin.graph, mainId)).toMatchObject({
+      parentId: pageId,
+      deletedFrom: []
+    })
+    expect(twin.undo.canRedo).toBe(false)
   }
 )
