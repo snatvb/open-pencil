@@ -1,6 +1,7 @@
 import { compact, uniq } from 'es-toolkit'
 
 import type { NodeType, SceneGraph, SceneNode } from '@open-pencil/scene-graph'
+import { moveLayers } from '@open-pencil/scene-graph/components'
 
 import { acceptsChildren, prepareSlotEdits } from '#core/editor/components/slots'
 import { recordEdit } from '#core/editor/history/edit'
@@ -28,7 +29,7 @@ export function ungroupNode(graph: SceneGraph, nodeId: string): string[] | null 
   const index = parent.childIds.indexOf(node.id)
   const childIds = [...node.childIds]
   childIds.forEach((id, i) => {
-    graph.reparentNode(id, parent.id)
+    moveLayers(graph, [id], parent.id)
     graph.insertChildAt(id, parent.id, index + i)
     if (graph.getNode(id)?.layoutPositioning === 'ABSOLUTE') {
       graph.updateNode(id, { layoutPositioning: 'AUTO' })

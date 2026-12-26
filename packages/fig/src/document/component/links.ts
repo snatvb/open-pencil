@@ -54,37 +54,29 @@ export function variantSet(graph: SceneGraph, node: SceneNode): SceneNode | unde
   return parent?.type === 'COMPONENT_SET' ? parent : undefined
 }
 
-function isOrWasVariant(graph: SceneGraph, node: SceneNode): boolean {
-  return (
-    node.type === 'COMPONENT' &&
-    (!!variantSet(graph, node) || node.deletedFrom.length > 0 || keptPropertyCopies(node).size > 0)
-  )
-}
-
 /**
- * The variant whose properties a layer's references name: the variant itself or the one it is
- * drawn in, or, inside an instance, the instance's component, whose layers it copies. An
- * instance's own references belong to where it is drawn. A variant that left its set counts.
+ * The variant, or component outside a set, whose properties a layer's references name: itself or
+ * the one it is drawn in, or, inside an instance, the instance's component, whose layers it
+ * copies. An instance's own references belong to where it is drawn.
  */
 export function bindingVariant(graph: SceneGraph, node: SceneNode): SceneNode | undefined {
   const holder = graph.closest(node.id, (candidate) =>
     candidate.id === node.id
-      ? isOrWasVariant(graph, candidate)
-      : candidate.type === 'INSTANCE' || isOrWasVariant(graph, candidate)
+      ? candidate.type === 'COMPONENT'
+      : candidate.type === 'INSTANCE' || candidate.type === 'COMPONENT'
   )
   if (holder?.type !== 'INSTANCE') return holder
   return instanceVariant(graph, holder)
 }
 
 /**
- * The variant an instance shows, if it shows one, in its set or out of it. An instance nested in
- * another instance links to the layer it was copied from, so this follows those links to the
- * component.
+ * The variant, or component outside a set, an instance shows. An instance nested in another
+ * instance links to the layer it was copied from, so this follows those links to the component.
  */
 export function instanceVariant(graph: SceneGraph, instance: SceneNode): SceneNode | undefined {
   if (instance.type !== 'INSTANCE') return undefined
   const main = instanceMainComponent(graph, instance)
-  return main && isOrWasVariant(graph, main) ? main : undefined
+  return main?.type === 'COMPONENT' ? main : undefined
 }
 
 /**

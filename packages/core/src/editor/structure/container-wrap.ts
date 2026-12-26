@@ -1,6 +1,7 @@
 import { compact, groupBy } from 'es-toolkit'
 
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
+import { moveLayers } from '@open-pencil/scene-graph/components'
 import { getAxisAlignedBoundsInParent } from '@open-pencil/scene-graph/coordinate'
 import { groupBounds } from '@open-pencil/scene-graph/group-bounds'
 import { canHoldMainComponents } from '@open-pencil/scene-graph/instances'
@@ -97,9 +98,11 @@ export function wrapNodes(
     fills: [],
     ...props
   })
-  for (const node of ordered) {
-    graph.reparentNode(node.id, container.id)
-  }
+  moveLayers(
+    graph,
+    ordered.map((node) => node.id),
+    container.id
+  )
   if (index !== undefined) graph.insertChildAt(container.id, parentId, index)
   return container
 }

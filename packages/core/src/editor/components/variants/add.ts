@@ -3,6 +3,7 @@ import { createComponentPropertyId } from '@open-pencil/scene-graph/components'
 import { canHoldMainComponents, isComponentOrSet } from '@open-pencil/scene-graph/instances'
 import { buildVariantName } from '@open-pencil/scene-graph/variant-name'
 import { maxOf } from '@open-pencil/std/arrays'
+import { firstFreeName } from '@open-pencil/std/strings'
 
 import { assertNodeEditable, getNodeEditCapability } from '#core/editor/capabilities'
 import { VARIANT_SET_PADDING, variantSetProps } from '#core/editor/components/variants/set'
@@ -44,14 +45,13 @@ function wrapInVariantSet(ctx: EditorContext, component: SceneNode): string | un
       defaultValue: FIRST_VALUE,
       variantOptions: [FIRST_VALUE]
     },
-    ...structuredClone(component.componentPropertyDefinitions)
+    ...set.componentPropertyDefinitions
   ]
   recordEdit(ctx, { label: 'Add variant', selection: 'keep' }, () => {
     ctx.graph.updateNode(setId, { componentPropertyDefinitions: definitions })
     ctx.graph.updateNode(component.id, {
       name: buildVariantName({ [FIRST_PROPERTY]: FIRST_VALUE }),
-      componentPropertyValues: { [FIRST_PROPERTY]: FIRST_VALUE },
-      componentPropertyDefinitions: []
+      componentPropertyValues: { [FIRST_PROPERTY]: FIRST_VALUE }
     })
   })
   ctx.requestRender()
@@ -70,10 +70,7 @@ export function canAddVariant(graph: SceneGraph, nodeId: string): boolean {
 
 /** The first `Variant2`, `Variant3`, … no variant of the property uses yet, as Figma names them. */
 function nextVariantValue(options: readonly string[]): string {
-  const taken = new Set(options)
-  let index = 2
-  while (taken.has(`Variant${index}`)) index++
-  return `Variant${index}`
+  return firstFreeName(new Set(options), (index) => `Variant${index}`)
 }
 
 /**

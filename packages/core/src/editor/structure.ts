@@ -1,4 +1,5 @@
 import type { SceneNode } from '@open-pencil/scene-graph'
+import { moveLayers } from '@open-pencil/scene-graph/components'
 import { generatedFrameKind } from '@open-pencil/scene-graph/generated'
 import { canMoveLayerInto, type CurrentId } from '@open-pencil/scene-graph/instances'
 import { defaultNodeName } from '@open-pencil/scene-graph/node-defaults'
@@ -77,7 +78,11 @@ export function createStructureActions(ctx: EditorContext) {
     const movable = movableInto(nodeIds, newParentId)
     const currentId = prepareReparent(movable, newParentId)
     if (!currentId) return false
-    for (const id of movable) ctx.graph.reparentNode(currentId(id), currentId(newParentId))
+    const recordPropertiesOnly = (write: () => void) =>
+      recordEdit(ctx, { label: 'Move', selection: 'keep' }, write)
+    moveLayers(ctx.graph, movable.map(currentId), currentId(newParentId), {
+      writeProperties: recordPropertiesOnly
+    })
     return true
   }
 
@@ -166,7 +171,11 @@ export function createStructureActions(ctx: EditorContext) {
     // Groups the layers left shrink to the rest, or go when empty, in the same undo step.
     ctx.undo.runBatch('Move to page', () => {
       recordEdit(ctx, { label: 'Move to page', selection: 'keep' }, () => {
-        for (const { id } of origins) ctx.graph.reparentNode(id, pageId)
+        moveLayers(
+          ctx.graph,
+          origins.map(({ id }) => id),
+          pageId
+        )
         ctx.runLayoutForParents(parentIds)
       })
       ctx.setSelectedIds(new Set())

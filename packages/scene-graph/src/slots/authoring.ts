@@ -1,3 +1,5 @@
+import { firstFreeName } from '@open-pencil/std/strings'
+
 import { propertyOwner } from '../components/owner'
 import type { SceneGraph } from '../graph'
 import type { ComponentPropertyDefinition, SceneNode, SlotSettings } from '../types'
@@ -32,10 +34,7 @@ export function canCreateSlot(graph: SceneGraph, node: SceneNode): boolean {
 
 function uniqueSlotName(owner: SceneNode, base: string): string {
   const taken = new Set(owner.componentPropertyDefinitions.map((definition) => definition.name))
-  if (!taken.has(base)) return base
-  let index = 2
-  while (taken.has(`${base} ${index}`)) index++
-  return `${base} ${index}`
+  return taken.has(base) ? firstFreeName(taken, (index) => `${base} ${index}`) : base
 }
 
 /**

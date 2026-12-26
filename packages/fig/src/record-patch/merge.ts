@@ -130,7 +130,7 @@ function writeFieldPatches<Value>(
 ): Set<string> {
   const fields = new Map((patch.fields ?? []).map((entry) => [guidToString(entry.guid), entry]))
   const renames = new Map(
-    (patch.propertyRenames ?? []).map((entry) => [guidToString(entry.guid), entry.guidByReplacedId])
+    (patch.propertyRenames ?? []).map((entry) => [guidToString(entry.guid), entry])
   )
   const moved = [...fields].flatMap(([id, entry]) => ('parentIndex' in entry.set ? [id] : []))
   const removed = removedRecords(archive, patch.removed, new Set([...written.keys(), ...moved]))

@@ -6,6 +6,7 @@ import {
   variantSet
 } from '#fig/document/component/links'
 import { uniqBy } from 'es-toolkit/array'
+import { isEmptyObject } from 'es-toolkit/predicate'
 
 import type { GUID } from '@open-pencil/kiwi/fig'
 import { guidToString, stringToGuid } from '@open-pencil/kiwi/fig/guid'
@@ -15,6 +16,7 @@ import {
   claimNewGuid,
   getOrCreatePropertyGuid,
   parseGuidOrNull,
+  type PropertyCopyGuids,
   type SceneNodeToKiwiContext
 } from './context'
 
@@ -29,7 +31,7 @@ import {
 
 /** The properties each save has worked out for a set, by the map it keeps copy GUIDs in. */
 const setPropertiesByExport = new WeakMap<
-  Map<string, GUID>,
+  PropertyCopyGuids,
   Map<string, ComponentPropertyDefinition[]>
 >()
 
@@ -80,50 +82,45 @@ function copyGuid(
   propertyId: string,
   localIdCounter: { value: number }
 ): GUID {
-  const guids = context.propertyCopyGuids
-  const key = `${variant.id}\0${propertyId}`
-  const known = guids.get(key)
+  const guids = context.propertyCopyGuids.get(variant.id) ?? new Map<string, GUID>()
+  const known = guids.get(propertyId)
   if (known) return known
   const kept = [...keptPropertyCopies(variant)].find(([, copied]) => copied === propertyId)?.[0]
   const guid = kept
     ? stringToGuid(kept)
     : claimNewGuid(1, localIdCounter, context.assignedGuidValues)
-  guids.set(key, guid)
+  context.propertyCopyGuids.set(variant.id, guids.set(propertyId, guid))
   return guid
 }
 
-function formerSetId(graph: SceneGraph, component: SceneNode): string | undefined {
-  const id = component.deletedFrom.at(-1)
-  if (!id) {
-    return undefined
-  }
-  const former = graph.getNode(id)
-  return !former || former.type === 'COMPONENT_SET' ? id : undefined
-}
-
-const propertyHoldersByExport = new WeakMap<Map<string, GUID>, Map<string, string>>()
-
-const holderKey = (setId: string, propertyId: string) => `${setId}\0${propertyId}`
+const propertyHoldersByExport = new WeakMap<PropertyCopyGuids, Map<string, string>>()
 
 function propertyHolders(context: SceneNodeToKiwiContext): Map<string, string> {
   const known = propertyHoldersByExport.get(context.propertyCopyGuids)
   if (known) {
     return known
   }
-  const holders = new Map<string, string>()
+  const inSets = new Map<string, string>()
+  const outside = new Map<string, string>()
   for (const node of context.graph.getAllNodes()) {
     const isSet = node.type === 'COMPONENT_SET'
-    const setId = isSet ? node.id : formerSetId(context.graph, node)
-    if (!setId) {
+    const isOrWasVariant =
+      node.type === 'COMPONENT' &&
+      (!isEmptyObject(node.componentPropertyValues) || node.deletedFrom.length > 0)
+    if (!isSet && !isOrWasVariant) {
       continue
     }
-    for (const { id } of node.componentPropertyDefinitions) {
-      const key = holderKey(setId, id)
-      if (isSet || !holders.has(key)) {
-        holders.set(key, node.id)
+    const holders = isSet ? inSets : outside
+    const definitions = isSet
+      ? writtenSetProperties(context, node)
+      : node.componentPropertyDefinitions
+    for (const { id } of definitions) {
+      if (!holders.has(id)) {
+        holders.set(id, node.id)
       }
     }
   }
+  const holders = new Map([...outside, ...inSets])
   propertyHoldersByExport.set(context.propertyCopyGuids, holders)
   return holders
 }
@@ -141,7 +138,8 @@ function keepsArchivedNames(
   const guid = context.nodeIdToGuid?.get(component.id)
   const isArchived = !!guid && context.recordOwners?.get(guidToString(guid)) === component.id
   const hasFileId = parseGuidOrNull(propertyId, { wholeParts: true }) !== null
-  return writesLoneRecords && isArchived && hasFileId
+  const isRenamed = context.isPropertyRenamed?.(component.id, propertyId) ?? false
+  return writesLoneRecords && isArchived && hasFileId && !isRenamed
 }
 
 function definesInFile(set: SceneNode, propertyId: string): boolean {
@@ -189,8 +187,7 @@ function hasOwnGuid(
   if (keepsCopyOf(component, propertyId)) {
     return true
   }
-  const setId = formerSetId(context.graph, component)
-  const holder = setId && propertyHolders(context).get(holderKey(setId, propertyId))
+  const holder = propertyHolders(context).get(propertyId)
   return !!holder && holder !== component.id && !namedAsSetInArchive(context, component, propertyId)
 }
 

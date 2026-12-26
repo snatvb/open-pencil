@@ -57,13 +57,15 @@ export function createComponentActions(ctx: EditorContext) {
     if (selectedNodes.length < 2) return
     if (!selectedNodes.every((n) => n.type === 'COMPONENT')) return
     const parentId = selectedNodes[0].parentId ?? ctx.state.currentPageId
-    const containerId = wrapSelectionInContainer(
-      'COMPONENT_SET',
-      selectedNodes,
-      variantSetProps(ctx.graph, selectedNodes, parentId, 'canvas')
-    )
-    if (!containerId) return
-    applyVariantProperties(ctx.graph, selectedNodes, containerId)
+    recordEdit(ctx, { label: 'Create component set', selection: 'restore' }, () => {
+      const containerId = wrapSelectionInContainer(
+        'COMPONENT_SET',
+        selectedNodes,
+        variantSetProps(ctx.graph, selectedNodes, parentId, 'canvas')
+      )
+      if (!containerId) return
+      applyVariantProperties(ctx.graph, selectedNodes, containerId)
+    })
   }
 
   const focusActions = createComponentFocusActions(ctx)

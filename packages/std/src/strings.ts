@@ -20,3 +20,16 @@ const DOTTED_I = /i\u0307/g
 export function searchFold(text: string): string {
   return text.toLowerCase().replace(DOTTED_I, 'i').replaceAll('ı', 'i')
 }
+
+/** The first of `nameAt(from)`, `nameAt(from + 1)`, … that is not in `taken`. */
+export function firstFreeName(
+  taken: ReadonlySet<string>,
+  nameAt: (number: number) => string,
+  from = 2
+): string {
+  let number = from
+  while (taken.has(nameAt(number))) {
+    number++
+  }
+  return nameAt(number)
+}

@@ -2,6 +2,7 @@ import { groupBy } from 'es-toolkit'
 import { isNotNil } from 'es-toolkit/predicate'
 
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
+import { moveLayers } from '@open-pencil/scene-graph/components'
 import {
   getAxisAlignedBoundsInParent,
   getAxisAlignedWorldBounds,
@@ -275,7 +276,7 @@ export function createClipboardPlacementActions(ctx: EditorContext) {
   function placeReturned(nodeIds: string[]) {
     const view = viewportRect()
     if (!view || overlaps(canvasBounds(ctx.graph, nodesOf(nodeIds)), view)) return
-    for (const id of nodeIds) ctx.graph.reparentNode(id, ctx.state.currentPageId)
+    moveLayers(ctx.graph, nodeIds, ctx.state.currentPageId)
     centerNodesAtCanvasPoint(nodeIds, {
       x: view.x + view.width / 2,
       y: view.y + view.height / 2

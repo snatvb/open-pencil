@@ -133,7 +133,7 @@ export function lampSwitched(graph: SceneGraph, name: string) {
   const keys = Object.keys(instance.componentProperties)
   const keyOf = (property: string) =>
     expectDefined(
-      keys.find((key) => key.startsWith(`${property}#`)),
+      keys.findLast((key) => key.startsWith(`${property}#`)),
       property
     )
   instance.setProperties({
@@ -186,9 +186,15 @@ export const assignedGuids = (record: NodeChange) =>
   )
 
 export function lampNames(records: NodeChange[]) {
-  const variant = recordNamed(records, 'Mode=Dim')
+  const variant = expectDefined(
+    records.find(({ name }) => name?.endsWith('=Dim')),
+    'Dim'
+  )
   const ofSet = new Map(
-    definitionsOf(recordNamed(records, 'Lamp')).map(({ id, name }) => [guidOf(id), name])
+    records
+      .filter((record) => record !== variant)
+      .flatMap(definitionsOf)
+      .flatMap(({ id, name }) => (name ? [[guidOf(id), name] as const] : []))
   )
   const own = copiesOf(variant).map((copy, index) => ({
     guid: guidOf(copy.id),

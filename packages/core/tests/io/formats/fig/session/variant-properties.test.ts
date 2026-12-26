@@ -33,7 +33,6 @@ type Opened = 'new' | 'all' | 'first-page'
 type Written = 'into its archive' | 'whole'
 const OPENED: Opened[] = ['new', 'all', 'first-page']
 const WRITTEN: Written[] = ['into its archive', 'whole']
-const PLACES = ['in its set', 'deleted'] as const
 
 const opened = new Set<SceneGraph>()
 
@@ -63,6 +62,54 @@ function deleteDim(graph: SceneGraph) {
   const editor = openEditor({ graph })
   editor.select([named(graph, 'Mode=Dim').id])
   editor.deleteSelected()
+}
+
+function moveDim(graph: SceneGraph, parentId: string) {
+  const editor = openEditor({ graph })
+  editor.reorderChildWithUndo(named(graph, 'Mode=Dim').id, parentId, 0)
+  return editor
+}
+
+const moveDimToPage = (graph: SceneGraph) => moveDim(graph, graph.getPages()[0].id)
+
+const PLACES: Record<string, (graph: SceneGraph) => unknown> = {
+  'in its set': () => undefined,
+  deleted: deleteDim,
+  'moved to the page': moveDimToPage,
+  'moved to the page, undone, and redone': (graph) => {
+    const { undo } = moveDimToPage(graph)
+    undo.undo()
+    undo.redo()
+  },
+  'moved to the page and undone': (graph) => {
+    moveDimToPage(graph).undo.undo()
+  },
+  'moved out and back': (graph) => {
+    moveDimToPage(graph)
+    moveDim(graph, named(graph, 'Lamp').id)
+  },
+  'moved into another set': (graph) => moveDim(graph, named(graph, 'Torch').id)
+}
+const LEAVINGS = { deleted: deleteDim, moved: moveDimToPage }
+type Leaving = keyof typeof LEAVINGS
+
+const leavingsOpened = (['deleted', 'moved'] as Leaving[]).flatMap((leaving) =>
+  (['all', 'first-page'] as const).map((as) => ({ leaving, as }))
+)
+
+function lampAndTorch(): SceneGraph {
+  const graph = lampDocument()
+  const set = graph.createNode('COMPONENT_SET', graph.getPages()[0].id, {
+    name: 'Torch',
+    componentPropertyDefinitions: [
+      { id: 'torch:beam', name: 'Beam', type: 'VARIANT', defaultValue: 'Wide' }
+    ]
+  })
+  graph.createNode('COMPONENT', set.id, {
+    name: 'Beam=Wide',
+    componentPropertyValues: { Beam: 'Wide' }
+  })
+  return graph
 }
 
 async function expectWorkingLamps(bytes: Uint8Array) {
@@ -111,18 +158,16 @@ function setGuidByCopy(records: NodeChange[]) {
   )
 }
 
-for (const place of PLACES) {
+for (const [place, putDim] of Object.entries(PLACES)) {
   for (const written of WRITTEN) {
     test.each(OPENED)(
       `a variant ${place} switches every kind of property after three saves ${written} (%s)`,
       async (as) => {
         let graph =
-          as === 'new' ? lampDocument() : await open(await exportFigFile(lampDocument()), as)
-        if (place === 'deleted') {
-          deleteDim(graph)
-        }
+          as === 'new' ? lampAndTorch() : await open(await exportFigFile(lampAndTorch()), as)
+        putDim(graph)
         for (const opacity of [0.9, 0.8, 0.7]) {
-          graph.updateNode(named(graph, 'Mode=Dim').id, { opacity })
+          graph.updateNode(expectDefined(named(graph, 'Dim glow').parentId, 'Dim'), { opacity })
           const bytes = await save(graph, written)
           await expectWorkingLamps(bytes)
           graph = await open(bytes, as)
@@ -139,13 +184,13 @@ function nameBulbsAsOlderOpenPencil(records: NodeChange[]) {
   }
 }
 
-test.each(['all', 'first-page'] as const)(
-  'a variant deleted from a file that names the set’s property on its instances still switches (%s)',
-  async (as) => {
+test.each(leavingsOpened)(
+  'a variant $leaving from a file that names the set’s property on its instances still switches ($as)',
+  async ({ leaving, as }) => {
     const bytes = await editedFile(nameBulbsAsOlderOpenPencil)
     expect(lampNames(recordsOf(bytes)).bulb[0]).toStartWith('undefined here')
     const graph = await open(bytes, as)
-    deleteDim(graph)
+    LEAVINGS[leaving](graph)
     await expectWorkingLamps(await exportFigFile(graph))
   }
 )
@@ -164,14 +209,14 @@ function bindAsFigma(record: NodeChange) {
   })
 }
 
-test.each([
-  { names: 'the variant’s copies', as: 'all' },
-  { names: 'the variant’s copies', as: 'first-page' },
-  { names: 'the set’s properties', as: 'all' },
-  { names: 'the set’s properties', as: 'first-page' }
-] as const)(
-  'deleting a variant changes no more than wrong ids on its instances, which name $names ($as)',
-  async ({ names, as }) => {
+test.each(
+  leavingsOpened.flatMap((opening) => [
+    { ...opening, names: 'the variant’s copies' },
+    { ...opening, names: 'the set’s properties' }
+  ])
+)(
+  'a variant $leaving changes no more than wrong ids on its instances, which name $names ($as)',
+  async ({ leaving, names, as }) => {
     let bound: NodeChange | undefined
     const bytes = await editedFile((records) => {
       const bulb = recordNamed(records, 'Dim bulb')
@@ -182,7 +227,7 @@ test.each([
       }
     })
     const graph = await open(bytes, as)
-    deleteDim(graph)
+    LEAVINGS[leaving](graph)
     const saved = await exportFigFile(graph)
     expect(recordNamed(recordsOf(saved), 'Dim bulb')).toEqual(expectDefined(bound, 'bound'))
     for (const name of ['Desk', 'Hall']) {
@@ -360,15 +405,23 @@ test('a layer edited in a variant that defines its property itself keeps naming 
   expect(lampNames(records)).toMatchObject({ bulb: LAMP_NAMES.bulb, desk: LAMP_NAMES.desk })
 })
 
+test.each(leavingsOpened)(
+  'a variant $leaving from a file without copies names ids of its own ($as)',
+  async ({ leaving, as }) => {
+    const graph = await open(await fileFromOlderOpenPencil(), as)
+    LEAVINGS[leaving](graph)
+    await expectWorkingLamps(await exportFigFile(graph))
+  }
+)
+
 test.each(['all', 'first-page'] as const)(
-  'a variant deleted from a file without copies still switches its instances (%s)',
+  'a variant that left a file without copies names its own ids in the set it returns to (%s)',
   async (as) => {
     const graph = await open(await fileFromOlderOpenPencil(), as)
-    deleteDim(graph)
-    const saved = await exportFigFile(graph)
-    for (const name of ['Desk', 'Hall']) {
-      expect(lampSwitched(await open(saved), name)).toEqual(workingLamp(name))
-    }
+    moveDimToPage(graph)
+    const returned = await open(await exportFigFile(graph), as)
+    moveDim(returned, named(returned, 'Lamp').id)
+    await expectWorkingLamps(await exportFigFile(returned))
   }
 )
 

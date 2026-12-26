@@ -1,8 +1,5 @@
 import type { SceneGraph, SceneNode, Stroke } from '@open-pencil/scene-graph'
-import {
-  createComponentPropertyId,
-  moveVariantPropertiesToSet
-} from '@open-pencil/scene-graph/components'
+import { createComponentPropertyId } from '@open-pencil/scene-graph/components'
 import { getAxisAlignedBoundsInParent } from '@open-pencil/scene-graph/coordinate'
 import { copyStrokes } from '@open-pencil/scene-graph/copy'
 import { deriveVariantProperties } from '@open-pencil/scene-graph/variant-properties'
@@ -59,7 +56,9 @@ export function applyVariantProperties(
   const derived = deriveVariantProperties([...components], createComponentPropertyId)
   if (derived) {
     for (const [nodeId, changes] of derived.variants) graph.updateNode(nodeId, changes)
-    graph.updateNode(setId, { componentPropertyDefinitions: derived.definitions })
+    const joined = graph.getNode(setId)?.componentPropertyDefinitions ?? []
+    graph.updateNode(setId, {
+      componentPropertyDefinitions: [...joined, ...derived.definitions]
+    })
   }
-  moveVariantPropertiesToSet(graph, setId)
 }

@@ -10,6 +10,7 @@ import type {
   ComponentPropertyReferenceField,
   SceneNode
 } from '../types'
+import { isVariantProperty, withAddedProperties } from './definitions'
 
 export interface ComponentPropertyTarget {
   node: SceneNode
@@ -304,7 +305,7 @@ export function moveVariantPropertiesToSet(graph: SceneGraph, setId: string): st
   const moved: ComponentPropertyDefinition[] = []
   for (const variant of graph.getChildren(setId)) {
     const own = variant.componentPropertyDefinitions.filter(
-      (definition) => definition.type !== 'VARIANT'
+      (definition) => !isVariantProperty(definition)
     )
     if (variant.type !== 'COMPONENT' || own.length === 0) continue
     for (const definition of own) {
@@ -313,15 +314,13 @@ export function moveVariantPropertiesToSet(graph: SceneGraph, setId: string): st
       moved.push(definition)
     }
     graph.updateNode(variant.id, {
-      componentPropertyDefinitions: variant.componentPropertyDefinitions.filter(
-        (definition) => definition.type === 'VARIANT'
-      )
+      componentPropertyDefinitions: variant.componentPropertyDefinitions.filter(isVariantProperty)
     })
     changed.push(variant.id)
   }
   if (moved.length === 0) return changed
   graph.updateNode(setId, {
-    componentPropertyDefinitions: [...moved, ...set.componentPropertyDefinitions]
+    componentPropertyDefinitions: withAddedProperties(set.componentPropertyDefinitions, moved)
   })
   return [setId, ...changed]
 }
