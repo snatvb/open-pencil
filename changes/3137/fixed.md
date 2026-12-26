@@ -1,0 +1,1 @@
+- Saving an opened `.fig` keeps its videos when the save writes the whole file, as after adding an animation or a Shader effect (#3137).
