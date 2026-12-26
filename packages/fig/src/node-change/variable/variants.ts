@@ -12,8 +12,16 @@ import {
   type VariableConsumptionSource
 } from './bindings'
 
-const VARIANT_PROPERTIES_FIELD = 'VARIANT_PROPERTIES'
+export const VARIANT_PROPERTIES_FIELD = 'VARIANT_PROPERTIES'
 const RESOLVE_VARIANT = 'RESOLVE_VARIANT'
+
+/** Whether an entry binds the variant in a way the reader understands, so a save writes it anew. */
+export function resolvesVariant({ variableField, variableData }: VariableConsumptionEntry): boolean {
+  return (
+    variableField === VARIANT_PROPERTIES_FIELD &&
+    variableData?.value?.expressionValue?.expressionFunction === RESOLVE_VARIANT
+  )
+}
 
 function consumesVariantProperties(map: unknown): boolean {
   if (typeof map !== 'object' || map === null || !('entries' in map)) {

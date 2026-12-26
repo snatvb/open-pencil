@@ -1,4 +1,3 @@
-import type { GUID } from '@open-pencil/kiwi/fig'
 import type { NodeChange } from '@open-pencil/kiwi/fig/codec'
 import {
   buildFigKiwi,
@@ -23,7 +22,7 @@ import {
   variableCollectionId
 } from '../document/variables'
 import { mapBlobIndices } from '../node-change/blobs'
-import { guidKey } from './entry'
+import { forEachGuid, guidKey } from './entry'
 import { mergeRecords, type FigRecordPatch } from './merge'
 import { scanMessage } from './scan'
 import { withFigmaTextBinding } from './text-binding'
@@ -36,6 +35,7 @@ export {
 } from './fields'
 export { patchFigRecords, type FigRecordPatch } from './merge'
 export { type FigPropertyRename, withRenamedProperties } from './property-names'
+export type { FigOverrideReset } from './reset'
 export {
   figArchiveComponentUsePages,
   figArchiveRecordPages,
@@ -94,29 +94,14 @@ export interface FigPatchedArchiveInput {
   kind?: FigFileKind
 }
 
-function isGuidLike(value: object): value is GUID {
-  return (
-    'sessionID' in value &&
-    'localID' in value &&
-    typeof value.sessionID === 'number' &&
-    typeof value.localID === 'number'
-  )
-}
-
 /** Every GUID an archive embeds, record identities and references alike. */
 function highestLocalId(records: readonly NodeChange[]): number {
   let highest = 0
-  const visit = (value: unknown): void => {
-    if (!value || typeof value !== 'object' || ArrayBuffer.isView(value)) return
-    if (Array.isArray(value)) {
-      for (const item of value) visit(item)
-      return
+  forEachGuid(records, ({ sessionID, localID }) => {
+    if (sessionID === 0 || sessionID === 1) {
+      highest = Math.max(highest, localID)
     }
-    if (isGuidLike(value) && (value.sessionID === 0 || value.sessionID === 1))
-      highest = Math.max(highest, value.localID)
-    for (const item of Object.values(value)) visit(item)
-  }
-  visit(records)
+  })
   return highest
 }
 

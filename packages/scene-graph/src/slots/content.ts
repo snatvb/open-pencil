@@ -27,6 +27,7 @@ import { isShownCopy } from '../instances/main-placement'
 import { assignmentOverrideField } from '../instances/overrides'
 import { trackRenames } from '../instances/renames'
 import { syncCopyFromSource } from '../instances/sync'
+import { markOverridesReset } from '../source-metadata'
 import type { SceneNode } from '../types'
 import { assignOwnSlotContent, ownsSlotContent, slotPropertyId } from './frames'
 
@@ -184,9 +185,10 @@ export function resetSlotContent(
         return paths.some((inside) => pathStartsWith(path, inside))
       })
     : []
-  if (owner && layers && dropped.length > 0) {
+  if (owner && layers) {
     graph.willChangeNode(owner)
     for (const key of dropped) layers.delete(key)
+    markOverridesReset(owner, paths)
     graph.updateNode(owner.id, { instanceOverrides: owner.instanceOverrides })
   }
   deleteKeepingUsedMainComponents(graph, [...frame.childIds])

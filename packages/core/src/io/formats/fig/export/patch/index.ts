@@ -57,7 +57,9 @@ import { narrowToChangedFields, type RecordWriter } from './fields'
 import { addKeptComponents, keptUsedOnUnloadedPages } from './kept'
 import { recordOwner } from './owner'
 import { archivePropertyRenames, propertyRenames } from './property-renames'
+import { overrideResets } from './resets'
 import { addAnimatedSlides, addTransitionSlides } from './slides'
+import { recordsWithSwaps } from './swapped'
 
 /** The component definition a record sits in, if any. */
 function enclosingComponent(graph: SceneGraph, id: string): SceneNode | undefined {
@@ -507,7 +509,14 @@ async function buildPatch(
   const content = keepCitedBlobs(narrowed, blobs.blobs.slice(info.blobCount), info.blobCount)
   if (!content) return null
   const { removed, replaceVariables } = plan
-  const patch = { ...content, propertyRenames: renames, removed, replaceVariables }
+  const patch = {
+    ...content,
+    propertyRenames: renames,
+    swapped: recordsWithSwaps(graph, archived.byNode),
+    resets: overrideResets(graph, archived.byNode),
+    removed,
+    replaceVariables
+  }
   return { graph, images, imageNames, patch }
 }
 

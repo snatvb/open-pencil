@@ -25,6 +25,14 @@ export function symbolDataOf(record: NodeChange): SymbolData | undefined {
   return record.symbolData
 }
 
+export function withSymbolOverrides(
+  record: NodeChange,
+  symbolOverrides: readonly SymbolOverride[]
+): NodeChange {
+  const symbolData = { ...symbolDataOf(record), symbolOverrides } as NodeChange['symbolData']
+  return { ...record, symbolData }
+}
+
 export function symbolOverridesOf(record: NodeChange): readonly SymbolOverride[] {
   return symbolDataOf(record)?.symbolOverrides ?? []
 }

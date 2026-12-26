@@ -2,7 +2,7 @@ import type { GUID } from '@open-pencil/kiwi/fig'
 import type { NodeChange } from '@open-pencil/kiwi/fig/codec'
 import { guidToString } from '@open-pencil/kiwi/fig/guid'
 
-import { derivedSymbolDataOf, symbolDataOf, type SymbolData } from '../instance-overrides/types'
+import { derivedSymbolDataOf, symbolDataOf, withSymbolOverrides } from '../instance-overrides/types'
 
 /** One entry of a list addressed by layer path: the fields an edit set on it and dropped. */
 export interface FigEntryPatch {
@@ -74,16 +74,13 @@ function patchedEntries<Entry extends PathEntry>(
 export function patchedRecord(record: NodeChange, patch: FigRecordFieldPatch): NodeChange {
   const merged: NodeChange = { ...record, ...structuredClone(patch.set) }
   for (const field of patch.unset) Reflect.deleteProperty(merged, field)
-  const symbolData = symbolDataOf(merged)
-  if (patch.symbolOverrides && symbolData) {
-    const patched: SymbolData = {
-      ...symbolData,
-      symbolOverrides: patchedEntries(symbolData.symbolOverrides ?? [], patch.symbolOverrides)
-    }
-    // The Kiwi codec types only `symbolID`; the record keeps the rest of its symbol fields.
-    merged.symbolData = patched as NodeChange['symbolData']
-  }
   if (patch.derivedSymbolData)
     merged.derivedSymbolData = patchedEntries(derivedSymbolDataOf(merged), patch.derivedSymbolData)
-  return merged
+  const symbolData = symbolDataOf(merged)
+  return patch.symbolOverrides && symbolData
+    ? withSymbolOverrides(
+        merged,
+        patchedEntries(symbolData.symbolOverrides ?? [], patch.symbolOverrides)
+      )
+    : merged
 }

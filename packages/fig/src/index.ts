@@ -51,6 +51,7 @@ export {
   entryPathKey,
   type FigEntryListPatch,
   type FigEntryPatch,
+  type FigOverrideReset,
   type FigPropertyRename,
   type FigRecordFieldPatch,
   type FigRecordPatch,
