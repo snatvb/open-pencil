@@ -14,6 +14,7 @@ import { CONTAINER_TYPES } from '@open-pencil/scene-graph/node-defaults'
 import type { Vector } from '@open-pencil/scene-graph/primitives'
 
 import { acceptingParent } from '#core/editor/components/slots'
+import { stackAbove } from '#core/editor/components/slots/copy-place'
 import type { EditorContext } from '#core/editor/types'
 import { canvasRootId } from '#core/editor/views'
 
@@ -194,11 +195,9 @@ export function stackAboveRequested(
   for (const id of created.toReversed()) {
     const parentId = graph.getNode(id)?.parentId
     const holder = graph.closest(requestedTarget, (node) => node.parentId === parentId)
-    if (!parentId || !holder) {
-      continue
+    if (parentId && holder) {
+      stackAbove(graph, [id], holder)
     }
-    const siblings = graph.getNode(parentId)?.childIds.filter((sibling) => sibling !== id) ?? []
-    graph.insertChildAt(id, parentId, siblings.indexOf(holder.id) + 1)
   }
 }
 

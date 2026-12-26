@@ -34,6 +34,7 @@ export function createClipboardBridge(
       else clipboard.duplicateSelected(selection.getSelectedNodes())
     },
     duplicateNode: clipboard.duplicateNode,
+    duplicateForDrag: clipboard.duplicateForDrag,
     prepareCopy: (options?: CopyOptions) =>
       clipboard.prepareCopy(selection.getSelectedNodes(), options),
     pasteSnapshot: clipboard.pasteSnapshot,

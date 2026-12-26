@@ -352,6 +352,8 @@ function followRenamedLayers(d: DragMove, currentId: CurrentId) {
     ])
   )
   d.duplicatedIds = d.duplicatedIds && new Set([...d.duplicatedIds].map(currentId))
+  d.duplicatedPreviousSelection =
+    d.duplicatedPreviousSelection && new Set([...d.duplicatedPreviousSelection].map(currentId))
 }
 
 /**

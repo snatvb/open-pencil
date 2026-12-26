@@ -4,13 +4,14 @@ import { pick } from 'es-toolkit/object'
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import type { REPARENTED_SHAPE_FIELDS } from '@open-pencil/scene-graph/fields'
 import { fitEnclosingGroups, fitPlacedBooleans } from '@open-pencil/scene-graph/group-bounds'
-import { parseInstanceLayerId } from '@open-pencil/scene-graph/instances'
+import { parseInstanceLayerId, trackRenames } from '@open-pencil/scene-graph/instances'
 import type { Rect, Vector } from '@open-pencil/scene-graph/primitives'
 import type { ResizeSnapshot } from '@open-pencil/scene-graph/resize'
 
 import { textAutoResizeChanges } from '#core/layout/text/auto-resize'
 
 import { assertNodeEditable } from './capabilities'
+import { prepareSlotEdits } from './components/slots'
 import type { DocumentChange, FieldEdit } from './history/document-change'
 import {
   recordEdit as recordEditIn,
@@ -171,13 +172,31 @@ export function createUndoActions(ctx: EditorContext) {
     recordLayerStates(ctx, { label: 'Move' }, previous)
   }
 
+  function claimSlotsHolding(layerIds: readonly string[]) {
+    trackRenames(ctx.graph, (currentId) => {
+      for (const id of layerIds) {
+        const parentId = ctx.graph.getNode(currentId(id))?.parentId
+        if (parentId) {
+          prepareSlotEdits(ctx, [parentId])
+        }
+      }
+    })
+  }
+
+  /**
+   * Records the copies a drag left, as one step with the claim of any slot they stay in. The claim
+   * comes last, so undo ends by selecting `previousSelection`.
+   */
   function commitDuplicateMove(
     rootIds: string[],
     previousSelection: Set<string>,
     duplicatedIds?: ReadonlySet<string>
   ) {
-    const placed = new Set(rootIds)
-    pushCreatedSubtreesUndo(ctx, 'Duplicate', rootIds, previousSelection, placed, duplicatedIds)
+    ctx.undo.runBatch('Duplicate', () => {
+      const placed = new Set(rootIds)
+      pushCreatedSubtreesUndo(ctx, 'Duplicate', rootIds, previousSelection, placed, duplicatedIds)
+      claimSlotsHolding(rootIds)
+    })
   }
 
   /**

@@ -75,6 +75,48 @@ function instanceChildren(stores: SyncedStores, instanceId: string) {
 }
 
 describe('collab component instances', () => {
+  test('copies of an instance’s layer are beside it for every peer, undone ones for none', async () => {
+    await withSyncedStores(
+      async (stores) => {
+        const { pageId, instanceId } = await seedComponent(stores)
+        const { hostStore } = stores
+        const names = () =>
+          [hostStore.graph, stores.peerStore.graph].map((graph) =>
+            graph.getChildren(pageId).map(({ name }) => name)
+          )
+        const [labelId] = getNodeOrThrow(hostStore.graph, instanceId).childIds
+        const label = getNodeOrThrow(hostStore.graph, labelId)
+        const copy = {
+          duplicate: () => hostStore.duplicateSelected(),
+          paste: async () => {
+            const { snapshot } = await hostStore.prepareCopy()
+            await hostStore.pasteSnapshot(expectDefined(snapshot, 'snapshot'))
+          },
+          drag: () => {
+            const copies = hostStore.duplicateForDrag([label])
+            hostStore.commitDuplicateMove(
+              copies.map(({ id }) => id),
+              new Set([labelId])
+            )
+          }
+        }
+        for (const run of [copy.duplicate, copy.paste, copy.drag]) {
+          hostStore.select([labelId])
+          await run()
+          await settleAll()
+          const copied = ['Button', 'Button', 'Label']
+          expect(names()).toEqual([copied, copied])
+          const [host, peer] = instanceChildren(stores, instanceId)
+          expect([host, peer]).toEqual([[labelId], [labelId]])
+          hostStore.undoAction()
+          await settleAll()
+          expect(names()).toEqual([copied.slice(0, 2), copied.slice(0, 2)])
+        }
+      },
+      { bindGraphEvents: true }
+    )
+  })
+
   test('a peer does not copy a collaborator’s component edit into instances again', async () => {
     await withSyncedStores(
       async (stores) => {
