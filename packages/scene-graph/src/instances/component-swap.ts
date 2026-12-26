@@ -65,7 +65,7 @@ function adoptTemplateOverrides(
   for (const node of replaced ? inside : [copy, ...inside]) {
     const address = parseInstanceLayerId(node.id)
     if (address?.owner !== owner.id) continue
-    for (const [field, value] of lineageOverrides(graph, node, replaced)) {
+    for (const [field, value] of lineageOverrides(graph, node, { except: replaced })) {
       const current = overrides ?? owner.instanceOverrides
       if (!isAdoptedField(field) || hasOverrideAt(current, address.path, field)) continue
       // A new state rather than an edit of the old one, so a preview that captured the old

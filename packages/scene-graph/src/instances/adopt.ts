@@ -23,19 +23,26 @@ export interface AdoptedInstance {
   readonly prefix: OverridePath
 }
 
+interface LineageLimits {
+  readonly except?: SceneNode
+  readonly ends?: (source: SceneNode) => boolean
+}
+
 /**
  * What the layers a copy derives from override, nearest first: a tab's label its Tabs instance
  * sets inside a Dialog component, say. A copy shows those values through the layers it copies.
- * What layers inside `except` record is left out, and so is a value that only repeats it.
+ * What layers inside `except` record is left out, and so is a value that only repeats it, and
+ * layers from the first one `ends` accepts on.
  */
 export function lineageOverrides(
   graph: SceneGraph,
   copy: SceneNode,
-  except?: SceneNode
+  { except, ends = () => false }: LineageLimits = {}
 ): Map<InstanceOverrideField, unknown> {
   const fields = new Map<InstanceOverrideField, unknown>()
   const inherited = new Map<InstanceOverrideField, unknown>()
   for (const source of instanceLayerLineage(graph, copy)) {
+    if (ends(source)) break
     const target = overrideTarget(graph, source)
     if (!target) continue
     const collected = except && graph.isDescendant(source.id, except.id) ? inherited : fields

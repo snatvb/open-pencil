@@ -1,7 +1,5 @@
-import type { ConnectorEndpoint, SceneGraph, SceneNode } from '@open-pencil/scene-graph'
-import { endOnCopy } from '@open-pencil/scene-graph/connectors'
+import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import {
-  copyLayerId,
   instanceLayerId,
   instanceScope,
   overridePathKey,
@@ -9,18 +7,15 @@ import {
   parseOverridePathKey,
   type InstanceScope
 } from '@open-pencil/scene-graph/instances'
-import { remapInstanceOverrideState } from '@open-pencil/scene-graph/instances/overrides'
+import {
+  remapInstanceOverrideState,
+  type InstanceOverrideState
+} from '@open-pencil/scene-graph/instances/overrides'
 
 import type { ClipboardNodeTree } from '#core/editor/clipboard/snapshot'
 
-import { clipboardLayers } from './dependencies'
-
-export interface PastedTree {
-  readonly root: ClipboardNodeTree
-  readonly layers: ReadonlyMap<string, ClipboardNodeTree>
-  readonly pastedIds: Map<string, string>
-  readonly staysInDocument: boolean
-}
+import { createPastedConnectorEnds } from './connectors'
+import type { PastedTree } from './tree'
 
 interface CopiedInstance {
   readonly instance: ClipboardNodeTree
@@ -34,29 +29,6 @@ export interface PasteScope extends CopiedInstance {
 interface PasteIdentity {
   readonly issued: ReadonlySet<string>
   readonly swapProperty: (propertyId: string) => boolean
-}
-
-export function pastedTree(
-  root: ClipboardNodeTree,
-  pastedAsInstances: ReadonlyMap<string, string> = new Map()
-): PastedTree {
-  const createdLayers = (layer: ClipboardNodeTree): ClipboardNodeTree[] =>
-    pastedAsInstances.has(layer.id) ? [] : [layer, ...(layer.children ?? []).flatMap(createdLayers)]
-  const layers = new Map(createdLayers(root).map((layer) => [layer.id, layer]))
-  return { root, layers, pastedIds: new Map(), staysInDocument: false }
-}
-
-export function treeKeepingIds(
-  root: ClipboardNodeTree,
-  stillExists: (id: string) => boolean
-): PastedTree {
-  const layers = [...pastedTree(root).layers].filter(([id]) => stillExists(id))
-  return {
-    root,
-    layers: new Map(layers),
-    pastedIds: new Map(layers.map(([id]) => [id, id])),
-    staysInDocument: true
-  }
 }
 
 export function copiedInstance(instance: ClipboardNodeTree): CopiedInstance {
@@ -83,39 +55,7 @@ export function createPastedReferences(
   const pastedId = (id: string, home: PastedTree) => copiedTo(id, home) ?? id
   const collidesWithIssued = (id: string) => issued.has(id) && !treeByLayer.has(id)
 
-  const shownLayers = new Map<string, string>()
-
-  function recordPastedInstance(component: ClipboardNodeTree, instance: SceneNode): void {
-    shownLayers.set(component.id, instance.id)
-    for (const layer of (component.children ?? []).flatMap(clipboardLayers)) {
-      const shown = copyLayerId(graph, instanceScope(instance), layer)
-      if (graph.getNode(shown)) {
-        shownLayers.set(layer.id, shown)
-      }
-    }
-  }
-
-  function pastedEnd(end: ConnectorEndpoint | null, home: PastedTree): ConnectorEndpoint | null {
-    if (!end?.nodeId) {
-      return end
-    }
-    const shown = home.layers.has(end.nodeId) ? undefined : shownLayers.get(end.nodeId)
-    return shown ? endOnCopy(graph, end, shown) : { ...end, nodeId: pastedId(end.nodeId, home) }
-  }
-
-  function pastedEnds(
-    source: ClipboardNodeTree,
-    definitionHome: PastedTree | undefined
-  ): Pick<SceneNode, 'connectorStart' | 'connectorEnd'> {
-    const { connectorStart, connectorEnd } = source
-    if (!definitionHome || definitionHome.staysInDocument) {
-      return { connectorStart, connectorEnd }
-    }
-    return {
-      connectorStart: pastedEnd(connectorStart, definitionHome),
-      connectorEnd: pastedEnd(connectorEnd, definitionHome)
-    }
-  }
+  const { recordPastedInstance, pastedEnds } = createPastedConnectorEnds(graph, pastedId)
 
   function followCopyPath(
     { instance, copied }: CopiedInstance,
@@ -144,20 +84,24 @@ export function createPastedReferences(
     return followCopyPath(scope, home, path.slice(scope.copied.prefix.length)).path
   }
 
+  function pastedOverrideIds(
+    overrides: InstanceOverrideState,
+    home: PastedTree
+  ): InstanceOverrideState {
+    return remapInstanceOverrideState(overrides, {
+      node: (id) => pastedId(id, home),
+      swapProperty,
+      variable: (variableId) => variableId
+    })
+  }
+
   function pastedOverrides(
     source: ClipboardNodeTree,
     home: PastedTree
   ): SceneNode['instanceOverrides'] {
     const scope = copiedInstance(source)
     const pastedFields = (fields: ReadonlyMap<string, unknown>) =>
-      remapInstanceOverrideState(
-        { self: new Map(fields), layers: new Map() },
-        {
-          node: (id) => pastedId(id, home),
-          swapProperty,
-          variable: (variableId) => variableId
-        }
-      ).self
+      pastedOverrideIds({ self: new Map(fields), layers: new Map() }, home).self
     const layers = [...source.instanceOverrides.layers].flatMap(([key, fields]) => {
       const copiedPath = parseOverridePathKey(key)
       if (copiedPath.some(collidesWithIssued)) {
@@ -203,5 +147,5 @@ export function createPastedReferences(
     }
   }
 
-  return { pastedCopyPath, pastedReferences, recordPastedInstance }
+  return { pastedCopyPath, pastedOverrideIds, pastedReferences, recordPastedInstance }
 }

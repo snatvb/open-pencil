@@ -2,7 +2,7 @@ import { asCrateWrites, LENIENT, withoutCopiedDefaults } from '#fig-tests/helper
 import { parseFigBuffer } from '#fig/archive/index'
 import { createFigDocumentSession } from '#fig/document/session'
 import { isBlobIndexField } from '#fig/node-change/blobs'
-import { isEqual, keyBy, mapKeys, mapValues, pick, union } from 'es-toolkit'
+import { isEqual, keyBy, mapKeys, mapValues, omit, pick, union } from 'es-toolkit'
 import * as v from 'valibot'
 
 import { guidToString } from '@open-pencil/kiwi/fig/guid'
@@ -160,10 +160,12 @@ const crateSource = (source: Source, blobs: BlobIndexes): Source => {
 
 /**
  * What a layer keeps of its record, as JSON holds it: a kept blob as its index in the file and
- * other bytes as numbers. No field counts as edited in a file just read.
+ * other bytes as numbers. No field counts as edited in a file just read. The crate leaves out the
+ * component a file saved beside a bound variant, as it does variant bindings.
  */
 function keptSource({ source }: SceneNode, blobs: BlobIndexes): Source {
-  const { editedFields, ...kept } = source
+  const { editedFields, ...read } = source
+  const kept = { ...read, fig: omit(read.fig, ['savedComponentId']) }
   return v.parse(
     sourceSchema,
     asCrateWrites({ ...kept, ...(editedFields.length > 0 && { editedFields }) }, (value) => {

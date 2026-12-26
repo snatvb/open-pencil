@@ -1,9 +1,4 @@
-import type { ClipboardNodeTree } from '#core/editor/clipboard/snapshot'
-
-/** A clipboard tree's layers, the root first. */
-export function clipboardLayers(tree: ClipboardNodeTree): ClipboardNodeTree[] {
-  return [tree, ...(tree.children ?? []).flatMap(clipboardLayers)]
-}
+import { clipboardLayers, type ClipboardNodeTree } from '#core/editor/clipboard/snapshot'
 
 export function separateDependencies(
   dependencies: readonly ClipboardNodeTree[],

@@ -1,12 +1,12 @@
 import { omit } from 'es-toolkit/object'
 import { isPlainObject } from 'es-toolkit/predicate'
 
-import type { SceneGraph } from '@open-pencil/scene-graph'
 import {
   captureTouchedCheckpoint,
   type TouchedCheckpoint
 } from '@open-pencil/scene-graph/checkpoint'
 import type { GroupFitOptions } from '@open-pencil/scene-graph/group-bounds'
+import { trackRenames } from '@open-pencil/scene-graph/instances'
 import { deferVariantSwaps } from '@open-pencil/scene-graph/variables'
 
 import { layoutGroupFitOptions } from '#core/canvas/boolean'
@@ -14,6 +14,7 @@ import type { Editor } from '#core/editor/create'
 import { layerEditRefusal } from '#core/editor/read-only'
 import { resolveEditorProfile, type EditorProfileInputs } from '#core/editor/views'
 import type { FigmaAPI } from '#core/figma-api'
+import { runPropertyEdit } from '#core/figma-api/claims'
 import { graphOf } from '#core/figma-api/graph'
 import { isAtomicTool, type ToolDef } from '#core/tools/schema'
 
@@ -36,6 +37,38 @@ import {
  * is a write of the value a layer already had.
  */
 const MAX_ATOMIC_CHANGED_LAYERS = 10_000
+
+function assertAtomicSize(changed: number): void {
+  if (changed > MAX_ATOMIC_CHANGED_LAYERS) {
+    throw new Error(
+      `This edit changes ${changed} layers; one atomic agent edit may change at most ${MAX_ATOMIC_CHANGED_LAYERS}. Change fewer layers per call.`
+    )
+  }
+}
+
+/**
+ * Runs an atomic tool that `executeAtomicTool` left with a `SlotClaimError`, inside the caller's
+ * edit, which rolls it back when it fails. It may change as many layers as any atomic tool.
+ */
+export function executeSlotClaimingTool(
+  figma: FigmaAPI,
+  def: ToolDef,
+  args: Record<string, unknown>
+): unknown {
+  const graph = graphOf(figma)
+  const checkpoint = captureTouchedCheckpoint(graph)
+  try {
+    const edited: { result?: unknown } = {}
+    const { renames } = trackRenames(graph, () => {
+      edited.result = def.execute(figma, args)
+    })
+    const reportedUnderBothIds = renames.size
+    assertAtomicSize(countChangedLayers(graph, checkpoint) - reportedUnderBothIds)
+    return edited.result
+  } finally {
+    checkpoint.stop()
+  }
+}
 
 type MutationEditor = Pick<Editor, 'runLayoutForNode' | 'requestRender' | 'pushUndoStep'> &
   VariantSwapEditor & {
@@ -67,15 +100,6 @@ interface AtomicCommitted {
   swapped: string[] | null
 }
 
-function assertWithinLayerLimit(graph: SceneGraph, checkpoint: TouchedCheckpoint): void {
-  const changed = countChangedLayers(graph, checkpoint)
-  if (changed > MAX_ATOMIC_CHANGED_LAYERS) {
-    throw new Error(
-      `This edit changes ${changed} layers; one atomic agent edit may change at most ${MAX_ATOMIC_CHANGED_LAYERS}. Change fewer layers per call.`
-    )
-  }
-}
-
 function swapDeferredVariants(
   editor: MutationEditor,
   { pageId, label, checkpoint, deferred, measuring }: AtomicCommit
@@ -86,7 +110,7 @@ function swapDeferredVariants(
   return swapHeldBackVariants(editor, deferred, {
     label,
     pageId,
-    checkAfterSwap: () => assertWithinLayerLimit(editor.graph, checkpoint),
+    checkAfterSwap: () => assertAtomicSize(countChangedLayers(editor.graph, checkpoint)),
     measuring
   })
 }
@@ -153,7 +177,9 @@ function withSwapsReported(result: unknown, swapped: string[] | null): unknown {
  * swapped after the property part passes the checks, in the same step, and the result lists the
  * swapped instances under `swapped`. It records the layers the graph reports it changing
  * (`SceneGraph.observeNodeChanges`), so its cost follows what it touches rather than the
- * document's size. Component synchronization remains editor-owned.
+ * document's size. Component synchronization remains editor-owned. A call that would turn
+ * layers of a slot into others fails with a `SlotClaimError`, for the caller to record as an edit
+ * that may change more than properties.
  *
  * No await is permitted between snapshot and commit. Browser events, other agents and
  * cancellation cannot interleave with this bounded transaction. Async tools use their
@@ -180,13 +206,15 @@ export function executeAtomicTool(
   let recorded = emptyDocumentChange(pageId)
 
   try {
-    const { result, deferred } = deferVariantSwaps(graph, () => def.execute(figma, args))
+    const { result, deferred } = deferVariantSwaps(graph, () =>
+      runPropertyEdit(graph, () => def.execute(figma, args))
+    )
     if (result instanceof Promise) throw new Error('Atomic tools must execute synchronously')
     if (result && typeof result === 'object' && 'error' in result) {
       throw new Error(String(result.error))
     }
     checkpoint.assertPropertiesOnly()
-    assertWithinLayerLimit(graph, checkpoint)
+    assertAtomicSize(countChangedLayers(graph, checkpoint))
     const records = recordChanges(graph, checkpoint)
     layoutAtomicChange(graph, editor, records.variables.length > 0, checkpoint.reported)
     // Layout must not restructure the document either.

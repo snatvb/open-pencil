@@ -15,11 +15,12 @@ import {
   refreshInstanceOverrideValues
 } from '@open-pencil/scene-graph/instances'
 import { styleDetachmentChanges } from '@open-pencil/scene-graph/shared-styles'
-import { claimSlotContent, slotScope } from '@open-pencil/scene-graph/slots'
+import { slotScope } from '@open-pencil/scene-graph/slots'
 import { regionFillChanges } from '@open-pencil/scene-graph/vector-network'
 
 import { layoutGroupFitOptions } from '#core/canvas/boolean'
 import { assertNodeEditable } from '#core/editor/capabilities'
+import { claimSlot } from '#core/figma-api/claims'
 import { bindGraph, graphOf } from '#core/figma-api/graph'
 import { flushPendingComponentSync } from '#core/figma-api/pending-sync'
 import type { NodeProxyHost } from '#core/figma-api/proxy'
@@ -57,7 +58,7 @@ export function strokeOwner(target: ProxyThis, internals: NodeProxyInternals): P
   const line = connectorSublayers(scene, node)?.line
   if (!line) return target
   const owner: ProxyThis = Object.create(target)
-  owner[internals.id] = line.id
+  Object.defineProperty(owner, internals.id, { value: line.id })
   bindGraph(owner, scene)
   return owner
 }
@@ -98,7 +99,7 @@ export function prepareFollowedFieldEdit(
     const message = `This property cannot be overridden in an instance: ${property}`
     throw new Error(setter ? `in set_${setter}: ${message}` : message)
   }
-  if (scope.kind === 'slot') claimSlotContent(scene, scope)
+  if (scope.kind === 'slot') claimSlot(scene, scope)
 }
 
 /** Fields whose change can move a node's bounds or drop it from its group's, so groups refit. */

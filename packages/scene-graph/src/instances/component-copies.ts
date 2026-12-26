@@ -1,21 +1,29 @@
 import { omit } from 'es-toolkit/object'
+import { isEqual } from 'es-toolkit/predicate'
 
 import { unbindComponentProperties } from '../components/properties'
+import { resolvedEnds } from '../connectors/ends'
+import { attachedConnectors } from '../connectors/layout'
 import { cloneNodeProps } from '../copy'
 import type { SceneGraph } from '../graph'
-import type { SceneNode } from '../types'
-import { instanceLayerLineage, overrideTarget } from './addressing'
-import { INSTANCE_ROOT_SYNC_PROPS } from './fields'
+import type { ConnectorEndpoint, SceneNode } from '../types'
+import { instanceLayerLineage, overrideTarget, type OverrideTarget } from './addressing'
+import { lineageOverrides } from './adopt'
+import { INSTANCE_ROOT_SYNC_PROPS, instanceFieldOwner, overrideClaim } from './fields'
 import {
   instanceLayerId,
   isInstanceLayerId,
   overridePathKey,
   parseInstanceLayerId
 } from './layer-ids'
+import { isComponentOrSet, isShownCopy } from './main-placement'
 import {
   createInstanceOverrideState,
   forEachInstanceOverride,
+  hasInstanceOverride,
   setInstanceOverride,
+  type InstanceOverrideField,
+  type InstanceOverrideState,
   type OverridePath
 } from './overrides'
 
@@ -42,15 +50,106 @@ export function shownMainComponent(graph: SceneGraph, copy: SceneNode): SceneNod
   return main?.type === 'COMPONENT' && !isInstanceLayerId(main.id) ? main : undefined
 }
 
-/** An instance of `componentId` that sits where `like`, a layer showing that component, sits. */
+/** The fields a layer's own claims in `self` keep as the layer shows them. */
+function claimedFields(self: InstanceOverrideState['self']): Set<string> {
+  return new Set(
+    [...self.keys()].flatMap((field) => {
+      const claim = overrideClaim(field)
+      if (claim?.kind === 'binding') return ['boundVariables', 'variableBindingScales']
+      return claim?.kind === 'mode' ? ['variableModes'] : [field]
+    })
+  )
+}
+
+/**
+ * An instance of `componentId` that sits where `like`, a layer showing that component, sits, with
+ * `overrides`, which `shownCopyOverrides` gives for a copy of the component.
+ */
 export function createInstanceLike(
   graph: SceneGraph,
   componentId: string,
   parentId: string,
-  like: SceneNode
+  like: SceneNode,
+  overrides: InstanceOverrideState = createInstanceOverrideState()
 ): SceneNode | null {
-  const own = omit(cloneNodeProps(like, componentId), ['type', ...INSTANCE_ROOT_SYNC_PROPS])
-  return graph.createInstance(componentId, parentId, { ...own, ...NO_COMPONENT_IDENTITY })
+  const claimed = claimedFields(overrides.self)
+  const followed = INSTANCE_ROOT_SYNC_PROPS.filter((field) => {
+    const owner = instanceFieldOwner(field)
+    return !claimed.has(field) && !(owner && claimed.has(owner))
+  })
+  const own = omit(cloneNodeProps(like, componentId), ['type', ...followed])
+  return graph.createInstance(componentId, parentId, {
+    ...own,
+    ...NO_COMPONENT_IDENTITY,
+    instanceOverrides: overrides
+  })
+}
+
+/** What sources between a copy and the main component it shows override on it, nearest first. */
+function overridesAbove(
+  graph: SceneGraph,
+  layer: SceneNode,
+  main: SceneNode
+): Map<InstanceOverrideField, unknown> {
+  return lineageOverrides(graph, layer, {
+    ends: (source) => source === main || graph.isDescendant(source.id, main.id)
+  })
+}
+
+/**
+ * What an instance of `main` overrides to show what `copy`, a component's copy in an instance,
+ * shows: what the outermost instance overrides on it and the layers in it, and what the instances
+ * between the two do.
+ */
+export function shownCopyOverrides(
+  graph: SceneGraph,
+  copy: SceneNode,
+  main: SceneNode
+): InstanceOverrideState {
+  const overrides = createInstanceOverrideState()
+  const target = overrideTarget(graph, copy)
+  if (!target) {
+    return overrides
+  }
+  const { owner, path } = target
+  const layers = copyLayers(graph, copy, target)
+  const pathFrom = (layerPath: OverridePath) => layerPath.slice(path.length - 1)
+  const isInside = layersHold(layers)
+  forEachInstanceOverride(owner.instanceOverrides, (layerPath, field, value) => {
+    if (isEqual(layerPath, path)) {
+      setInstanceOverride(overrides, [], field, value)
+    } else if (isInside(layerPath)) {
+      setInstanceOverride(overrides, pathFrom(layerPath), field, value)
+    }
+  })
+  for (const { node, path: layerPath } of [{ node: copy, path: null }, ...layers]) {
+    const from = layerPath ? pathFrom(layerPath) : []
+    for (const [field, value] of overridesAbove(graph, node, main)) {
+      if (!hasInstanceOverride(overrides, from, field)) {
+        setInstanceOverride(overrides, from, field, value)
+      }
+    }
+  }
+  return overrides
+}
+
+interface CopyLayer {
+  readonly node: SceneNode
+  readonly path: OverridePath
+}
+
+/** The layers in a copy that the instance recording its overrides names. */
+function copyLayers(graph: SceneGraph, copy: SceneNode, { owner }: OverrideTarget): CopyLayer[] {
+  return graph.flattenTree(copy.id).flatMap(({ node }) => {
+    const address = parseInstanceLayerId(node.id)
+    return address?.owner === owner.id ? [{ node, path: address.path }] : []
+  })
+}
+
+/** Tells whether a path names one of these layers or one in it. */
+function layersHold(layers: readonly CopyLayer[]): (path: OverridePath) => boolean {
+  const keys = new Set(layers.map(({ path }) => overridePathKey(path)))
+  return (path) => path.some((_, index) => keys.has(overridePathKey(path.slice(0, index + 1))))
 }
 
 /**
@@ -75,9 +174,26 @@ export function turnCopiesIntoInstances(
   })
 }
 
-function pathThroughCopy(copyPath: OverridePath, layerPath: OverridePath): OverridePath {
-  const holderDepth = copyPath.length - 1
-  return [...copyPath, ...layerPath.slice(holderDepth)]
+/** Ends on the renamed layers, which `connectorEndId` cannot find from a shown connector's id. */
+function copiedConnectorEnds(
+  graph: SceneGraph,
+  copy: SceneNode,
+  renames: ReadonlyMap<string, string>
+) {
+  const renamedEnd = (own: ConnectorEndpoint | null, resolved: ConnectorEndpoint | null) => {
+    const nodeId = resolved?.nodeId && renames.get(resolved.nodeId)
+    return resolved && nodeId ? { ...resolved, nodeId } : own
+  }
+  return attachedConnectors(graph, [copy.id])
+    .filter(({ id }) => isInstanceLayerId(id))
+    .map((connector) => {
+      const resolved = resolvedEnds(graph, connector)
+      const ends = {
+        connectorStart: renamedEnd(connector.connectorStart, resolved.connectorStart),
+        connectorEnd: renamedEnd(connector.connectorEnd, resolved.connectorEnd)
+      }
+      return [connector.id, ends] as const
+    })
 }
 
 function turnIntoInstance(graph: SceneGraph, copy: SceneNode, main: SceneNode): void {
@@ -86,47 +202,70 @@ function turnIntoInstance(graph: SceneGraph, copy: SceneNode, main: SceneNode): 
     return
   }
   const { owner, path } = target
-  const inside = new Map<string, OverridePath>()
-  const renames = new Map<string, string>()
-  for (const { node } of graph.flattenTree(copy.id)) {
-    const address = parseInstanceLayerId(node.id)
-    if (address?.owner !== owner.id) {
-      continue
-    }
-    inside.set(overridePathKey(address.path), address.path)
-    renames.set(node.id, instanceLayerId(owner.id, pathThroughCopy(path, address.path)))
-  }
-  const isInside = (inner: OverridePath) =>
-    inner.some((_, index) => inside.has(overridePathKey(inner.slice(0, index + 1))))
+  const layers = copyLayers(graph, copy, target)
+  const isInside = layersHold(layers)
   const overrides = createInstanceOverrideState()
-  forEachInstanceOverride(owner.instanceOverrides, (inner, field, value) =>
-    setInstanceOverride(
-      overrides,
-      isInside(inner) ? pathThroughCopy(path, inner) : inner,
-      field,
-      value
-    )
+  forEachInstanceOverride(owner.instanceOverrides, (layerPath, field, value) => {
+    if (!isInside(layerPath)) {
+      setInstanceOverride(overrides, layerPath, field, value)
+    }
+  })
+  forEachInstanceOverride(shownCopyOverrides(graph, copy, main), (layerPath, field, value) =>
+    setInstanceOverride(overrides, [...path, ...layerPath], field, value)
   )
+  const renames = new Map(
+    layers.map((layer) => [
+      layer.node.id,
+      instanceLayerId(owner.id, [...path, ...layer.path.slice(path.length - 1)])
+    ])
+  )
+  const joinedEnds = copiedConnectorEnds(graph, copy, renames)
   graph.renameNodes(renames)
+  for (const [connectorId, ends] of joinedEnds) {
+    graph.updateNode(connectorId, ends)
+  }
   graph.updateNode(owner.id, { instanceOverrides: overrides })
   graph.updateNode(copy.id, { ...NO_COMPONENT_IDENTITY, type: 'INSTANCE', componentId: main.id })
+}
+
+/** Whether a layer or one in it, outside the instances it holds, is a component, a set or a copy of one. */
+export function holdsComponents(graph: SceneGraph, nodeId: string): boolean {
+  const node = graph.getNode(nodeId)
+  if (!node || node.type === 'INSTANCE') {
+    return false
+  }
+  return isComponentOrSet(node) || node.childIds.some((id) => holdsComponents(graph, id))
 }
 
 /**
  * Turns the components and sets in a layer, itself included, into the frames they look like, where
  * no main component is left to show. What the instances among them show stays.
  */
-export function turnComponentsIntoFrames(graph: SceneGraph, nodeId: string): void {
+export function turnComponentsIntoFrames(
+  graph: SceneGraph,
+  nodeId: string,
+  turns: (component: SceneNode) => boolean = () => true
+): void {
   const node = graph.getNode(nodeId)
   if (!node || node.type === 'INSTANCE') {
     return
   }
-  if (node.type === 'COMPONENT' || node.type === 'COMPONENT_SET') {
+  if (isComponentOrSet(node) && turns(node)) {
     const definitions = node.componentPropertyDefinitions
     graph.updateNode(nodeId, { ...NO_COMPONENT_IDENTITY, type: 'FRAME' })
     unbindComponentProperties(graph, nodeId, definitions)
   }
   for (const childId of node.childIds) {
-    turnComponentsIntoFrames(graph, childId)
+    turnComponentsIntoFrames(graph, childId, turns)
+  }
+}
+
+/**
+ * As `turnComponentsIntoFrames`, for layers an instance shows: a main component that an older
+ * build or a merge left among them stays one, as instances anywhere may show it.
+ */
+export function turnCopiesIntoFrames(graph: SceneGraph, layerIds: readonly string[]): void {
+  for (const id of layerIds) {
+    turnComponentsIntoFrames(graph, id, (component) => isShownCopy(graph, component))
   }
 }

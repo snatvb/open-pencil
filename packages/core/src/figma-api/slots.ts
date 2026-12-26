@@ -8,10 +8,15 @@ import {
   createComponentPropertyId,
   componentPropertyDefinitions
 } from '@open-pencil/scene-graph/components'
-import { putsMainInInstance, turnComponentsIntoFrames } from '@open-pencil/scene-graph/instances'
+import {
+  instanceLayerId,
+  outermostMainComponents,
+  parseInstanceLayerId,
+  putsMainInInstance,
+  turnComponentsIntoFrames
+} from '@open-pencil/scene-graph/instances'
 import {
   DEFAULT_SLOT_SETTINGS,
-  claimSlotContent,
   createSlotProperty,
   resetSlotContent,
   slotLimitViolations,
@@ -19,8 +24,10 @@ import {
   slotScope,
   type SlotLimitViolation
 } from '@open-pencil/scene-graph/slots'
+import { remapCopiedReferences } from '@open-pencil/scene-graph/transfer'
 
 import { acceptingParent } from '#core/editor/components/slots'
+import { claimSlot } from '#core/figma-api/claims'
 import { graphOf } from '#core/figma-api/graph'
 
 import { assertProxyEditable, nodeId, raw } from './accessors/utils'
@@ -89,7 +96,7 @@ export function prepareSlotMove(
   const source = sourceParentId ? slotScope(g, sourceParentId) : undefined
   assertMainsStayOutOfInstances(g, parentId, [{ id: childId }], method)
   prepareSlotInsertion(g, parentId, method)
-  if (source?.kind === 'slot') claimSlotContent(g, source)
+  if (source?.kind === 'slot') claimSlot(g, source)
 }
 
 /**
@@ -101,7 +108,7 @@ export function prepareSlotInsertion(g: SceneGraph, parentId: string, method: st
   const refusal = slotInsertionRefusal(g, parentId, method)
   if (refusal) throw new Error(refusal)
   const target = slotScope(g, parentId)
-  if (target.kind === 'slot') claimSlotContent(g, target)
+  if (target.kind === 'slot') claimSlot(g, target)
 }
 
 /**
@@ -133,6 +140,22 @@ export function assertMainsStayOutOfInstances(
   }
 }
 
+function showOriginalComponents(g: SceneGraph, source: SceneNode, clone: SceneNode): void {
+  const cloned = g.flattenTree(clone.id).map(({ node }) => node)
+  const originalIds = g.flattenTree(source.id).map(({ node }) => node.id)
+  const toOriginal = new Map(cloned.map(({ id }, index) => [id, originalIds[index]]))
+  const copyId = (id: string) => {
+    const address = parseInstanceLayerId(id)
+    const path = address?.path.map((layerId) => toOriginal.get(layerId) ?? layerId)
+    return address && path ? instanceLayerId(address.owner, path) : id
+  }
+  g.renameNodes(new Map(cloned.map(({ id }) => [id, copyId(id)])))
+  const instanceIds = cloned.flatMap(({ id, type }, index) =>
+    type === 'INSTANCE' ? [[originalIds[index], id] as const] : []
+  )
+  remapCopiedReferences(g, new Map(instanceIds), { aliases: toOriginal })
+}
+
 /**
  * Clones a layer beside itself, or beside the instance whose locked part it is in, as a paste
  * there lands. In a slot the clone is the instance's own content, so a main component in it
@@ -141,7 +164,7 @@ export function assertMainsStayOutOfInstances(
 export function cloneBeside(g: SceneGraph, node: SceneNode, parentId: string): SceneNode | null {
   const targetId = acceptingParent({ graph: g }, parentId)
   const scope = slotScope(g, targetId)
-  if (scope.kind === 'slot') claimSlotContent(g, scope)
+  if (scope.kind === 'slot') claimSlot(g, scope)
   const clone = g.cloneTree(node.id, node.parentId ?? parentId)
   if (!clone) {
     return null
@@ -149,7 +172,8 @@ export function cloneBeside(g: SceneGraph, node: SceneNode, parentId: string): S
   if (targetId !== parentId) {
     g.reparentNode(clone.id, targetId)
   }
-  if (scope.kind === 'slot') {
+  if (scope.kind === 'slot' && outermostMainComponents(g, clone.id).length > 0) {
+    showOriginalComponents(g, node, clone)
     turnComponentsIntoFrames(g, clone.id)
   }
   return clone
@@ -164,7 +188,7 @@ export function prepareSlotRemoval(g: SceneGraph, nodeId: string): void {
   if (!parentId) return
   const scope = slotScope(g, parentId)
   if (scope.kind === 'locked') throw new Error('in remove: Removing this node is not allowed')
-  if (scope.kind === 'slot') claimSlotContent(g, scope)
+  if (scope.kind === 'slot') claimSlot(g, scope)
 }
 
 function host(target: ProxyThis, internals: NodeProxyInternals): NodeProxyHost {

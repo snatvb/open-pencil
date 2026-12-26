@@ -51,6 +51,7 @@ export {
 } from './main-placement'
 export {
   createInstanceLike,
+  shownCopyOverrides,
   shownMainComponent,
   turnComponentsIntoFrames,
   turnCopiesIntoInstances
@@ -86,6 +87,7 @@ export { propertyDrivenFields } from './assignments'
 export { copyLayerTrees } from './copy-trees'
 export { detachInstance } from './detach'
 export { renameKeptOverrides } from './kept-overrides'
+export { followRenames, trackRenames, type CurrentId } from './renames'
 export { renameRemovedCopies } from './copies'
 export { completeGeneratedCopy } from './generated-copies'
 export { clonedLayerIds, clonedLayerOverrides } from './clone-tree'

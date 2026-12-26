@@ -1,6 +1,7 @@
 import { expect } from 'bun:test'
 
 import { createEditor, type Editor } from '@open-pencil/core'
+import { FigmaAPI } from '@open-pencil/core/figma-api'
 import { exportFigFile, parseFigFile } from '@open-pencil/core/io/formats/fig'
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { slotPropertyId } from '@open-pencil/scene-graph/slots'
@@ -36,12 +37,27 @@ export async function reopen(graph: SceneGraph): Promise<SceneGraph> {
   return parseFigFile(bytes.slice().buffer)
 }
 
+const openEditors: Editor[] = []
+
+function openEditor(graph?: SceneGraph): Editor {
+  const editor = createEditor({ graph })
+  openEditors.push(editor)
+  return editor
+}
+
+/** Closes the editors `cardEditor` opened, for a suite's `afterEach`. */
+export function disposeCardEditors(): void {
+  for (const editor of openEditors.splice(0)) {
+    editor.dispose()
+  }
+}
+
 /**
  * A `Card` component whose slot holds `Default`, an instance `Use` of it, inside `depth` more
  * components, and a free component `Item`.
  */
 export async function cardEditor(document: CardDocument = 'new', depth = 0): Promise<Editor> {
-  const editor = createEditor()
+  const editor = openEditor()
   const { graph } = editor
   const page = firstPage(graph)
   const card = graph.createNode('COMPONENT', page, {
@@ -70,7 +86,7 @@ export async function cardEditor(document: CardDocument = 'new', depth = 0): Pro
   }
   graph.createInstance(shown.id, page, { name: 'Use', x: 300 })
   graph.createNode('COMPONENT', page, { name: 'Item', x: 600, width: 20, height: 20 })
-  return document === 'new' ? editor : createEditor({ graph: await reopen(graph) })
+  return document === 'new' ? editor : openEditor(await reopen(graph))
 }
 
 /** Puts `Item` in a frame `Wrap` on the page. */
@@ -121,6 +137,18 @@ export function putSetInMainSlot(editor: Editor): void {
   editor.flushComponentSync()
 }
 
+/** A slot whose shown component holds an instance with a slot of its own, holding `Base` and `Second`. */
+export async function nestedSlotCard() {
+  const editor = await cardEditor()
+  putPanelInItem(editor)
+  const { graph } = editor
+  graph.createNode('TEXT', slotOf(graph, 'Panel').id, { name: 'Second', text: 'Hi' })
+  graph.syncInstances(layerNamed(graph, 'Panel').id)
+  fillMainSlot(editor)
+  const idOf = (name: string) => layerNamed(graph, name, layerNamed(graph, 'Use').id).id
+  return { graph, figma: new FigmaAPI(graph), idOf }
+}
+
 /** Binds the text of a `Label` in `Item` to a property of `Item`. */
 export function labelItem({ graph }: Editor): void {
   const item = layerNamed(graph, 'Item')
@@ -134,6 +162,40 @@ export function labelItem({ graph }: Editor): void {
     text: 'Hi',
     componentPropertyReferences: [{ propertyId: 'item:label', field: 'TEXT' }]
   })
+}
+
+/** Adds `Panel`, whose slot holds `Base`, and an instance `Panel use` of it to `Item`. */
+export function putPanelInItem({ graph }: Editor): void {
+  const panel = graph.createNode('COMPONENT', firstPage(graph), {
+    name: 'Panel',
+    y: 1200,
+    width: 60,
+    height: 60,
+    componentPropertyDefinitions: [
+      { id: 'panel:slot', name: 'Slot', type: 'SLOT', defaultValue: '' }
+    ]
+  })
+  const slot = graph.createNode('FRAME', panel.id, {
+    name: 'Panel slot',
+    width: 40,
+    height: 40,
+    componentPropertyReferences: [{ propertyId: 'panel:slot', field: 'SLOT_CONTENT' }]
+  })
+  graph.createNode('RECTANGLE', slot.id, { name: 'Base', width: 10, height: 10 })
+  graph.createInstance(panel.id, layerNamed(graph, 'Item').id, { name: 'Panel use' })
+}
+
+/** Puts a component `Sub` holding `Dot` in the slot of the main component `Panel`. */
+export function putSubInPanel({ graph }: Editor): SceneNode {
+  const panel = layerNamed(graph, 'Panel')
+  const sub = graph.createNode('COMPONENT', slotOf(graph, 'Panel').id, {
+    name: 'Sub',
+    width: 10,
+    height: 10
+  })
+  graph.createNode('RECTANGLE', sub.id, { name: 'Dot', width: 3, height: 3 })
+  graph.syncInstances(panel.id)
+  return sub
 }
 
 /** Moves `Use` into the slot of `Host use`, an instance of another component `Host`. */

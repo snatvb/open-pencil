@@ -1,16 +1,21 @@
-import { expect, test } from 'bun:test'
+import { afterEach, expect, test } from 'bun:test'
 
 import {
   cardEditor,
+  disposeCardEditors,
+  fillMainSlot,
   firstPage,
   layerNamed,
   layersIn,
+  putPanelInItem,
   reopen,
   slotOf
 } from '#core-tests/helpers/slot-card'
 import { getTool } from '#core-tests/helpers/tools'
 
 import { FigmaAPI } from '@open-pencil/core/figma-api'
+
+afterEach(disposeCardEditors)
 
 const COMPONENT = '<Component name="Made" w={20} h={20} />'
 
@@ -54,6 +59,29 @@ test('convert_to_components converts nothing when one layer is inside an instanc
     error: `Layers inside an instance cannot become components: ${inSlot.id}`
   })
   expect(layersIn(graph, page)).toEqual(before)
+})
+
+test('convert_to_components converts a layer named twice once', async () => {
+  const { graph } = await cardEditor()
+  const page = firstPage(graph)
+  const free = graph.createNode('FRAME', page, { name: 'Free' })
+  const result = await getTool('convert_to_components').execute(new FigmaAPI(graph), {
+    ids: [free.id, free.id]
+  })
+  expect(result).toMatchObject({ converted: [{ name: 'Free', originalId: free.id }] })
+  expect(layersIn(graph, page)).toContain('COMPONENT Free')
+})
+
+test('delete_nodes reaches layers whose ids it changed on the way', async () => {
+  const editor = await cardEditor()
+  putPanelInItem(editor)
+  fillMainSlot(editor)
+  const { graph } = editor
+  const use = layerNamed(graph, 'Use').id
+  const ids = ['Default', 'Base'].map((name) => layerNamed(graph, name, use).id)
+  await getTool('delete_nodes').execute(new FigmaAPI(graph), { ids })
+  const left = layersIn(graph, slotOf(graph).id)
+  expect(left).toEqual(['FRAME Wrap', 'INSTANCE Item', 'INSTANCE Panel use', 'FRAME Panel slot'])
 })
 
 test('an instance renders into a slot', async () => {
