@@ -1,10 +1,10 @@
 //! The exports a layer is set up with (`extractExportSettings` in
-//! `packages/fig/src/node-change/plugin-data.ts`).
+//! `packages/fig/src/node-change/export/settings.ts`).
 
 use open_pencil_fig::model::{
-    self, ExportConstraintType, ExportSVGIDMode, ExportSettings, ImageType, NodeChange,
+    self, ExportConstraintType, ExportSVGIDMode, ExportSettings, ImageType, NodeChange, NodeType,
 };
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_with::rust::unwrap_or_skip;
 use serde_with::skip_serializing_none;
 
@@ -59,6 +59,7 @@ pub struct ExportSize {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExportSetting {
+    #[serde(deserialize_with = "clamped_scale")]
     pub scale: f64,
     pub format: ExportFormat,
     #[serde(default, with = "unwrap_or_skip")]
@@ -81,6 +82,14 @@ pub struct ExportSetting {
 
 fn clamped(scale: f64) -> f64 {
     scale.clamp(SCALES.0, SCALES.1)
+}
+
+fn changed<T: Copy + PartialEq>(option: Option<T>, default: T) -> Option<T> {
+    option.filter(|value| *value != default)
+}
+
+fn clamped_scale<'de, D: Deserializer<'de>>(value: D) -> Result<f64, D::Error> {
+    f64::deserialize(value).map(clamped)
 }
 
 /// An export as Figma saved it, or `None` for a format OpenPencil does not export.
@@ -115,7 +124,6 @@ fn native(saved: &ExportSettings) -> Option<ExportSetting> {
             None => scale = clamped(value),
         }
     }
-    let changed = |option: Option<bool>, default: bool| option.filter(|value| *value != default);
     Some(ExportSetting {
         scale,
         format,
@@ -134,20 +142,53 @@ fn native(saved: &ExportSettings) -> Option<ExportSetting> {
     })
 }
 
-/// The exports OpenPencil saved, which hold formats Figma has none for, or Figma's.
+fn as_figma_lists(mut kept: ExportSetting) -> ExportSetting {
+    let is_svg = kept.format == ExportFormat::Svg;
+    let svg_option = |option, default| changed(option, default).filter(|_| is_svg);
+    kept.scale = kept.size.map_or(kept.scale, |_| 1.0);
+    kept.suffix = kept.suffix.filter(|suffix| !suffix.is_empty());
+    kept.contents_only = changed(kept.contents_only, true);
+    kept.use_absolute_bounds = changed(kept.use_absolute_bounds, false);
+    kept.color_profile = changed(kept.color_profile, ExportColorProfile::Document);
+    kept.svg_outline_text = svg_option(kept.svg_outline_text, true);
+    kept.svg_id_attribute = svg_option(kept.svg_id_attribute, false);
+    kept.svg_simplify_stroke = svg_option(kept.svg_simplify_stroke, true);
+    kept
+}
+
+/// Figma sorts a record's plugin data by key on every save; `OpenPencil` added its exports last.
+fn may_be_saved_by_figma_since(record: &NodeChange) -> bool {
+    plugin_data::open_pencil_keys(record).is_sorted()
+}
+
+#[derive(Deserialize)]
+struct FigmaLacks {
+    on: String,
+    rows: Vec<ExportSetting>,
+}
+
+/// Figma copies the plugin data of a component to its new instances, whose exports it leaves empty.
+fn figma_lacks(record: &NodeChange) -> Vec<ExportSetting> {
+    let is_instance = record.r#type() == Some(&NodeType::Instance);
+    plugin_data::json::<FigmaLacks>(record, "exportsFigmaLacks")
+        .filter(|saved| !is_instance || saved.on == "INSTANCE")
+        .map_or_else(Vec::new, |saved| saved.rows)
+}
+
 pub(super) fn export_settings(record: &NodeChange) -> Vec<ExportSetting> {
-    if let Some(mut saved) = plugin_data::json::<Vec<ExportSetting>>(record, "exportSettings") {
-        for setting in &mut saved {
-            setting.scale = clamped(setting.scale);
-        }
-        return saved;
+    let listed = record.export_settings().into_iter().flatten();
+    let listed = listed.filter_map(native);
+    let kept = plugin_data::json::<Vec<ExportSetting>>(record, "exportSettings");
+    let shows_listed = kept.is_none() || may_be_saved_by_figma_since(record);
+    let mut shown = kept.unwrap_or_default();
+    if shows_listed {
+        let known: Vec<_> = shown.iter().cloned().map(as_figma_lists).collect();
+        shown.extend(listed.filter(|export| !known.contains(export)));
     }
-    record
-        .export_settings()
-        .into_iter()
-        .flatten()
-        .filter_map(native)
-        .collect()
+    let mut added = figma_lacks(record);
+    added.retain(|export| !shown.contains(export));
+    shown.extend(added);
+    shown
 }
 
 #[cfg(test)]

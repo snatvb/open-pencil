@@ -6,6 +6,7 @@ import type { NodeChange, VariableConsumptionEntry } from '@open-pencil/kiwi/fig
 
 import { PROPERTY_BOUND_FIELDS } from '../document/property-records'
 import { symbolDataOf, withSymbolOverrides, type SymbolOverride } from '../instance-overrides/types'
+import { exportsListedByFigma } from '../node-change/export/settings'
 import { ADDRESS_BY_VARIABLE_FIELD } from '../node-change/motion/fields'
 import {
   TEXT_RUN_BINDING_FIELDS,
@@ -181,6 +182,19 @@ function withUnread(saved: Fields, written: Fields, context: LayerContext): Fiel
   return withUnreadBindings(saved, fields, context)
 }
 
+const listsSameExports = (saved: Fields, written: Fields): boolean =>
+  isEqual(
+    exportsListedByFigma((saved as NodeChange).exportSettings),
+    exportsListedByFigma((written as NodeChange).exportSettings)
+  )
+
+function withUnreadExports<Written extends Fields>(saved: Fields, written: Written): Written {
+  const { exportSettings } = saved
+  return exportSettings && listsSameExports(saved, written)
+    ? { ...written, exportSettings }
+    : written
+}
+
 function layerOverrides(
   saved: readonly SymbolOverride[],
   written: readonly SymbolOverride[],
@@ -189,7 +203,10 @@ function layerOverrides(
   const afterAllEntries = { saved: appliedInOrder(saved), written: appliedInOrder(written) }
   const kept = foldedInto(written.length, saved).map(({ guidPath, ...fields }, index) => {
     const own = written.at(index) ?? {}
-    const merged = withUnread(fields, own, { ...context, afterAllEntries })
+    const merged = withUnread(fields, withUnreadExports(fields, own), {
+      ...context,
+      afterAllEntries
+    })
     return merged === own ? own : { guidPath, ...merged }
   })
   return [...kept, ...written.slice(kept.length)]
@@ -257,7 +274,7 @@ export function withUnreadFields(
   const before = symbolDataOf(saved)
   const after = symbolDataOf(written)
   const isSameVariant = isSameComponent(before?.symbolID, after?.symbolID)
-  const result: NodeChange = withUnread(saved, written, {
+  const result: NodeChange = withUnread(saved, withUnreadExports(saved, written), {
     isGone: context.isGone,
     isSameVariant,
     recordType: written.type ?? saved.type,

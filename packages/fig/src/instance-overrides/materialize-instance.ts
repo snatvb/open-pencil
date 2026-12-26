@@ -25,6 +25,7 @@ import { EFFECT_BINDING_PROPERTIES, effectBindingField } from '@open-pencil/scen
 import { transformVectorNetwork } from '@open-pencil/scene-graph/vector-network'
 
 import { nodeChangeToProps } from '../node-change'
+import { exportsListedByFigma } from '../node-change/export/settings'
 import { readGeneratedFrame } from '../node-change/generated/codecs'
 import { modeledEffectIndexes } from '../node-change/paint'
 import { numericVariableBindingScales } from '../node-change/variable/bindings'
@@ -214,6 +215,9 @@ export function materializeInstance(
     const converted = nodeChangeToProps(current.properties, blobs, 'occurrence')
     if (motion)
       Object.assign(converted, motion(current.properties, converted.vectorNetwork ?? null))
+    if (current.ownExportSettings) {
+      converted.exportSettings = current.ownExportSettings
+    }
     scaleInheritedOutlines(converted, current)
     if (converted.nodeType === 'TEXT' && current.derivedSize) {
       converted.derivedLayout = { width: current.derivedSize.x, height: current.derivedSize.y }
@@ -313,6 +317,9 @@ export function materializeInstance(
     if (existing) graph.updateNode(existing.id, propsWithIdentity)
     const sharedSource = graph.getNode(sourceChildren.get(current)?.id ?? '')
     if (sharedSource) shareUnchanged(node, sharedSource)
+    if (isInstanceLayerId(node.id) && node.exportSettings.length > 0) {
+      node.exportSettings = []
+    }
     nodes.set(current, node)
     // A copy is completed from the frame it copies, once this instance's overrides are recorded.
     if (!isInstanceLayerId(node.id)) readGeneratedFrame(graph, node, current.properties, blobs)
@@ -479,6 +486,10 @@ function recordPropertyClaims(
       const targetOccurrence = resolveOccurrencePath(ownerOccurrence, claim.path)
       const target = nodes.get(targetOccurrence)
       if (!target) throw new Error('Unmaterialized property claim target')
+      const { exportSettings }: NodeChange = claim.properties
+      if (exportSettings && target !== owner) {
+        target.exportSettings = exportsListedByFigma(exportSettings)
+      }
       for (const raw of Object.keys(OVERRIDE_FIELDS) as RawOverrideField[]) {
         if (!(raw in claim.properties)) continue
         const field = OVERRIDE_FIELDS[raw]

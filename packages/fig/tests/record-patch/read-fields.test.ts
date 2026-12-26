@@ -22,7 +22,7 @@ const SLIDE_ACTIONS = [
   'packages/fig/src/node-change/slides/transition.ts'
 ]
 
-const EXPORT_SETTINGS = ['packages/fig/src/node-change/plugin-data.ts']
+const EXPORT_SETTINGS = ['packages/fig/src/node-change/export/settings.ts']
 const GRID_GAP_BINDINGS = [
   'packages/fig/src/instance-overrides/fields.ts',
   'packages/fig/src/instance-overrides/occurrence/swapped.ts',

@@ -57,6 +57,15 @@ pub(super) fn relaunch_entries(record: &NodeChange) -> Vec<RelaunchEntry> {
         .collect()
 }
 
+pub(super) fn open_pencil_keys(record: &NodeChange) -> impl Iterator<Item = &str> {
+    record
+        .plugin_data()
+        .into_iter()
+        .flatten()
+        .filter(|entry| entry.plugin_id.as_deref() == Some(PLUGIN_ID))
+        .filter_map(|entry| entry.key.as_deref())
+}
+
 /// The value OpenPencil saved under `key`, as text.
 pub(super) fn text<'a>(record: &'a NodeChange, key: &str) -> Option<&'a str> {
     record

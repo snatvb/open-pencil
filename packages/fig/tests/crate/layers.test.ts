@@ -13,6 +13,8 @@ import {
   readLayersWithCrate
 } from '#fig-tests/helpers/scene-graph-crate/layers'
 
+import { OPEN_PENCIL_PLUGIN_ID } from '@open-pencil/scene-graph/plugin-data'
+import { guid } from '@open-pencil/test-support/fig/guid'
 import { readFixtureBytes } from '@open-pencil/test-support/paths'
 
 async function expectCrateConvertsAsReader(file: Uint8Array) {
@@ -50,6 +52,57 @@ test('the scene graph crate centers a stroke whose alignment the scene graph has
   const file = await figArchiveOf([
     ...documentRecords({}),
     { ...rectangle, strokeAlign: 'OFFSET', strokePaints: [{ type: 'SOLID' }] }
+  ])
+  await expectCrateConvertsAsReader(new Uint8Array(file))
+})
+
+test('the scene graph crate shows the export settings of a record as the reader does', async () => {
+  const png = { scale: 2, format: 'png' }
+  const spelledOut = {
+    suffix: '',
+    contentsOnly: true,
+    useAbsoluteBounds: false,
+    colorProfile: 'DOCUMENT',
+    svgOutlineText: true,
+    svgIdAttribute: false,
+    svgSimplifyStroke: true
+  }
+  const values: Record<string, unknown> = {
+    exportSettings: [png, { scale: 9999, format: 'webp' }],
+    exportsFigmaLacks: { on: 'COMPONENT', rows: [{ scale: 9999, format: 'webp' }] }
+  }
+  const apart = { ...values, exportsFigmaLacks: { on: 'INSTANCE', rows: [png] } }
+  const rows = [
+    { ...png, ...spelledOut },
+    { scale: 1, format: 'svg', ...spelledOut },
+    { ...png, svgOutlineText: false, size: { type: 'WIDTH', value: 40 } }
+  ]
+  const exporting = (id: number, keys: string[], saved = values, fields: object = {}) => ({
+    ...boundRectangle({ x: 40, y: 20 }, undefined, {}),
+    guid: guid(id),
+    exportSettings: [
+      { imageType: 'PNG', constraint: { type: 'CONTENT_SCALE', value: 2 } },
+      { imageType: 'PNG', constraint: { type: 'CONTENT_WIDTH', value: 40 } },
+      { imageType: 'SVG', constraint: { type: 'CONTENT_SCALE', value: 1 } }
+    ],
+    pluginData: keys.map((key) => ({
+      pluginID: OPEN_PENCIL_PLUGIN_ID,
+      key,
+      value: key in saved ? JSON.stringify(saved[key]) : 'LTR'
+    })),
+    ...fields
+  })
+  const file = await figArchiveOf([
+    ...documentRecords({}),
+    exporting(90, ['exportSettings', 'layoutDirection']),
+    exporting(91, ['layoutDirection', 'exportSettings']),
+    exporting(92, ['exportSettings'], { exportSettings: rows }),
+    exporting(93, ['exportSettings'], { exportSettings: [] }),
+    exporting(94, ['layoutDirection', 'exportSettings'], { exportSettings: [] }),
+    exporting(95, ['exportsFigmaLacks', 'layoutDirection']),
+    exporting(96, ['exportsFigmaLacks', 'exportSettings']),
+    exporting(97, ['exportsFigmaLacks'], values, { type: 'INSTANCE' }),
+    exporting(98, ['exportsFigmaLacks'], apart, { type: 'INSTANCE', exportSettings: [] })
   ])
   await expectCrateConvertsAsReader(new Uint8Array(file))
 })

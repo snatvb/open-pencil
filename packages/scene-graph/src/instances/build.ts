@@ -108,6 +108,7 @@ export function createCopy(
   // Passing the source marks the props as a copy's: no provenance or status of its own.
   const scaled = sourceInTargetCoordinates(source, componentScale)
   const props = cloneNodeProps(scaled, source.id, mode)
+  props.exportSettings = []
   const path = parseInstanceLayerId(id)?.path ?? []
   // Numbers the owner binds anew, which show what they resolve to where the copy sits.
   let rebound: (keyof SceneNode)[] = []

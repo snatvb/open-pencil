@@ -17,6 +17,7 @@ const FIELDS_THAT_DECIDE: ReadonlySet<string> = new Set([
   'type',
   'locked',
   'targetAspectRatio',
+  'exportSettings',
   'componentPropDefs',
   'variableSetModes',
   'symbolData',

@@ -1,3 +1,4 @@
+import { instanceExportSettings } from '#fig/node-change/export/settings'
 import { shareVariableConsumptionMaps } from '#fig/node-change/variable/bindings'
 import { omit } from 'es-toolkit/object'
 
@@ -103,6 +104,8 @@ export function createOccurrence(
     markEffectsWrittenByInstance(occurrence)
   }
   if (source.type === 'INSTANCE') {
+    const component = original && sources.get(guidToString(original))
+    occurrence.ownExportSettings = instanceExportSettings(source, component)
     occurrence.properties.componentPropAssignments = groups
       .flatMap((g) => g.assignments)
       // A slot whose content frame is gone falls back to its component's content.

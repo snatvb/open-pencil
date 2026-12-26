@@ -42,7 +42,6 @@ import { serializeKeyframeTracks, serializeMotionTimeline } from '../motion/writ
 import { modeledEffectIndexes } from '../paint'
 import { materializeFigmaPayload, WHOLE_FIGMA_PAYLOAD } from '../payload'
 import {
-  applyExportSettingsPluginData,
   applyLibrarySourcePluginData,
   applyShapeTrackPluginData,
   applyTextPathBoxPluginData,
@@ -90,6 +89,7 @@ import {
   savedFieldsOf,
   type SavedFields
 } from './saved-fields'
+import { serializeExportSettings } from './settings'
 import { shaderEffectFrameRecord, withShaderEffectPlacement } from './shader-effects'
 import { hiddenSlotAssignments, slotDefinitionFields } from './slots'
 import { serializeText } from './text'
@@ -833,7 +833,7 @@ export function sceneNodeToKiwiWithContext(
   serializeMotionTimeline(node, nc)
   applyVariableModes(context, node, nc)
 
-  applyExportSettingsPluginData(node)
+  serializeExportSettings(node, nc)
   applyLibrarySourcePluginData(node)
   serializeNodeStatus(node, nc)
   serializeRelativeSizes(node)

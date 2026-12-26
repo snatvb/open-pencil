@@ -483,7 +483,7 @@ describe('a matched copy', () => {
     expect(bg.opacity).toBe(0.25)
   })
 
-  test('takes the boolean operation and export settings of its new layer', () => {
+  test('takes the boolean operation of its new layer, not its export settings', () => {
     const exporting =
       (operation: SceneNode['booleanOperation'], scale: number): Layers =>
       (g, id) => {
@@ -501,9 +501,7 @@ describe('a matched copy', () => {
     graph.swapInstanceComponent(instance.id, onVariant.id)
     expect(child('Shape')).toBe(shape)
     expect(child('Shape').booleanOperation).toBe('SUBTRACT')
-    expect(child('Shape').exportSettings).toEqual(
-      must(graph.getChildren(onVariant.id)[0]).exportSettings
-    )
+    expect(child('Shape').exportSettings).toEqual([])
   })
 })
 

@@ -36,7 +36,7 @@ import {
 import { bindingProtection, NOTHING_PROTECTED } from './protection'
 import { syncCopy, type MatchedCopy } from './sync'
 
-const REPLACED_LAYER_FIELDS = ['textPathData', 'textPathBox', 'exportSettings'] as const
+const REPLACED_LAYER_FIELDS = ['textPathData', 'textPathBox'] as const
 
 interface CopiesByLayer {
   linked: Map<string, (SceneNode | undefined)[]>

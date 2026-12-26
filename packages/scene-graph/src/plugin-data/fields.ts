@@ -103,6 +103,8 @@ const exportSettingsSchema: v.GenericSchema<unknown, ExportSetting[]> = v.array(
   )
 )
 
+const typeOfLayerSetOnSchema = v.string()
+
 const librarySourceSchema: v.GenericSchema<unknown, LibraryAssetSource> = v.pipe(
   v.object({
     identity: v.object({ libraryId: v.string(), assetKey: v.string(), revisionId: v.string() }),
@@ -205,7 +207,13 @@ export const OPEN_PENCIL_PLUGIN_DATA = {
    * spec's token shows, by the style ID its record gives each range.
    */
   textRunBindings: jsonPluginDataField('textRunBindings', 'format', textRunBindingsSchema),
+  /** Every export of a layer, as versions wrote them that left Figma's own list empty; only read. */
   exportSettings: jsonPluginDataField('exportSettings', 'format', exportSettingsSchema),
+  exportsFigmaLacks: jsonPluginDataField(
+    'exportsFigmaLacks',
+    'format',
+    v.object({ on: typeOfLayerSetOnSchema, rows: exportSettingsSchema })
+  ),
   /** The node-local rect a TEXT_PATH layout maps onto, which Kiwi has no field for. */
   textPathBox: jsonPluginDataField('textPathBox', 'format', textPathBoxSchema),
   /** The library asset a node was inserted from. */

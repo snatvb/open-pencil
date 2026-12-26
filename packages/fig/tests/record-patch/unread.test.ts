@@ -117,7 +117,7 @@ describe('a record written whole over one the archive holds', () => {
 
   test.each<[string, Fields]>([
     ['a field', { opacity: 0.5 }],
-    ['a list', { exportSettings: [{ suffix: '@2x' }] }],
+    ['a list', { exportSettings: [{ imageType: 'PNG' }] }],
     ['a binding', bindings(opacityBy(OTHER))],
     [
       'an aspect ratio',
@@ -134,6 +134,45 @@ describe('a record written whole over one the archive holds', () => {
     expect(saved(instance(locked), { records: [instance({ locked: true })] })).toEqual(
       instance(locked)
     )
+  })
+
+  test.each([
+    ['the options nobody reads of unchanged exports', { scale: 2 }, true],
+    ['no options of an export the user changed', { scale: 3 }, false]
+  ])('keeps %s', (_, { scale }, isKept) => {
+    const png = (value: number, options: Fields = {}) => ({
+      exportSettings: [
+        { imageType: 'PNG', constraint: { type: 'CONTENT_SCALE', value }, ...options },
+        ...(value === 2 ? [{ imageType: 'MP4', frameRate: 60 }] : [])
+      ]
+    })
+    const before = instance(png(2, { useBicubicSampler: true }))
+    const written = instance({ exportSettings: png(scale).exportSettings.slice(0, 1) })
+    expect(saved(before, { records: [written] })).toEqual(isKept ? before : written)
+  })
+
+  test('keeps exports of formats nobody reads where the record shows none', () => {
+    const video = { exportSettings: [{ imageType: 'MP4' }] }
+    const frame = (fields: Fields) => record(INSTANCE, 'FRAME', fields)
+    expect(saved(frame(video), { records: [frame({})] })).toEqual(frame(video))
+  })
+
+  describe('the export settings in the overrides of an instance', () => {
+    const png = { exportSettings: [{ imageType: 'PNG', useBicubicSampler: true }] }
+    const video = { exportSettings: [{ imageType: 'MP4' }] }
+    const read = { exportSettings: [{ imageType: 'PNG' }] }
+    const before = instance(png, [at([LAMP], png), at([NESTED], png), at([OTHER], video)])
+
+    test('come back in full where the save writes the same', () => {
+      const none = { exportSettings: [] }
+      const written = instance(read, [at([LAMP], read), at([NESTED], read), at([OTHER], none)])
+      expect(saved(before, { records: [written] })).toEqual(before)
+    })
+
+    test('go where the save writes none, apart from those of formats nobody reads', () => {
+      const kept = instance({}, [at([OTHER], video)])
+      expect(saved(before, { records: [instance({}, [])] })).toEqual(kept)
+    })
   })
 
   test("keeps a slide's transition as the document has it", () => {
