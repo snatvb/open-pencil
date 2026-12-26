@@ -78,6 +78,17 @@ describe.each(CARD_DOCUMENTS)('saving a main component inside an instance, %s do
     }
   )
 
+  test('keeps the videos of the file', async () => {
+    const { graph } = await cardEditor(kind)
+    const clip = new Uint8Array([1, 2, 3])
+    graph.videos.set('clip', clip)
+    claimSlot(graph)
+    graph.reparentNode(layerNamed(graph, 'Item').id, slotOf(graph).id)
+
+    const opened = await saveAndOpen(graph)
+    expect([...opened.videos]).toEqual([['clip', clip]])
+  })
+
   test('keeps the instances of it linked to it', async () => {
     const { graph } = await cardEditor(kind)
     const item = layerNamed(graph, 'Item')
