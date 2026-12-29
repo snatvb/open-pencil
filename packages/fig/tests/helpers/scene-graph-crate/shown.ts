@@ -76,14 +76,19 @@ function withoutScaledBytes(reader: unknown, crate: unknown): unknown {
 }
 
 /**
- * An instance or a layer in one: the reader keeps the bounds Figma saved for it as its layout and
- * gives it none of its component's exports, which the crate does not do yet.
+ * An instance or a layer in one, where the crate lacks two things the reader does: it gives a
+ * layer without exports its component's, and it keeps the bounds Figma saved for texts alone.
  */
 const isInstanced = ({ id, type }: SceneNode) => type === 'INSTANCE' || isInstanceLayerId(id)
 
-function withoutSavedBounds(reader: unknown, crate: unknown): unknown {
-  if (!isRecord(reader)) return reader
-  return isRecord(crate) ? pick(reader, Object.keys(crate)) : crate
+function savedBoundsCrateHas(type: SceneNode['type'], reader: unknown, crate: unknown): unknown {
+  if (!isRecord(reader)) {
+    return reader
+  }
+  if (isRecord(crate)) {
+    return pick(reader, Object.keys(crate))
+  }
+  return type === 'TEXT' ? reader : crate
 }
 
 const defaults = new Map<SceneNode['type'], SceneNode>()
@@ -125,7 +130,7 @@ function layerDifferences(node: SceneNode, crate: Fields, blobs: BlobIndexes): s
       continue
     }
     if (node.textPathData && PATH_TEXT_BOX.has(field)) continue
-    if (field === 'exportSettings' && instanced) continue
+    if (field === 'exportSettings' && instanced && node.exportSettings.length === 0) continue
     if (JOINED_LAYERS.has(field) || FROM_TEMPLATE[type]?.has(field)) continue
     // Only a field left out has its default: null can mean something else, such as a gap that
     // follows another.
@@ -133,7 +138,8 @@ function layerDifferences(node: SceneNode, crate: Fields, blobs: BlobIndexes): s
       const value = layer[field] === undefined ? Reflect.get(fallback, field) : layer[field]
       return plain(NONE_IS_EMPTY.has(field) ? (value ?? []) : value)
     })
-    const mine = field === 'derivedLayout' && instanced ? withoutSavedBounds(saved, shown) : saved
+    const mine =
+      field === 'derivedLayout' && instanced ? savedBoundsCrateHas(type, saved, shown) : saved
     const theirs = OUTLINES.has(field) ? withoutScaledBytes(mine, shown) : shown
     if (sameField(field, mine, theirs)) continue
     differences.push(difference(`${node.id} ${node.name} ${field}`, mine, theirs))
