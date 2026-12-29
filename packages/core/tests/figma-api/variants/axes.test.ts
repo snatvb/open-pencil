@@ -175,6 +175,14 @@ for (const pick of ['base', 'hover'] as const) {
 
     expect(variant.bindingsOf()).toEqual({})
   })
+
+  test(`setting the main component unbinds its variant properties, ${pick} shown or not`, () => {
+    const variant = boundVariantInstance()
+    variant.instance.mainComponent = variant[pick]
+
+    expect(variant.bindingsOf()).toEqual({})
+    expect(variant.instance.mainComponent).toBe(variant[pick])
+  })
 }
 
 test('swapping to a component outside the set unbinds its variant properties', () => {

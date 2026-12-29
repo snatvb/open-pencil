@@ -7,6 +7,7 @@ import type {
   SceneNode
 } from '@open-pencil/scene-graph'
 import { withLiveComments } from '@open-pencil/scene-graph/comments'
+import type { GroupFitOptions } from '@open-pencil/scene-graph/group-bounds'
 
 import { layoutGroupFitOptions } from '#core/canvas/boolean'
 import type { EditorContext } from '#core/editor/types'
@@ -386,10 +387,6 @@ export function applyDocumentChange(graph: SceneGraph, change: DocumentChange, s
 
 /**
  * The variables whose values the step changes, as an edit of a value or a conversion of colors
- * does; adding, copying, or reordering variables changes none, so layers keep what they saved.
- */
-/**
- * The variables whose values the step changes, as an edit of a value or a conversion of colors
  * does, and those of a collection whose default mode or modes it changes, which they resolve in.
  * Adding, copying, or reordering variables changes none, so layers keep what they saved.
  */
@@ -417,6 +414,22 @@ function rebound(change: DocumentChange): string[] {
   return change.updated.flatMap(({ id, fields }) =>
     fields && Object.hasOwn(fields.after, 'boundVariables') ? [id] : []
   )
+}
+
+/**
+ * Brings the layers a replayed step reaches through variables up to date. Layers on any page bound
+ * to a variable whose value the step changed take its value on this side, in whatever mode they
+ * are in now, and a binding brought back resolves against its variable as it is now, not as it was.
+ */
+export function refreshReplayedBindings(
+  graph: SceneGraph,
+  change: DocumentChange,
+  measuring: GroupFitOptions
+): void {
+  const variables = changedVariableIds(graph, change)
+  if (variables.length > 0) reconcileVariableLayouts(graph, { variables }, measuring)
+  const subtrees = rebound(change)
+  if (subtrees.length > 0) reconcileVariableLayouts(graph, { subtrees }, measuring)
 }
 
 /**
@@ -461,6 +474,13 @@ function selectedAfterReplay(
   return selection[side]
 }
 
+/** Replays a step on a document others may have edited since, where instances can lack their main. */
+export function replayDocumentChange(graph: SceneGraph, change: DocumentChange, side: Side): void {
+  const replayed = withoutLostInstances(graph, change, side)
+  applyDocumentChange(graph, replayed, side)
+  detachFromMissingMains(graph, replayed, side)
+}
+
 /**
  * Undoes or redoes an edit in the editor, whichever page is on screen. The selection on that page
  * follows `selection`.
@@ -472,9 +492,7 @@ export function restoreDocumentChange(
   selection: SelectionChange = 'clear'
 ): void {
   const colorSpace = ctx.graph.documentColorSpace
-  const replayed = withoutLostInstances(ctx.graph, change, side)
-  applyDocumentChange(ctx.graph, replayed, side)
-  detachFromMissingMains(ctx.graph, replayed, side)
+  replayDocumentChange(ctx.graph, change, side)
   if (ctx.graph.documentColorSpace !== colorSpace) {
     ctx.emitEditorEvent('document:color-space-changed', ctx.graph.documentColorSpace)
   }
@@ -487,18 +505,7 @@ export function restoreDocumentChange(
   for (const pageId of pageIds) {
     if (ctx.graph.getNode(pageId)) computeAllLayouts(ctx.graph, pageId)
   }
-  // Layers on any page bound to a variable whose value the step changed take its value on this
-  // side, in whatever mode they are in now, as the edit's own refresh gave them.
-  const measuring = layoutGroupFitOptions(ctx.getRenderer(), ctx.graph)
-  const variables = changedVariableIds(ctx.graph, change)
-  if (variables.length > 0) {
-    reconcileVariableLayouts(ctx.graph, { variables }, measuring)
-  }
-  // A binding brought back resolves against its variable as it is now, not as it was.
-  const subtrees = rebound(change)
-  if (subtrees.length > 0) {
-    reconcileVariableLayouts(ctx.graph, { subtrees }, measuring)
-  }
+  refreshReplayedBindings(ctx.graph, change, layoutGroupFitOptions(ctx.getRenderer(), ctx.graph))
   if (pageIds.has(ctx.state.currentPageId)) {
     const selected = selectedAfterReplay(ctx, change, selection, side)
     const isShown = (id: string) => ctx.graph.getNode(id) !== undefined && !isKept(ctx.graph, id)
