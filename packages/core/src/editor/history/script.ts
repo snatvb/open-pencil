@@ -10,6 +10,7 @@ import {
   isEmptyDocumentChange,
   type DocumentChange
 } from './document-change'
+import { renamesTowards } from './renames'
 import { refreshReplayedBindings, replayDocumentChange } from './restore'
 
 /** What a script changed since its last `commitUndo`, still recording, and before each earlier one. */
@@ -114,6 +115,9 @@ export function undoScript(api: object, pageId: string, measuring: GroupFitOptio
     if (step === null) throw new Error(LOST)
     if (step) {
       replayDocumentChange(graphOf(api), step, 'before')
+      for (const renamed of renamesTowards(step.renames, 'before')) {
+        graphOf(api).reportRenames(renamed)
+      }
       refreshReplayedBindings(graphOf(api), step, measuring)
     }
   } finally {

@@ -9,6 +9,7 @@ import * as v from 'valibot'
 
 import type { GridTrack, NodeType, SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import type { GroupFitOptions } from '@open-pencil/scene-graph/group-bounds'
+import { trackRenames } from '@open-pencil/scene-graph/instances'
 import { inLayoutFlow, MAX_GRID_TRACKS } from '@open-pencil/scene-graph/layout'
 import { slotScope } from '@open-pencil/scene-graph/slots'
 
@@ -449,10 +450,14 @@ function containerMembers(internals: NodeProxyInternals): PropertyDescriptorMap 
         // The others stay where they show, though appending can reorder them.
         const cells = gridCells(graph, raw(this, internals)).set(childId, cell)
         const before = gridTracks(graph, raw(this, internals), 'row')
-        this.appendChild(child)
+        const { currentId } = trackRenames(graph, () => this.appendChild(child))
+        const currentCells = new Map([...cells].map(([id, place]) => [currentId(id), place]))
         const frame = raw(this, internals)
         // Appending may have added a row for the layer, which its own cell makes needless.
-        applyGridEdit(this, internals, frame, { frame: { gridTemplateRows: before }, cells })
+        applyGridEdit(this, internals, frame, {
+          frame: { gridTemplateRows: before },
+          cells: currentCells
+        })
       }
     }
   }
