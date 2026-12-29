@@ -3,6 +3,7 @@ import { afterEach, describe, expect, test } from 'bun:test'
 import { createEditor, type Editor } from '@open-pencil/core'
 import { exportFigFile, parseFigFile } from '@open-pencil/core/io/formats/fig'
 import { SceneGraph } from '@open-pencil/scene-graph'
+import { createComponentPropertyId } from '@open-pencil/scene-graph/components'
 import { instanceLayerId, recordInstanceOverride } from '@open-pencil/scene-graph/instances'
 import { expectDefined } from '@open-pencil/test-support/assert'
 
@@ -365,17 +366,18 @@ describe('pasting components copied inside a selected layer', () => {
   test('an instance in a slot of its own content keeps its component and overrides when that component is selected too', async () => {
     const source = openEditor()
     const page = source.state.currentPageId
+    const bodyProperty = createComponentPropertyId()
     const panel = source.graph.createNode('COMPONENT', page, {
       name: 'Panel',
       componentPropertyDefinitions: [
-        { id: 'panel:body', name: 'Body', type: 'SLOT', defaultValue: '' }
+        { id: bodyProperty, name: 'Body', type: 'SLOT', defaultValue: '' }
       ]
     })
     const badge = source.graph.createNode('COMPONENT', panel.id, { name: 'Badge' })
     const plate = source.graph.createNode('RECTANGLE', badge.id, { name: 'Plate' })
     const body = source.graph.createNode('FRAME', panel.id, {
       name: 'Body',
-      componentPropertyReferences: [{ propertyId: 'panel:body', field: 'SLOT_CONTENT' }]
+      componentPropertyReferences: [{ propertyId: bodyProperty, field: 'SLOT_CONTENT' }]
     })
     const inner = expectDefined(source.graph.createInstance(badge.id, body.id))
     const panelUse = expectDefined(
@@ -458,13 +460,15 @@ describe('pasting components copied inside a selected layer', () => {
     }
   )
 
-  test('every pasted tree keeps the edited color of its bound paint', async () => {
+  test('every pasted tree keeps its edited bound paint until the variable changes in its mode', async () => {
     const editor = openEditor()
     const { graph } = editor
     const collection = graph.createCollection('Theme')
     const dark = expectDefined(graph.createMode(collection.id, 'Dark'), 'dark mode')
     const tone = graph.createVariable('Tone', 'COLOR', collection.id)
-    tone.valuesByMode[collection.defaultModeId] = { r: 1, g: 0, b: 0, a: 1 }
+    const red = { r: 1, g: 0, b: 0, a: 1 }
+    const green = { r: 0, g: 1, b: 0, a: 1 }
+    tone.valuesByMode[collection.defaultModeId] = red
     tone.valuesByMode[dark] = { r: 0, g: 0, b: 1, a: 1 }
     const names = ['First', 'Second']
     for (const name of names) {
@@ -479,13 +483,23 @@ describe('pasting components copied inside a selected layer', () => {
     const snapshot = await copyNamed(editor, names)
 
     await editor.pasteSnapshot(snapshot)
-    editor.updateVariableValue(tone.id, dark, { r: 0, g: 1, b: 1, a: 1 })
 
-    const pasted = [...editor.state.selectedIds].map((id) => graph.getNode(id))
-    expect(pasted.map((node) => [node?.name, node?.fills[0]?.opacity])).toEqual([
-      ['First', 0.4],
-      ['Second', 0.4]
-    ])
+    const pastedIds = [...editor.state.selectedIds]
+    const pastedPaints = () =>
+      pastedIds.map((id) => {
+        const { name, fills, boundVariables } = expectDefined(graph.getNode(id))
+        const [{ color, opacity }] = fills
+        return { name, color, opacity, variable: boundVariables['fills/0/color'] }
+      })
+    const paintsWith = (paint: { color: typeof red; opacity: number }) =>
+      names.map((name) => ({ name, ...paint, variable: tone.id }))
+    expect(pastedPaints()).toEqual(paintsWith({ color: red, opacity: 0.4 }))
+
+    editor.updateVariableValue(tone.id, dark, { r: 0, g: 1, b: 1, a: 1 })
+    expect(pastedPaints()).toEqual(paintsWith({ color: red, opacity: 0.4 }))
+
+    editor.updateVariableValue(tone.id, collection.defaultModeId, green)
+    expect(pastedPaints()).toEqual(paintsWith({ color: green, opacity: 1 }))
   })
 
   test('the Figma form writes a component inside another copied component once', async () => {
@@ -523,4 +537,33 @@ describe('pasting components copied inside a selected layer', () => {
       expect(graph.getChildren(pasted.id).map(({ name }) => name)).toEqual(['Plate'])
     }
   })
+
+  for (const names of [
+    ['Icon', 'Badge use', 'Panel use'],
+    ['Panel use', 'Badge use', 'Icon']
+  ]) {
+    test(`the Figma form shows a copied component inside nested copied ones, copied as ${names.join(', ')}`, async () => {
+      const source = componentInsideComponent()
+      const { graph } = source
+      const icon = graph.createNode('COMPONENT', source.state.currentPageId, { name: 'Icon' })
+      graph.createNode('RECTANGLE', icon.id, { name: 'Glyph' })
+      graph.createInstance(icon.id, namedId(graph, 'Badge'), { name: 'Icon use' })
+      source.select(names.map((name) => namedId(graph, name)))
+      const { html } = await source.prepareCopy()
+      const target = openEditor()
+
+      await target.pasteFromHTML(html)
+
+      for (const pasted of [target.graph, await reopened(target.graph)]) {
+        const [page] = pasted.getPages()
+        expect(firstPageLayers(pasted).toSorted()).toEqual(['Badge use', 'Icon', 'Panel use'])
+        const shownIn = (name: string) => {
+          const instance = pasted.getChildren(page.id).find((node) => node.name === name)
+          return pasted.flattenTree(expectDefined(instance, name).id).map(({ node }) => node.name)
+        }
+        expect(shownIn('Badge use')).toEqual(['Plate', 'Icon use', 'Glyph'])
+        expect(shownIn('Panel use')).toEqual(['Badge', 'Plate', 'Icon use', 'Glyph'])
+      }
+    })
+  }
 })
