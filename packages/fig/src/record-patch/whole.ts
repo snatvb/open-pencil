@@ -7,7 +7,14 @@ import { readFigArchiveParts } from '../archive'
 import { symbolDataOf, withSymbolOverrides } from '../instance-overrides/types'
 import { VARIABLE_CONSUMPTION_MAPS } from '../node-change/variable/bindings'
 import { withCitedBlobs, type FigCitedRecords } from './cited'
-import { bindingsOf, entryOf, guidKey, withRenumberedIds, type FigRenumberedIds } from './entry'
+import {
+  bindingsOf,
+  entryOf,
+  guidKey,
+  withoutRepeats,
+  withRenumberedIds,
+  type FigRenumberedIds
+} from './entry'
 import { completeWrittenRecords, entriesById, type FigRecordPatch } from './merge'
 import { archiveCodec, readRecordFields, scanMessage } from './scan'
 import { isUnreadBinding, isUnreadField } from './unread'
@@ -59,7 +66,7 @@ export function figArchiveUnreadParts(bytes: ArrayBuffer): FigCitedRecords {
   const { schemaDeflated, dataRaw } = readFigArchiveParts(bytes)
   const codec = archiveCodec(schemaDeflated)
   const scanned = scanMessage(codec, dataRaw)
-  const records = scanned.records
+  const records = withoutRepeats(scanned.records)
     .map(({ value }) => unreadPart(readRecordFields(codec, value, isTaken)))
     .filter(isBeyondIdentity)
   return withCitedBlobs(records, (index) => blobBytes(codec, scanned.blobs.at(index)))

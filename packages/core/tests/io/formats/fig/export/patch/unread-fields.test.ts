@@ -391,6 +391,31 @@ describe.each(SAVES)('a file %s', (kind, added) => {
     expect(own.parameterConsumptionMap).toEqual(expected)
   })
 
+  const plain = expectDefined(RECORDS.find((record) => record.guid === PLAIN))
+  test.each<[string, NodeChange[], object]>([
+    [
+      'a deleted one after it',
+      [plain, { ...plain, styleDescription: 'Old', phase: 'REMOVED' }],
+      UNREAD
+    ],
+    [
+      'an older one with fields it lacks',
+      [plain, omit(plain, ['styleDescription'])],
+      omit(UNREAD, ['styleDescription'])
+    ],
+    ['an older one, all of whose unread fields it lacks', [plain, omit(plain, UNREAD_FIELDS)], {}]
+  ])(
+    'a layer saved twice keeps the unread fields of its live record, not of %s',
+    async (_, twice, kept) => {
+      const records = [...RECORDS.filter((record) => record.guid !== PLAIN), ...twice]
+      const saved = await saveAfter(new Uint8Array(archiveOfRecords(records)), added, (graph) => {
+        openSecondPage(graph)
+        graph.updateNode(layerNamed(graph, 'Plain').id, { opacity: 0.5 })
+      })
+      expect(unreadIn(saved).plain).toEqual(kept)
+    }
+  )
+
   test('a layer with several overrides looks the same and keeps the last of the unread values', async () => {
     const onBulb = (fields: object) => ({ guidPath: { guids: [BULB] }, ...fields })
     const overrides = [
