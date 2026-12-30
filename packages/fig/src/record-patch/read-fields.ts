@@ -17,6 +17,7 @@ export const READ_FIELDS: ReadonlySet<string> = new Set([
   'borderTopWeight',
   'bordersTakeSpace',
   'codeObjectType',
+  'codeSnapshot',
   'codeSyntax',
   'componentKey',
   'componentPropAssignments',

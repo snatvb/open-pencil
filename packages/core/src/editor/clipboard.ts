@@ -1,7 +1,7 @@
-import { isEmptyObject, isEqual, omit, omitBy, uniq } from 'es-toolkit'
+import { compact, isEmptyObject, isEqual, omit, omitBy, uniq } from 'es-toolkit'
 
 import { parseFigmaClipboard } from '@open-pencil/fig/clipboard'
-import { CommittedGraphEventError, type SceneNode } from '@open-pencil/scene-graph'
+import { CommittedGraphEventError, type SceneGraph, type SceneNode } from '@open-pencil/scene-graph'
 import { attachedConnectors } from '@open-pencil/scene-graph/connectors'
 import { getNodeLocalMatrix } from '@open-pencil/scene-graph/coordinate'
 import {
@@ -72,6 +72,18 @@ import { pushCreatedSubtreesUndo } from './undo'
 
 type PasteOptions = {
   replaceSelection?: boolean
+}
+
+/** Fills the instances in `instance` that were created before the components they show. */
+function fillNestedInstances(graph: SceneGraph, instance: SceneNode): void {
+  const empty = graph
+    .flattenTree(instance.id)
+    .filter(({ node }) => node.type === 'INSTANCE' && node.childIds.length === 0)
+  for (const componentId of uniq(compact(empty.map(({ node }) => node.componentId)))) {
+    if (graph.getChildren(componentId).length > 0) {
+      graph.syncInstances(componentId)
+    }
+  }
 }
 
 export function createClipboardActions(ctx: EditorContext) {
@@ -270,7 +282,7 @@ export function createClipboardActions(ctx: EditorContext) {
       tree?: PastedTree
     ) => {
       const shown = ownShownCopies?.get(source.id)
-      const overrides = shown && (() => pastedShownOverrides(shown, componentId, tree))
+      const overrides = shown && (() => pastedShownOverrides(source, shown, componentId, tree))
       const instance = createInstanceLike(
         ctx.graph,
         componentId,
@@ -366,6 +378,7 @@ export function createClipboardActions(ctx: EditorContext) {
         if (!isEqual(instanceOverrides, instance.instanceOverrides)) {
           ctx.graph.updateNode(instance.id, { instanceOverrides })
         }
+        fillNestedInstances(ctx.graph, instance)
       }
       refreshInteractions(ctx.graph, [
         ...pastedLayers.flatMap(([, id]) => ctx.graph.getNode(id) ?? []),
