@@ -287,25 +287,109 @@ describe('an edit of the component around a swapped copy', () => {
     }
   })
 
-  test('draws one corner the author binds on a badge that has them apart', () => {
+  test.each<{
+    name: string
+    small: Partial<SceneNode>
+    wide: Partial<SceneNode>
+    boundSide: 'topLeftRadius' | 'borderTopWeight'
+    shows: Partial<SceneNode>
+  }>([
+    {
+      name: 'one corner',
+      small: apart,
+      wide: { cornerRadius: 8 },
+      boundSide: 'topLeftRadius',
+      shows: { independentCorners: true, topLeftRadius: 5, topRightRadius: 8 }
+    },
+    {
+      name: 'one stroke side',
+      small: sidesApart,
+      wide: { strokeWeight: 4 },
+      boundSide: 'borderTopWeight',
+      shows: { independentStrokeWeights: true, borderTopWeight: 5, borderRightWeight: 4 }
+    }
+  ])(
+    'draws $name the author binds on a badge that has them apart',
+    ({ small, wide, boundSide, shows }) => {
+      for (const claims of [
+        ['boundVariables', `boundVariables/${boundSide}`],
+        ['boundVariables']
+      ]) {
+        const { graph, template, copy, editRow } = rowWithSwappedBadge({ small, wide })
+        const sizes = graph.createCollection('Sizes')
+        const size = graph.createVariable('Size', 'FLOAT', sizes.id, 5).id
+        graph.updateNode(template.id, { [boundSide]: 5, boundVariables: { [boundSide]: size } })
+        recordInstanceOverride(graph, template.id, claims)
+
+        for (const edit of ['first', 'second', 'third']) {
+          editRow()
+          expect(copy, `${edit} edit, ${claims.join(' and ')}`).toMatchObject({
+            ...shows,
+            boundVariables: { [boundSide]: size }
+          })
+        }
+      }
+    }
+  )
+
+  test('keeps every binding the row author claims when a card author binds one more', () => {
+    const { graph, template, smallBadge, wideBadge, row, editRow } = rowWithSwappedBadge({
+      small: apart,
+      wide: { cornerRadius: 8 }
+    })
+    const sizes = graph.createCollection('Sizes')
+    const variable = (name: string, value: number) =>
+      graph.createVariable(name, 'FLOAT', sizes.id, value).id
+    const radius = variable('Radius', 5)
+    const padding = variable('Padding', 3)
+    const gap = variable('Gap', 7)
+    graph.bindVariable(smallBadge.id, 'paddingLeft', padding)
+    graph.updateNode(template.id, {
+      topLeftRadius: 5,
+      paddingLeft: 3,
+      boundVariables: { topLeftRadius: radius, paddingLeft: padding }
+    })
+    recordInstanceOverride(graph, template.id, ['boundVariables'])
+    graph.syncInstances(row.id)
+    const pageId = graph.getPages()[0].id
+    const card = graph.createNode('COMPONENT', pageId, { name: 'Card', width: 300, height: 80 })
+    const rowInCard = expectDefined(graph.createInstance(row.id, card.id), 'row in card')
+    const badgeInCard = expectDefined(graph.getChildren(rowInCard.id)[1], 'badge in card')
+    graph.bindVariable(badgeInCard.id, 'itemSpacing', gap)
+    const placed = expectDefined(graph.createInstance(card.id, pageId), 'placed card')
+    const placedRow = expectDefined(graph.getChildren(placed.id)[0], 'placed row')
+    const copy = expectDefined(graph.getChildren(placedRow.id)[1], 'copy')
+    const shows = {
+      independentCorners: true,
+      topLeftRadius: 5,
+      topRightRadius: 8,
+      boundVariables: { topLeftRadius: radius, paddingLeft: padding, itemSpacing: gap }
+    }
+
+    graph.swapInstanceComponent(copy.id, wideBadge.id)
+    expect(copy, 'swap').toMatchObject(shows)
+
+    editRow()
+    expect(copy, 'edit of the row').toMatchObject(shows)
+
+    graph.updateNode(wideBadge.id, { opacity: 0.5 })
+    graph.syncInstances(wideBadge.id)
+    expect(copy, 'edit of the badge it shows').toMatchObject(shows)
+  })
+
+  test('joins the corners like the badge it shows when the author binds only its spacing', () => {
     const { graph, template, copy, editRow } = rowWithSwappedBadge({
       small: apart,
       wide: { cornerRadius: 8 }
     })
-    const radii = graph.createCollection('Radii')
-    const radius = graph.createVariable('Radius', 'FLOAT', radii.id, 5).id
-    graph.updateNode(template.id, { topLeftRadius: 5, boundVariables: { topLeftRadius: radius } })
-    recordInstanceOverride(graph, template.id, ['boundVariables', 'boundVariables/topLeftRadius'])
+    const sizes = graph.createCollection('Sizes')
+    const gap = graph.createVariable('Gap', 'FLOAT', sizes.id, 5).id
+    graph.updateNode(template.id, { itemSpacing: 5, boundVariables: { itemSpacing: gap } })
+    recordInstanceOverride(graph, template.id, ['boundVariables'])
 
-    for (const edit of ['first', 'second', 'third']) {
-      editRow()
-      expect(copy, `${edit} edit`).toMatchObject({
-        independentCorners: true,
-        topLeftRadius: 5,
-        topRightRadius: 8,
-        boundVariables: { topLeftRadius: radius }
-      })
-    }
+    editRow()
+
+    expect(copy).toMatchObject({ independentCorners: false, cornerRadius: 8, itemSpacing: 5 })
   })
 
   test('takes everything from the component a recorded swap names, in the edit that brings it', () => {

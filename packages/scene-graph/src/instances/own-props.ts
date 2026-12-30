@@ -1,7 +1,7 @@
 import type { SceneGraph } from '../graph'
 import type { SceneNode } from '../types'
 import { overriddenFields } from './addressing'
-import { swappedTemplateFields } from './adopt'
+import { swappedTemplateScopes } from './adopt'
 import { INSTANCE_ROOT_SYNC_PROPS } from './fields'
 import { ownInteractions } from './interactions'
 import { bindingProtection, isProtectedSyncField, syncBindingFields } from './protection'
@@ -18,7 +18,7 @@ export function ownSyncedProps(
 ): { updates: Partial<SceneNode>; kept: (field: string) => boolean } {
   const protectedField = bindingProtection([
     overriddenFields(graph, instance),
-    swappedTemplateFields(graph, instance, swapped)
+    ...swappedTemplateScopes(graph, instance, swapped)
   ])
   const updates: Partial<SceneNode> = {}
   syncBindingFields(instance, source, updates, protectedField)

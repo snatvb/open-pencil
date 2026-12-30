@@ -6,9 +6,10 @@ import { STROKE_WEIGHT_SIDES } from '../strokes'
 import type { SceneNode } from '../types'
 import { CORNER_RADIUS_SIDES } from '../variables/corners'
 import {
-  instanceLayerSource,
+  instanceLayerLineage,
   isSwappedCopy,
   lineageOverrides,
+  overriddenFields,
   overrideTarget,
   recordedComponent
 } from './addressing'
@@ -19,6 +20,7 @@ import { instanceLayerId, overridePathKey, parseInstanceLayerId, pathStartsWith 
 import { adoptedMissingComponent } from './missing-component'
 import {
   bindingOverrideField,
+  claimsEveryBinding,
   createInstanceOverrideState,
   forEachInstanceOverride,
   getInstanceOverride,
@@ -38,13 +40,14 @@ export interface AdoptedInstance {
   readonly prefix: OverridePath
 }
 
-const NO_FIELDS: ReadonlySet<string> = new Set()
-
 function withFlagsOfDrawnSides(fields: ReadonlySet<string>, layer: SceneNode): ReadonlySet<string> {
+  const claimsEvery = claimsEveryBinding(fields)
+  const claimsBinding = (side: string) =>
+    fields.has(bindingOverrideField(side)) || (claimsEvery && side in layer.boundVariables)
   const flags = [CORNER_RADIUS_SIDES, STROKE_WEIGHT_SIDES]
     .filter(({ whole, sides, independent }) => {
       const drawn = layer[independent] ? sides : [whole]
-      return drawn.some((side) => fields.has(side) || fields.has(bindingOverrideField(side)))
+      return drawn.some((side) => fields.has(side) || claimsBinding(side))
     })
     .map(({ independent }) => independent)
   return new Set([...fields, ...flags])
@@ -54,17 +57,20 @@ function withFlagsOfDrawnSides(fields: ReadonlySet<string>, layer: SceneNode): R
  * The fields a copy its owner swapped keeps from the layer it replaced, such as the size the
  * component it sits in gave that layer. Figma keeps a template's overrides across a nested swap
  * and does not write them again for the swap, so a swap read from a file records none of them,
- * where a swap made here records them when it happens.
+ * where a swap made here records them when it happens. Each layer the copy derives from has its
+ * own set, as a claim on every binding holds only among the claims recorded with it.
  */
-export function swappedTemplateFields(
+export function swappedTemplateScopes(
   graph: SceneGraph,
   instance: SceneNode,
   swapped = isSwappedCopy(graph, instance)
-): ReadonlySet<string> {
-  if (!swapped) return NO_FIELDS
-  const fields = new Set([...lineageOverrides(graph, instance).keys()].filter(isAdoptedField))
-  const layer = instanceLayerSource(graph, instance)
-  return layer ? withFlagsOfDrawnSides(fields, layer) : fields
+): ReadonlySet<string>[] {
+  if (!swapped) return []
+  const lineage = instanceLayerLineage(graph, instance)
+  return lineage.map((source) => {
+    const fields = new Set([...overriddenFields(graph, source)].filter(isAdoptedField))
+    return withFlagsOfDrawnSides(fields, lineage[0])
+  })
 }
 
 /** The copies inside `instance` its owner names below `prefix`, the instance included. */
