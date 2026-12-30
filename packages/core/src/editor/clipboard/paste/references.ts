@@ -1,6 +1,7 @@
 import type { ConnectorEndpoint, SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { endOnCopy } from '@open-pencil/scene-graph/connectors'
 import {
+  copiedReferences,
   copyLayerId,
   instanceLayerId,
   instanceScope,
@@ -306,6 +307,9 @@ export function createPastedReferences(
         : { componentHome: home, definitionHome: home }
     return {
       componentId: source.componentId && pastedId(source.componentId, componentHome),
+      componentPropertyReferences: copiedReferences(source.componentPropertyReferences, (id) =>
+        pastedId(id, home)
+      ),
       ...pastedEnds(source, definitionHome),
       interactions: pastedInteractions(source, definitionHome),
       instanceOverrides: pastedOverrides(source, home),
