@@ -2,6 +2,12 @@ import { partition } from 'es-toolkit'
 
 import { parseGuidOrNull, savedPropertyCopyIds } from '@open-pencil/fig/node-change'
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
+import { forEachInstanceOverride } from '@open-pencil/scene-graph/instances/overrides'
+import {
+  interactionClaimTargetIds,
+  interactionTargetIds,
+  recordedInteractionClaims
+} from '@open-pencil/scene-graph/interactions'
 import type { GUID } from '@open-pencil/scene-graph/primitives'
 
 import { assignVariableGuid, variableResourceIds } from './variables'
@@ -51,14 +57,28 @@ export function assignOwnLayerGuids(
 
 /**
  * The first local ID the counter can mint in sessions 0 and 1: past every reserved ID and every
- * ID that layers, collections, modes, variables (deleted ones too), component properties, and
- * variants' copies of their sets' properties are saved under. Only IDs within 31 bits count: the
- * counter mints layers' GUIDs too, which Figma drops past 31 bits, so a component property's GUID
- * beyond them is claimed instead and the counter steps over it (`claimNewGuid`).
+ * ID that layers, their interactions, collections, modes, variables (deleted ones too), component
+ * properties, and variants' copies of their sets' properties are saved under, or that a link to a
+ * layer the document lacks still names. Only IDs within 31 bits count: the counter mints layers'
+ * GUIDs too, which Figma drops past 31 bits, so a component property's GUID beyond them is
+ * claimed instead and the counter steps over it (`claimNewGuid`).
  */
 export function firstUnclaimedLocalId(graph: SceneGraph, reservedIds: Iterable<string>): number {
   const ids = [...reservedIds, ...savedPropertyCopyIds(graph), ...variableResourceIds(graph)]
-  for (const node of graph.nodes.values()) ids.push(node.source.id || node.id)
+  const addMissing = (targets: readonly string[]) => {
+    for (const id of targets) if (!graph.nodes.has(id)) ids.push(id)
+  }
+  for (const node of graph.nodes.values()) {
+    ids.push(node.source.id || node.id)
+    for (const interaction of node.interactions) ids.push(interaction.id)
+    addMissing(interactionTargetIds(node.interactions))
+    forEachInstanceOverride(node.instanceOverrides, (_, field, value) => {
+      for (const [id, claim] of recordedInteractionClaims(new Map([[field, value]]))) {
+        ids.push(id)
+        addMissing(interactionClaimTargetIds(claim))
+      }
+    })
+  }
   let last = 0
   for (const id of ids) {
     const guid = parseGuidOrNull(id)

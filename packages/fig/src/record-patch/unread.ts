@@ -42,8 +42,7 @@ export const isUnreadBinding = (entry: VariableConsumptionEntry): boolean =>
   !READ_BINDINGS.has(entry.variableField) &&
   !resolvesVariant(entry)
 
-export const isUnreadField = (field: string, recordType?: string): boolean =>
-  !READ_FIELDS.has(field) && !(field === 'prototypeInteractions' && recordType === 'SLIDE')
+export const isUnreadField = (field: string): boolean => !READ_FIELDS.has(field)
 
 function namesGone(value: unknown, isGone: IsGone): boolean {
   let found = false
@@ -92,7 +91,6 @@ function isOfChangedLock(field: string, saved: Fields, written: Fields): boolean
 interface LayerContext {
   isGone: IsGone
   isSameVariant: boolean
-  recordType?: string
   afterAllEntries: { saved: Fields; written: Fields }
 }
 
@@ -105,7 +103,7 @@ function unreadFields(saved: Fields, written: Fields, context: LayerContext): Fi
   const result: Fields = {}
   for (const [field, value] of Object.entries(saved)) {
     const isWritten = written[field] !== undefined
-    if (isWritten || !isUnreadField(field, context.recordType) || !isKeptOnLayer(field, context)) {
+    if (isWritten || !isUnreadField(field) || !isKeptOnLayer(field, context)) {
       continue
     }
     const kept = withoutGone(value, context.isGone)
@@ -281,7 +279,6 @@ export function withUnreadFields(
   const result: NodeChange = withUnread(saved, withUnreadExports(saved, written), {
     isGone: context.isGone,
     isSameVariant,
-    recordType: written.type ?? saved.type,
     afterAllEntries: { saved, written }
   })
   if (!before?.symbolOverrides || !after || !isSameVariant) {

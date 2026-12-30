@@ -31,6 +31,7 @@ export function readBoundLayersWithCrate(file: Uint8Array): Promise<CrateLayers>
 
 /** The fields the crate does not convert yet; a field it starts converting must leave this list. */
 export const NOT_CONVERTED: ReadonlySet<string> = new Set([
+  'interactions',
   'source',
   'textPathBox',
   'variantBindings'

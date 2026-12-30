@@ -13,16 +13,13 @@ import {
 import { VARIABLE_CONSUMPTION_MAPS } from '../node-change/variable/bindings'
 import { bindingsOf } from './entry'
 import { entryPathKey } from './fields'
-import { isUnreadBinding, isUnreadField, withoutGone, type IsGone } from './unread'
+import { isUnreadBinding, isUnreadField } from './unread'
 
 export interface FigOverrideReset {
   guid: GUID
   /** Each reset layer, the ones inside it included; an empty path is the whole instance. */
   paths: GUID[][]
 }
-
-export const isWholeReset = ({ paths }: Pick<FigOverrideReset, 'paths'>): boolean =>
-  paths.some(({ length }) => length === 0)
 
 const instancePath = (record: NodeChange): string =>
   entryPathKey(compact([symbolDataOf(record)?.symbolID]))
@@ -46,32 +43,6 @@ function withoutUnread(entry: SymbolOverride): SymbolOverride {
     }
   }
   return result
-}
-
-function withoutInteractionsAt(record: NodeChange, path: string): NodeChange {
-  const overrides = symbolOverridesOf(record)
-  const holdsInteractions = (entry: SymbolOverride) =>
-    entryPathKey(entry.guidPath?.guids) === path && 'prototypeInteractions' in entry
-  if (!overrides.some(holdsInteractions)) {
-    return record
-  }
-  const kept = overrides.map((entry) =>
-    holdsInteractions(entry) ? omit(entry, ['prototypeInteractions']) : entry
-  )
-  return withSymbolOverrides(record, kept.filter(holdsFields))
-}
-
-/** Figma writes a copy of the component's interactions on an instance's record. */
-export function withInteractionsOf(
-  component: NodeChange,
-  instance: NodeChange,
-  isGone: IsGone
-): NodeChange {
-  const kept = withoutGone(component.prototypeInteractions, isGone)
-  return {
-    ...withoutInteractionsAt(instance, instancePath(instance)),
-    prototypeInteractions: Array.isArray(kept) ? kept : []
-  }
 }
 
 function isResetAt(path: readonly GUID[], resets: ReadonlySet<string>): boolean {

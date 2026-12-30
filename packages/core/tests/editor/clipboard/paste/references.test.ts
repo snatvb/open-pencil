@@ -3,8 +3,7 @@ import { expect, test } from 'bun:test'
 import { SceneGraph, type NodeType } from '@open-pencil/scene-graph'
 import { createDefaultNode } from '@open-pencil/scene-graph/node-defaults'
 
-import { createPastedReferences } from '#core/editor/clipboard/paste/references'
-import { pastedTree } from '#core/editor/clipboard/paste/tree'
+import { createPastedReferences, pastedTree } from '#core/editor/clipboard/paste/references'
 
 function pastedAs(type: NodeType, copiedId: string, pastedId: string) {
   const tree = pastedTree(createDefaultNode(() => copiedId, type))
@@ -19,7 +18,8 @@ test('a stale override key that matches an id the paste made gives way to the co
   instance.root.instanceOverrides.layers.set('pasted-layer', new Map([['opacity', 0.5]]))
   const { pastedReferences } = createPastedReferences(new SceneGraph(), [instance, layer], {
     issued: new Set(['pasted-instance', 'pasted-layer']),
-    swapProperty: () => false
+    swapProperty: () => false,
+    currentId: (id) => id
   })
 
   const { instanceOverrides } = pastedReferences(instance.root, instance, null)

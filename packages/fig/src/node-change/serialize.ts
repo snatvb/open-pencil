@@ -453,6 +453,7 @@ export interface SceneNodeToKiwiOptions {
   slotContentRecords?: KiwiNodeChange[]
   /** Receives layers' keyframe tracks for the internal canvas (`placeKeyframeTracks`). */
   keyframeRecords?: KiwiNodeChange[]
+  wholeInteractionClaims?: boolean
   /** Plugin data a node is written with instead of its own, by node ID. */
   pluginDataOverrides?: ReadonlyMap<string, PluginDataEntry[]>
   recordOwners?: ReadonlyMap<string, string>
@@ -483,6 +484,7 @@ export function sceneNodeToKiwi(
     propertyCopyGuids = new Map(),
     slotContentRecords,
     keyframeRecords,
+    wholeInteractionClaims,
     pluginDataOverrides,
     recordOwners,
     isPropertyRenamed,
@@ -503,6 +505,7 @@ export function sceneNodeToKiwi(
     propertyCopyGuids,
     slotContentRecords,
     keyframeRecords,
+    wholeInteractionClaims,
     pluginDataOverrides,
     recordOwners,
     isPropertyRenamed,

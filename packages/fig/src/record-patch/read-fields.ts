@@ -110,6 +110,7 @@ export const READ_FIELDS: ReadonlySet<string> = new Set([
   'pluginData',
   'pluginRelaunchData',
   'propsAreBubbled',
+  'prototypeInteractions',
   'publishID',
   'publishedVersion',
   'rectangleBottomLeftCornerRadius',

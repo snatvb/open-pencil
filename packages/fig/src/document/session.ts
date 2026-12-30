@@ -163,21 +163,22 @@ export function createFigDocumentSession(
     layerId !== undefined &&
     !state.graph.getNode(layerId) &&
     !loaded.has(savedPageOf(sourceId) ?? '')
-  const includesRecordBuiltAsLayer = (ids: readonly string[]): boolean => {
-    if (ids.length === 0) {
-      return false
-    }
-    const slotContentIds = new Set(archive.reader.slotContent.map(idOf))
-    return ids.some((id) => !slotContentIds.has(id))
+  let slotContentIds: ReadonlySet<string> | undefined
+  /** Whether a record is slot content, whose layer is in the instance showing it. */
+  const isSlotContent = (id: string): boolean => {
+    slotContentIds ??= new Set(archive.reader.slotContent.flatMap((record) => idOf(record) ?? []))
+    return slotContentIds.has(id)
   }
   /**
    * A layer the user deleted stays deleted: nothing that nests one of its components, or that
-   * would sit inside it, is built from the file while that would put it back.
+   * would sit inside it, is built from the file while that would put it back. Slot content
+   * is replaced in its instance by a variant switch or an edit of the slot, and building its
+   * record on the internal canvas puts nothing back there.
    */
   const needsDeletedLayer = ({ contentIds, ancestorIds }: SceneDependencyClosure): boolean =>
     [...contentIds].some((id) => deletedFromUnloadedPage(id, state.componentIds.get(id))) ||
-    includesRecordBuiltAsLayer(
-      [...ancestorIds].filter((id) => deletedFromUnloadedPage(id, state.sources.get(id)))
+    [...ancestorIds].some(
+      (id) => deletedFromUnloadedPage(id, state.sources.get(id)) && !isSlotContent(id)
     )
   /**
    * All or none: the components' joint dependencies are checked before any of them is built, and

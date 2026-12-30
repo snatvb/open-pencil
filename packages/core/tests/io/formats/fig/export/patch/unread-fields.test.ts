@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, test } from 'bun:test'
 
 import { archiveOfRecords, open } from '#core-tests/helpers/fig/archive'
-import { pick } from 'es-toolkit/object'
+import { omit, pick } from 'es-toolkit/object'
 import { isEqual } from 'es-toolkit/predicate'
 
 import { createEditor } from '@open-pencil/core'
@@ -68,16 +68,16 @@ const variantPickedBy = (expressionArguments: object[]) => ({
 })
 
 const UNREAD = {
-  prototypeInteractions: [
-    {
-      event: { interactionType: 'ON_HOVER' },
-      actions: [{ connectionType: 'INTERNAL_NODE', transitionNodeID: PANEL }]
-    }
-  ],
+  measurements: [{ fromNode: BULB, toNode: PANEL }],
   styleDescription: 'Glows at night',
   proportionsConstrained: true,
   parameterConsumptionMap: variantPickedBy([])
 }
+const clickTo = (id: typeof PANEL, layer: typeof PANEL) => ({
+  id,
+  event: { interactionType: 'ON_CLICK' },
+  actions: [{ connectionType: 'INTERNAL_NODE', transitionNodeID: layer }]
+})
 const UNREAD_FIELDS = Object.keys(UNREAD) as (keyof typeof UNREAD)[]
 
 const deskInUse = (id: typeof DESK, name: string, page: typeof FIRST) => ({
@@ -193,7 +193,7 @@ const openSecondPage = (graph: SceneGraph) => {
   populateFigPage(graph, layerNamed(graph, 'Second').id)
 }
 
-describe.each(SAVES)('a file %s', (_kind, added) => {
+describe.each(SAVES)('a file %s', (kind, added) => {
   describe('fields nobody reads, on a page opened after an edit or not at all', () => {
     const archive = () => new Uint8Array(archiveOfRecords(RECORDS))
 
@@ -224,12 +224,12 @@ describe.each(SAVES)('a file %s', (_kind, added) => {
         }
         graph.deleteNode(layerNamed(graph, 'Panel').id)
       })
-      const { prototypeInteractions: _, parameterConsumptionMap: __, ...instance } = UNREAD
+      const { measurements: _, parameterConsumptionMap: __, ...instance } = UNREAD
       expect(unreadIn(saved)).toEqual({
         instance,
         override: {},
         nested: { ...instance, parameterConsumptionMap: pickedByNoVariable },
-        plain: UNREAD
+        plain: kind === 'patched' ? UNREAD : omit(UNREAD, ['measurements'])
       })
     })
   })
@@ -289,12 +289,10 @@ describe.each(SAVES)('a file %s', (_kind, added) => {
     })
 
     test.each([
-      ['those of its component', UNREAD.prototypeInteractions],
+      ['those of its component', [clickTo(guid(60), PANEL)]],
       ['none when its component has none', []]
     ])('a reset instance has the interactions Figma gives it: %s', async (_, interactions) => {
-      const own = {
-        prototypeInteractions: [{ event: { interactionType: 'ON_CLICK' }, actions: [] }]
-      }
+      const own = { prototypeInteractions: [clickTo(guid(61), PLAIN)] }
       const records = RECORDS.map((record) => {
         if (record.guid === DESK) return { ...record, prototypeInteractions: interactions }
         return record.guid === DESK_USE || record.guid === DESK_HERE
@@ -308,7 +306,7 @@ describe.each(SAVES)('a file %s', (_kind, added) => {
         reset(graph, layerNamed(graph, 'Desk in use').id)
       })
       const written = recordsOf(saved).filter(({ name }) => /^Desk (here|in use)$/.test(name ?? ''))
-      expect(written.map(({ prototypeInteractions }) => prototypeInteractions)).toEqual([
+      expect(written.map(({ prototypeInteractions = [] }) => prototypeInteractions)).toMatchObject([
         interactions,
         interactions
       ])

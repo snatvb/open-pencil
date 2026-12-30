@@ -164,6 +164,7 @@ const FIGMA_OVERRIDE_FIELDS = {
   layoutAlignSelf: ['layoutAlign'],
   boundVariables: ['boundVariables'],
   variantBindings: [],
+  interactions: ['reactions'],
   variableModes: ['explicitVariableModes'],
   fillStyleId: ['fillStyleId'],
   strokeStyleId: ['strokeStyleId'],
@@ -180,6 +181,7 @@ function figmaNames(field: string, onInstanceItself: boolean): readonly string[]
   if (isOverridableField(field)) return FIGMA_OVERRIDE_FIELDS[field]
   // An instance's own property values are its own, not overrides (live).
   const claim = overrideClaim(field)
+  if (claim?.kind === 'interaction') return FIGMA_OVERRIDE_FIELDS.interactions
   return claim?.kind === 'assignment' && !onInstanceItself ? ASSIGNMENT_FIELD_NAMES : []
 }
 
@@ -226,6 +228,7 @@ function figmaValue(node: SceneNode, field: string): unknown {
   if (isStrokeSideWeightField(field) && !node.independentStrokeWeights) return node.strokeWeight
   const claim = overrideClaim(field)
   if (claim?.kind === 'assignment') return node.componentPropertyAssignments[claim.property]
+  if (claim?.kind === 'interaction') return node.interactions.find(({ id }) => id === claim.id)
   return Reflect.get(node, field)
 }
 

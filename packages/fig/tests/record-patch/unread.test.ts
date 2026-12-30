@@ -36,9 +36,8 @@ const at = (path: (typeof PAGE)[], fields: Fields): Fields => ({
   ...fields
 })
 
-const leadsTo = (...targets: (typeof PAGE)[]) => ({
-  event: { interactionType: 'ON_CLICK' },
-  actions: targets.map((transitionNodeID) => ({ transitionNodeID }))
+const measuredTo = (...targets: (typeof PAGE)[]) => ({
+  measurements: targets.map((toNode) => ({ fromNode: INSTANCE, toNode }))
 })
 
 const variantResolvedFrom = (argument: Fields) => ({
@@ -107,7 +106,7 @@ function wholeFile(
 }
 
 const UNREAD = {
-  prototypeInteractions: [leadsTo(TARGET)],
+  ...measuredTo(TARGET),
   styleDescription: 'Glows at night',
   annotations: [{ label: 'note' }],
   ...bindings(variantBy(OTHER))
@@ -185,22 +184,13 @@ describe('a record written whole over one the archive holds', () => {
       expect(saved(before, { records: [instance({}, [])] })).toEqual(kept)
     })
   })
-
-  test("keeps a slide's transition as the document has it", () => {
-    const slide = (fields: Fields = {}) => record(INSTANCE, 'SLIDE', fields)
-    const before = slide({ prototypeInteractions: [leadsTo(TARGET)] })
-    expect(saved(before, { records: [slide()] })).toEqual(slide())
-  })
 })
 
 describe('what the archive holds for something the save removes', () => {
-  test('loses only the actions that led to a removed layer', () => {
-    const before = instance({
-      prototypeInteractions: [leadsTo(TARGET), leadsTo(TARGET, OTHER)],
-      prototypeStartNodeID: TARGET
-    })
+  test('loses only the measurements that went to a removed layer', () => {
+    const before = instance({ ...measuredTo(TARGET, OTHER), prototypeStartNodeID: TARGET })
     expect(saved(before, { records: [instance()], removed: [TARGET] })).toEqual(
-      instance({ prototypeInteractions: [leadsTo(OTHER)] })
+      instance(measuredTo(OTHER))
     )
   })
 
@@ -257,14 +247,14 @@ describe('what the archive holds for something the save removes', () => {
 })
 
 describe('an instance that shows another component than the archive has', () => {
-  const interactions = { prototypeInteractions: [leadsTo(TARGET)] }
-  const before = instance({ ...interactions, ...bindings(variantBy(OTHER), opacityBy(OTHER)) }, [
-    at([NESTED], interactions)
+  const measured = measuredTo(TARGET)
+  const before = instance({ ...measured, ...bindings(variantBy(OTHER), opacityBy(OTHER)) }, [
+    at([NESTED], measured)
   ])
 
   test('no longer has its variant picked by a binding when written whole', () => {
     const swapped = instance(bindings(opacityBy(OTHER)), [], TORCH)
-    expect(saved(before, { records: [swapped] })).toEqual({ ...swapped, ...interactions })
+    expect(saved(before, { records: [swapped] })).toEqual({ ...swapped, ...measured })
   })
 
   test('no longer has its variant picked by a binding when patched', () => {
@@ -276,7 +266,7 @@ describe('an instance that shows another component than the archive has', () => 
 
   const nested = (overriddenSymbolID: typeof PAGE | undefined, fields: Fields = {}) =>
     at([NESTED], { ...(overriddenSymbolID ? { overriddenSymbolID } : {}), ...fields })
-  const inside = at([NESTED, INNER], interactions)
+  const inside = at([NESTED, INNER], measured)
   const { parameterConsumptionMap: _, ...unbound } = UNREAD
 
   test.each<[string, typeof PAGE | undefined, typeof PAGE | undefined, boolean, Fields[]]>([
@@ -293,9 +283,9 @@ describe('an instance that shows another component than the archive has', () => 
 })
 
 test('a nested instance swapped by a patch keeps only what holds for its new component', () => {
-  const interactions = { prototypeInteractions: [leadsTo(TARGET)] }
+  const measured = measuredTo(TARGET)
   const { parameterConsumptionMap: _, ...unbound } = UNREAD
-  const archived = instance({}, [at([NESTED], UNREAD), at([NESTED, INNER], interactions)])
+  const archived = instance({}, [at([NESTED], UNREAD), at([NESTED, INNER], measured)])
   const symbolOverrides = {
     entries: [{ path: [NESTED], set: { overriddenSymbolID: TORCH }, unset: [] }],
     removed: [[NESTED, INNER]]
@@ -330,76 +320,21 @@ describe('overrides the user reset', () => {
     ['a nested instance', [NESTED], [other]],
     ['a layer of a nested instance', [NESTED, INNER], [nested, other]]
   ])('stay gone for %s, and nothing else goes', (_, path, kept) => {
-    const { prototypeInteractions: _own, ...withoutOwn } = UNREAD
-    const own = path.length === 0 ? { ...withoutOwn, prototypeInteractions: [] } : UNREAD
     const written = kept.includes(nested) ? [at([NESTED], hidden)] : []
     const wrote = kept.includes(nested)
       ? [at([NESTED], { ...hidden, ...UNREAD }), ...kept.slice(1)]
       : kept
     const records = [instance({}, written)]
-    expect(saved(before, { records, ...reset(path) }, [lamp])).toEqual(instance(own, wrote))
+    expect(saved(before, { records, ...reset(path) }, [lamp])).toEqual(instance(UNREAD, wrote))
     const fields = kept.includes(nested) ? [] : [removal]
-    expect(saved(before, { fields, ...reset(path) }, [lamp])).toEqual(instance(own, kept))
+    expect(saved(before, { fields, ...reset(path) }, [lamp])).toEqual(instance(UNREAD, kept))
   })
 
-  test('take the interactions of a reset instance and leave what picks its variant', () => {
-    const { prototypeInteractions: _own, ...withoutOwn } = UNREAD
-    const picked = instance(UNREAD, [at([LAMP], UNREAD), inner])
-    expect(saved(picked, reset([]), [lamp])).toEqual(
-      instance({ ...withoutOwn, prototypeInteractions: [] }, [at([LAMP], withoutOwn)])
-    )
-  })
-
-  test('leave the interactions of an instance whose component the file lacks', () => {
+  test('leave the own ones of a reset instance, such as what picks its variant', () => {
     const picked = instance(UNREAD, [at([LAMP], UNREAD), inner])
     const kept = instance(UNREAD, [at([LAMP], UNREAD)])
     expect(saved(picked, reset([]))).toEqual(kept)
     expect(saved(picked, { records: [instance({}, [])], ...reset([]) })).toEqual(kept)
-  })
-
-  test('take the interactions of a component the save adds', () => {
-    const interactions = { prototypeInteractions: [leadsTo(OTHER)] }
-    const records = [record(LAMP, 'SYMBOL', interactions), instance()]
-    expect(saved(instance(UNREAD), { records, ...reset([]) })).toMatchObject(interactions)
-  })
-
-  test('take the interactions the archive has for a component the save writes too', () => {
-    const interactions = { prototypeInteractions: [leadsTo(OTHER)] }
-    const records = [record(LAMP, 'SYMBOL', { name: 'New' }), instance()]
-    const clicked = record(LAMP, 'SYMBOL', interactions)
-    expect(saved(instance(UNREAD), { records, ...reset([]) }, [clicked])).toMatchObject(
-      interactions
-    )
-  })
-
-  test.each<[string, Fields[], Fields[], (typeof PAGE)[]]>([
-    ['a click', [leadsTo(OTHER)], [leadsTo(OTHER)], []],
-    [
-      'a click that leads to a removed layer too',
-      [leadsTo(TARGET, OTHER)],
-      [leadsTo(OTHER)],
-      [TARGET]
-    ],
-    ['only a click to a removed layer', [leadsTo(TARGET)], [], [TARGET]]
-  ])('give the instance the interactions of a component with %s', (_, clicks, kept, removed) => {
-    const clicked = record(LAMP, 'SYMBOL', { prototypeInteractions: clicks })
-    const own = { prototypeInteractions: [leadsTo(INSTANCE)] }
-    const before = instance(own, [at([LAMP], own)])
-    const expected = expect.objectContaining({ prototypeInteractions: kept })
-    const fields = [{ guid: INSTANCE, set: { opacity: 0.5 }, unset: [] }]
-    expect(saved(before, { ...reset([]), removed }, [clicked])).toEqual(expected)
-    expect(saved(before, { ...reset([]), removed, fields }, [clicked])).toEqual(expected)
-    expect(saved(before, { ...reset([]), removed, records: [instance()] }, [clicked])).toEqual(
-      expected
-    )
-  })
-
-  test('give a swapped instance the interactions of the component it shows', () => {
-    const torch = record(TORCH, 'SYMBOL', { prototypeInteractions: [leadsTo(OTHER)] })
-    const patch = { records: [instance({}, [], TORCH)], swapped: [INSTANCE], ...reset([]) }
-    expect(saved(instance(UNREAD), patch, [torch])).toMatchObject({
-      prototypeInteractions: [leadsTo(OTHER)]
-    })
   })
 
   test('take what the user overrides there next without the old unread fields', () => {
@@ -418,7 +353,7 @@ test('a patched list of bindings keeps those nobody reads', () => {
 })
 
 describe('a layer with several overrides in the archive', () => {
-  const click = { prototypeInteractions: [leadsTo(TARGET)] }
+  const measured = measuredTo(TARGET)
   const level = (overrideLevel: number) => ({ overrideLevel })
   const hidden = { visible: false }
   const note = { styleDescription: 'Glows at night' }
@@ -426,13 +361,13 @@ describe('a layer with several overrides in the archive', () => {
   const between = at([OTHER], { opacity: 0.5 })
 
   const two = [
-    nested({ ...hidden, ...level(1), ...click }),
+    nested({ ...hidden, ...level(1), ...measured }),
     between,
     nested({ ...level(2), ...note })
   ]
   const three = [
     nested({ ...level(1), ...bindings(variantBy(OTHER)) }),
-    nested({ ...hidden, ...level(1), ...click }),
+    nested({ ...hidden, ...level(1), ...measured }),
     between,
     nested({ opacity: 0.2, ...level(3) })
   ]
@@ -463,7 +398,7 @@ describe('a layer with several overrides in the archive', () => {
     expect(saved(instance({}, three), patched({ entries: [], removed: [[NESTED]] }))).toEqual(
       instance({ name: 'New' }, [
         nested({ ...level(1), ...bindings(variantBy(OTHER)) }),
-        nested({ ...level(1), ...click }),
+        nested({ ...level(1), ...measured }),
         between,
         nested(level(3))
       ])
@@ -475,13 +410,13 @@ describe('a layer with several overrides in the archive', () => {
       'two into one',
       two,
       [nested(hidden), between],
-      [nested({ ...hidden, ...level(2), ...click, ...note }), between]
+      [nested({ ...hidden, ...level(2), ...measured, ...note }), between]
     ],
     [
       'three into one',
       three,
       [between, nested(hidden)],
-      [between, nested({ ...hidden, ...level(3), ...click, ...bindings(variantBy(OTHER)) })]
+      [between, nested({ ...hidden, ...level(3), ...measured, ...bindings(variantBy(OTHER)) })]
     ],
     [
       'three into two',
@@ -490,7 +425,7 @@ describe('a layer with several overrides in the archive', () => {
       [
         nested({ ...hidden, ...level(1), ...bindings(variantBy(OTHER)) }),
         between,
-        nested({ opacity: 0.2, ...level(3), ...click })
+        nested({ opacity: 0.2, ...level(3), ...measured })
       ]
     ],
     [
@@ -511,8 +446,8 @@ describe('a layer with several overrides in the archive', () => {
 
   test('does not fall back to an earlier value when the last one goes with a removed layer', () => {
     const before = instance({}, [
-      nested({ prototypeInteractions: [leadsTo(OTHER)], ...bindings(variantBy(OTHER)) }),
-      nested({ ...click, ...bindings(variantBy(TARGET)) })
+      nested({ ...measuredTo(OTHER), ...bindings(variantBy(OTHER)) }),
+      nested({ ...measured, ...bindings(variantBy(TARGET)) })
     ])
     const expected = instance({}, [nested(hidden)])
     expect(saved(before, { ...whole(nested(hidden)), removed: [TARGET] })).toEqual(expected)

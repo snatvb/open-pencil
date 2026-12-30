@@ -9,12 +9,13 @@ import { keepCopyBoundPaints, refreshBoundPaints } from '../variables/paints'
 import {
   componentLayerAt,
   instanceLayerSource,
+  lineageOverrides,
   overrideTarget,
   recordedComponent,
   recordedVariant,
   setLayerOverride
 } from './addressing'
-import { isAdoptedField, lineageOverrides } from './adopt'
+import { isAdoptedField } from './adopt'
 import { sourceInTargetCoordinates } from './coordinates'
 import { canCreateInstance } from './cycles'
 import { parseInstanceLayerId } from './layer-ids'
@@ -170,7 +171,7 @@ export function swapInstanceComponent(
   const scaled = sourceInTargetCoordinates(component, instance.componentScale, instance)
   const source = authored ? scaled : withBindingModesOf(graph, instance, scaled)
   const variableModes = followModes(graph, instance, replaced, source)
-  const own = ownSyncedProps(graph, instance, source, nested)
+  const own = ownSyncedProps(graph, instance, component, source, nested)
   const updates: Partial<SceneNode> = { componentId, ...own.updates }
   if (variableModes) {
     updates.variableModes = variableModes

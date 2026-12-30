@@ -3,6 +3,7 @@ import type { SceneNode } from '../types'
 import { overriddenFields } from './addressing'
 import { swappedTemplateFields } from './adopt'
 import { INSTANCE_ROOT_SYNC_PROPS } from './fields'
+import { ownInteractions } from './interactions'
 import { bindingProtection, isProtectedSyncField, syncBindingFields } from './protection'
 import { keepOwnShareSizes } from './shares'
 import { copyProp } from './synced-fields'
@@ -11,6 +12,7 @@ import { copyProp } from './synced-fields'
 export function ownSyncedProps(
   graph: SceneGraph,
   instance: SceneNode,
+  component: SceneNode,
   source: SceneNode,
   swapped?: boolean
 ): { updates: Partial<SceneNode>; kept: (field: string) => boolean } {
@@ -26,6 +28,7 @@ export function ownSyncedProps(
       copyProp(updates, source, key)
     }
   }
+  updates.interactions = ownInteractions(graph, instance, component)
   keepOwnShareSizes(graph, updates, instance)
   return { updates, kept }
 }

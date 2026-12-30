@@ -3,17 +3,11 @@ import type { NodeChange } from '@open-pencil/kiwi/fig/codec'
 import { guidToString } from '@open-pencil/kiwi/fig/guid'
 import { orderKeyBetween } from '@open-pencil/scene-graph/order-keys'
 
-import { symbolDataOf } from '../instance-overrides/types'
-import { entryOf, guidKey, isVariable, type RecordEntry } from './entry'
+import { entryOf, isVariable, withoutRepeats, type RecordEntry } from './entry'
 import { patchedRecord, type FigRecordFieldPatch } from './fields'
 import { goneIds, type ReplacedRecord } from './gone'
 import { withRenamedProperties, type FigPropertyRename } from './property-names'
-import {
-  isWholeReset,
-  withInteractionsOf,
-  withoutResetOverrides,
-  type FigOverrideReset
-} from './reset'
+import { withoutResetOverrides, type FigOverrideReset } from './reset'
 import { withUnreadFields } from './unread'
 
 /**
@@ -162,22 +156,11 @@ function replacedRecords<Value>(
       const patched = patchedRecord(kept, changed)
       const result = renamed ? withRenamedProperties(patched, renamed) : patched
       replaced.set(entry.id, { saved, written: result, hasSwap: true })
-    } else if (saved !== record || (reset && isWholeReset(reset))) {
+    } else if (saved !== record) {
       replaced.set(entry.id, { saved, written: saved, hasSwap: false })
     }
   }
   return replaced
-}
-
-function shownComponent<Value>(
-  archive: ReadonlyArray<RecordEntry<Value>>,
-  written: ReadonlyMap<string, RecordEntry<NodeChange>>,
-  instance: NodeChange,
-  decode: (value: Value) => NodeChange
-): NodeChange | undefined {
-  const componentId = guidKey(symbolDataOf(instance)?.symbolID)
-  const component = archive.find(({ id }) => id !== undefined && id === componentId)
-  return component ? decode(component.value) : written.get(componentId ?? '')?.value
 }
 
 export function completeWrittenRecords<Value>(
@@ -189,16 +172,8 @@ export function completeWrittenRecords<Value>(
 ): void {
   const replaced = replacedRecords(archive, patch, removed, written, decode)
   const isGone = goneIds(archive, removed, replaced, patch.replaceVariables)
-  const resetInstances = new Set(
-    (patch.resets ?? []).filter(isWholeReset).map(({ guid }) => guidToString(guid))
-  )
   for (const [id, { saved, written: record, hasSwap }] of replaced) {
-    const completed = withUnreadFields(saved, record, { isGone, hasSwap })
-    const component = resetInstances.has(id)
-      ? shownComponent(archive, written, completed, decode)
-      : undefined
-    const result = component ? withInteractionsOf(component, completed, isGone) : completed
-    written.set(id, entryOf(result))
+    written.set(id, entryOf(withUnreadFields(saved, record, { isGone, hasSwap })))
   }
 }
 
@@ -211,13 +186,15 @@ export function entriesById(records: readonly NodeChange[]): Map<string, RecordE
 /**
  * Merge a patch into the archive's records. Untouched records keep their place; a written
  * record takes its archive record's, and one whose parent is new follows that parent. What the
- * archive's record holds that OpenPencil does not read stays in the one written for it.
+ * archive's record holds that OpenPencil does not read stays in the one written for it. A record
+ * the reader passed over for a later one with its GUID is dropped.
  */
 export function mergeRecords<Value>(
-  archive: ReadonlyArray<RecordEntry<Value>>,
+  saved: ReadonlyArray<RecordEntry<Value>>,
   patch: Omit<FigRecordPatch, 'blobs'>,
   decode: (value: Value) => NodeChange
 ): Array<RecordEntry<Value | NodeChange>> {
+  const archive = withoutRepeats(saved)
   const written = entriesById(patch.records)
   // A record an edit moved has left a removed parent; one it left in place goes with it.
   const moved = (patch.fields ?? []).flatMap(({ guid, set }) =>

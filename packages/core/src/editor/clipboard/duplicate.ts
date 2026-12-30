@@ -4,10 +4,11 @@ import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { getAxisAlignedBoundsInParent } from '@open-pencil/scene-graph/coordinate'
 import {
   createInstanceLike,
-  shownCopyOverrides,
-  shownMainComponent
+  shownMainComponent,
+  takenCopyOverrides
 } from '@open-pencil/scene-graph/instances'
 import type { Rect, Vector } from '@open-pencil/scene-graph/primitives'
+import { linkClonedTrees } from '@open-pencil/scene-graph/transfer'
 
 import { prepareSlotEdits } from '#core/editor/components/slots'
 import {
@@ -51,7 +52,7 @@ function showComponentsInCopy(graph: SceneGraph, source: SceneNode, clone: Scene
       showComponentsInCopy(graph, child, clonedChildren[index])
       continue
     }
-    const overrides = shownCopyOverrides(graph, child, main)
+    const overrides = takenCopyOverrides(graph, child, main)
     const instance = createInstanceLike(graph, main.id, clone.id, child, overrides)
     if (instance) {
       graph.deleteNode(clonedChildren[index].id)
@@ -73,7 +74,7 @@ function duplicateNode(
 ): SceneNode | null {
   const main = shownMainComponent(ctx.graph, node)
   if (main) {
-    const overrides = shownCopyOverrides(ctx.graph, node, main)
+    const overrides = takenCopyOverrides(ctx.graph, node, main)
     return createInstanceLike(ctx.graph, main.id, parentId, { ...node, ...position }, overrides)
   }
   if (copiesAsInstance(ctx.graph, node.id, parentId)) {
@@ -119,6 +120,7 @@ export function createDuplicateActions(
   function duplicateInto(topLevel: readonly SceneNode[], parents: readonly string[]) {
     const newRootIds: string[] = []
     const copiesByParent = new Map<string, { ids: string[]; topmost: SceneNode }>()
+    const clones: Array<{ sourceId: string; cloneId: string }> = []
     const placed: Rect[] = []
     for (const node of topLevel) {
       const place = copyPlace(ctx.graph, node)
@@ -134,7 +136,12 @@ export function createDuplicateActions(
       copiesByParent.set(parentId, { ids: [...ids, clone.id], topmost: above })
       placed.push(getAxisAlignedBoundsInParent([clone], parentId, ctx.graph))
       newRootIds.push(clone.id)
+      // A main component is duplicated as an instance of it, which is no copy to link to.
+      if (clone.type === node.type) {
+        clones.push({ sourceId: node.id, cloneId: clone.id })
+      }
     }
+    linkClonedTrees(ctx.graph, clones)
 
     // Figma stacks the copies directly above the topmost layer they copy, in their own order,
     // not on top of everything in the parent.

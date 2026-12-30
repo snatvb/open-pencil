@@ -17,10 +17,14 @@ const ROOT = repoPath('.')
 
 const COPIED_FIELDS = 'FIGMA_RAW_NODE_FIELD_KEYS'
 
-const SLIDE_ACTIONS = [
-  'packages/fig/src/node-change/slides/animations.ts',
-  'packages/fig/src/node-change/slides/transition.ts'
+const INTERACTIONS = [
+  'packages/fig/src/node-change/interactions/read.ts',
+  'packages/fig/src/node-change/interactions/write.ts'
 ]
+const [READS_INTERACTIONS, WRITES_INTERACTIONS] = INTERACTIONS
+const SLIDE_SCHEMA = 'packages/fig/src/node-change/slides/schema.ts'
+const SLIDE_TRANSITION = 'packages/fig/src/node-change/slides/transition.ts'
+const SLIDE_ACTIONS = ['packages/fig/src/node-change/slides/animations.ts', SLIDE_TRANSITION]
 
 const EXPORT_SETTINGS = ['packages/fig/src/node-change/export/settings.ts']
 const GRID_GAP_BINDINGS = [
@@ -31,38 +35,54 @@ const GRID_GAP_BINDINGS = [
 
 const NAMED_FOR_ANOTHER_USE: Readonly<Record<string, readonly string[]>> = {
   colorProfile: EXPORT_SETTINGS,
-  connectionType: SLIDE_ACTIONS,
+  connectionType: [...INTERACTIONS, ...SLIDE_ACTIONS],
+  connectionURL: INTERACTIONS,
   easingType: [
+    ...INTERACTIONS,
     'packages/fig/src/node-change/motion/presets/read.ts',
     'packages/fig/src/node-change/motion/read.ts',
     'packages/fig/src/node-change/motion/schema.ts',
     'packages/fig/src/node-change/slides/animations.ts',
     'packages/fig/src/node-change/slides/motion.ts',
-    'packages/fig/src/node-change/slides/transition.ts',
+    SLIDE_SCHEMA,
+    SLIDE_TRANSITION,
     'packages/fig/src/node-change/variable/easing.ts'
   ],
   gridColumnGap: GRID_GAP_BINDINGS,
   gridRowGap: GRID_GAP_BINDINGS,
   handleMirroring: ['packages/fig/src/node-change/vector/network.ts'],
-  interactionType: SLIDE_ACTIONS,
-  navigationType: ['packages/fig/src/node-change/slides/transition.ts'],
-  prototypeInteractions: [
-    'packages/fig/src/document/bindings/references.ts',
-    'packages/fig/src/node-change/slides/index.ts',
-    'packages/fig/src/node-change/slides/motion.ts',
-    'packages/fig/src/node-change/slides/transition.ts',
-    'packages/fig/src/record-patch/reset.ts'
+  interactionDuration: INTERACTIONS,
+  interactionMaintained: [WRITES_INTERACTIONS],
+  interactionType: [
+    'packages/fig/src/node-change/interactions/merge.ts',
+    ...INTERACTIONS,
+    ...SLIDE_ACTIONS
   ],
+  keyTrigger: INTERACTIONS,
+  navigationType: [...INTERACTIONS, SLIDE_TRANSITION],
+  overlayRelativePosition: INTERACTIONS,
   sortPosition: [
     'packages/core/src/io/formats/fig/export/variables.ts',
     'packages/fig/src/document/variables.ts',
     'packages/fig/src/node-change/motion/presets/write.ts'
   ],
-  transitionDuration: SLIDE_ACTIONS,
-  transitionNodeID: SLIDE_ACTIONS,
+  transitionDuration: [
+    ...INTERACTIONS,
+    'packages/fig/src/node-change/slides/animations.ts',
+    SLIDE_SCHEMA,
+    SLIDE_TRANSITION
+  ],
+  transitionNodeID: [
+    READS_INTERACTIONS,
+    'packages/fig/src/node-change/interactions/release.ts',
+    WRITES_INTERACTIONS,
+    ...SLIDE_ACTIONS
+  ],
+  transitionPreserveScroll: [READS_INTERACTIONS],
+  transitionShouldSmartAnimate: INTERACTIONS,
   transformOrigin: ['packages/fig/src/node-change/motion/presets/write.ts'],
-  transitionTimeout: SLIDE_ACTIONS,
-  transitionType: ['packages/fig/src/node-change/slides/transition.ts'],
+  transitionTimeout: [...INTERACTIONS, ...SLIDE_ACTIONS],
+  transitionType: [...INTERACTIONS, SLIDE_TRANSITION],
   useAbsoluteBounds: EXPORT_SETTINGS
 }
 

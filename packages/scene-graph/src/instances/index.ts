@@ -39,8 +39,8 @@ export {
 } from './main-placement'
 export {
   createInstanceLike,
-  shownCopyOverrides,
   shownMainComponent,
+  takenCopyOverrides,
   turnComponentsIntoFrames,
   turnCopiesIntoInstances
 } from './component-copies'
@@ -62,6 +62,7 @@ export {
   instanceLayerSource,
   isSwappedAt,
   isSwappedCopy,
+  lineageOverrides,
   overrideTarget,
   overriddenFields,
   recordedComponent,
@@ -70,10 +71,11 @@ export {
   sourceLayerId,
   type OverrideTarget
 } from './addressing'
-export { adoptCopies, adoptedSource, lineageOverrides, ownOverrides } from './adopt'
+export { adoptCopies, adoptedSource, ownOverrides } from './adopt'
+export { detachInstance } from './detach'
+export { refreshInteractions } from './interactions'
 export { propertyDrivenFields } from './assignments'
 export { copyLayerTrees } from './copy-trees'
-export { detachInstance } from './detach'
 export { renameKeptOverrides } from './kept-overrides'
 export { followRenames, trackRenames, type CurrentId } from './renames'
 export { renameRemovedCopies } from './copies'
@@ -273,7 +275,7 @@ function syncFromComponent(
   removals: CopyRemovals
 ): void {
   const source = sourceInTargetCoordinates(component, instance.componentScale, instance)
-  const { updates, kept } = ownSyncedProps(graph, instance, source)
+  const { updates, kept } = ownSyncedProps(graph, instance, component, source)
   // An instance that hugs its layers sizes to what it shows, not to the component.
   keepOwnContentSize(graph, updates, instance, source)
   updateSyncedProps(graph, instance, resolveSyncedBindings(graph, instance, updates, kept), kept)
