@@ -1,5 +1,6 @@
 import type { SceneGraph } from '../graph'
 import type { SceneNode } from '../types'
+import { showPropertyDefaults } from './defaults'
 import { joiningComponent, nameJoinedVariants, type JoiningComponent } from './joined-variant'
 import { leavingSetChanges } from './owner'
 import { moveVariantPropertiesToSet } from './properties'
@@ -43,6 +44,11 @@ export function moveLayers(
   writeProperties(() => {
     for (const [id, changes] of taken) {
       graph.updateNode(id, changes)
+    }
+    if (!joinsSet) {
+      for (const id of taken.keys()) {
+        showPropertyDefaults(graph, id)
+      }
     }
     moveVariantPropertiesToSet(graph, newParentId)
     nameJoinedVariants(graph, newParentId, joining)

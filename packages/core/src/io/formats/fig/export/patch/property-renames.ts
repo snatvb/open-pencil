@@ -4,6 +4,7 @@ import type { FigPropertyRename } from '@open-pencil/fig'
 import type { IsPropertyRenamed } from '@open-pencil/fig/node-change'
 import { stringToGuid } from '@open-pencil/kiwi/fig/guid'
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
+import { componentLayers } from '@open-pencil/scene-graph/components'
 
 import type { FigExportSetup } from '#core/io/formats/fig/export/setup'
 import { archiveBaseline, type ArchiveBaseline } from '#core/kiwi/fig/session/archive/changes'
@@ -58,16 +59,6 @@ export function archivePropertyRenames(graph: SceneGraph): IsPropertyRenamed {
   }
 }
 
-function layersOf(graph: SceneGraph, parentId: string): string[] {
-  return graph
-    .getChildren(parentId)
-    .flatMap((layer) =>
-      layer.type === 'INSTANCE' || layer.type === 'COMPONENT'
-        ? [layer.id]
-        : [layer.id, ...layersOf(graph, layer.id)]
-    )
-}
-
 /** An older OpenPencil named the set's GUID on instances in a variant, beside the variant's copy. */
 export function propertyRenames(
   { graph, propertyCopyGuids }: FigExportSetup,
@@ -80,7 +71,7 @@ export function propertyRenames(
     if (!copies) {
       continue
     }
-    for (const layerId of [id, ...layersOf(graph, id)]) {
+    for (const layerId of [id, ...componentLayers(graph, id).map((layer) => layer.id)]) {
       referenceNames.set(layerId, copies)
     }
     for (const instanceId of graph.instanceIndex.get(id) ?? []) {

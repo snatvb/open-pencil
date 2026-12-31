@@ -17,6 +17,7 @@ function addLatch(graph: SceneGraph) {
   const [, variant] = ['Open', 'Shut'].map((State) => {
     const { id } = graph.createNode('COMPONENT', set, { componentPropertyValues: { State } })
     graph.createNode('RECTANGLE', id, {
+      visible: State === 'Open',
       componentPropertyReferences: [{ propertyId: 'latch:dot', field: 'VISIBLE' }]
     })
     return id
@@ -43,12 +44,19 @@ test('collaborators see a moved variant with the properties of the set it left',
         definitions: [set, variant].map((id) =>
           graph.getNode(id)?.componentPropertyDefinitions.map(({ name }) => name)
         ),
+        shown: graph.getChildren(variant)[0].visible,
         dot: instanceIn(graph, instance).componentProperties['Show dot#latch:dot'].value
       })
-      const inSet = { parent: set, definitions: [['Show dot', 'State'], []], dot: false }
+      const inSet = {
+        parent: set,
+        definitions: [['Show dot', 'State'], []],
+        shown: false,
+        dot: false
+      }
       const moved = {
         parent: page,
         definitions: [['Show dot', 'State'], ['Show dot']],
+        shown: true,
         dot: false
       }
       const expectBoth = async (expected: typeof inSet) => {
@@ -64,7 +72,7 @@ test('collaborators see a moved variant with the properties of the set it left',
       hostStore.undo.redo()
       await expectBoth(moved)
       peerStore.reorderChildWithUndo(variant, set, 1)
-      await expectBoth(inSet)
+      await expectBoth({ ...inSet, shown: true })
     },
     { bindGraphEvents: true }
   )
