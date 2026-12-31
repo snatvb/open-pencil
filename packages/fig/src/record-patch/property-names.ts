@@ -65,14 +65,21 @@ const renameBy =
   (id) =>
     id && guids?.get(guidToString(id))
 
-export function withRenamedProperties(
+export function renamedPropertyFields(
   record: NodeChange,
   { references, assignments }: Omit<FigPropertyRename, 'guid'>
-): NodeChange {
-  const fields = {
+): Partial<NodeChange> {
+  return {
     ...renamedReferences(record, renameBy(references)),
     ...renamedParameters(record, renameBy(references)),
     ...renamedAssignments(record, renameBy(assignments))
   }
+}
+
+export function withRenamedProperties(
+  record: NodeChange,
+  rename: Omit<FigPropertyRename, 'guid'>
+): NodeChange {
+  const fields = renamedPropertyFields(record, rename)
   return Object.keys(fields).length > 0 ? { ...record, ...fields } : record
 }

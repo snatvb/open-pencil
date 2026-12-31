@@ -7,7 +7,7 @@ import {
   type FigEntryListPatch,
   type FigPropertyRename,
   type FigRecordFieldPatch,
-  withRenamedProperties
+  renamedPropertyFields
 } from '@open-pencil/fig'
 import { derivedSymbolDataOf, symbolDataOf } from '@open-pencil/fig/instance-overrides'
 import type { FigBlobTable, FigNodeChangeExportRuntime } from '@open-pencil/fig/node-change'
@@ -152,14 +152,18 @@ function patchEntryList(
  * instance's overrides and derived values are compared entry by entry, so an edit to one layer
  * leaves the entries of the others as the archive saved them.
  */
-function changedFields(saved: NodeChange, record: NodeChange): FigRecordFieldPatch | null {
+function changedFields(
+  saved: NodeChange,
+  record: NodeChange,
+  renamed: Partial<NodeChange>
+): FigRecordFieldPatch | null {
   if (!record.guid) return null
   const set: Partial<NodeChange> = {}
   const unset: string[] = []
   const patch: FigRecordFieldPatch = { guid: record.guid, set, unset }
   for (const field of uniq([...Object.keys(saved), ...Object.keys(record)])) {
     if (!(field in record)) unset.push(field)
-    else if (isEqual(saved[field], record[field])) continue
+    else if (isEqual(renamed[field] ?? saved[field], record[field])) continue
     else if (!patchEntryList(field, saved, record, patch))
       Object.assign(set, { [field]: record[field] })
   }
@@ -212,8 +216,9 @@ export async function narrowToChangedFields(
       records.push(record)
       continue
     }
-    const renamed = id ? renames.get(id) : undefined
-    const changed = changedFields(renamed ? withRenamedProperties(saved, renamed) : saved, record)
+    const rename = id ? renames.get(id) : undefined
+    const renamed = rename ? renamedPropertyFields(saved, rename) : {}
+    const changed = changedFields(saved, record, renamed)
     if (changed) fields.push(changed)
     // A variable the patch leaves out is dropped when variables are replaced, so it stays listed.
     else if (record.type && VARIABLE_TYPES.has(record.type))
