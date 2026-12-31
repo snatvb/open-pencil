@@ -177,6 +177,8 @@ export interface MaterializeInstanceOptions {
    * its saved GUID, so it keeps one id across loads. Undefined creates it under a fresh id.
    */
   recordId?: (occurrence: InstanceOccurrence) => string | undefined
+  /** The component a layer built earlier showed in the file, whatever an edit shows there now. */
+  savedComponentOf?: (layerId: string) => string | undefined
   /**
    * The motion a record's layer plays, read from records apart from it, such as its tracks, and
    * beside its path `own`, which a shape track is read onto.
@@ -208,6 +210,7 @@ export function materializeInstance(
     sourceChildren = new Map(),
     existingNodes = new Map(),
     recordId,
+    savedComponentOf,
     motion,
     parentGrid
   } = options
@@ -322,7 +325,7 @@ export function materializeInstance(
     if (existing && current !== occurrence && node.type === 'COMPONENT') return node
     applyBindingClaims(current, node)
     recordOwnerAssignments(graph, node, current)
-    recordSwappedCopy(graph, node)
+    recordSwappedCopy(graph, node, savedComponentOf)
     const contentBelow = holdsSlotContent(current, node, inContent)
     const children = current.children.map(
       (child) =>
@@ -338,11 +341,20 @@ export function materializeInstance(
 }
 
 /** A nested instance showing another component than the layer it copies is swapped. */
-function recordSwappedCopy(graph: SceneGraph, node: SceneNode): void {
+function recordSwappedCopy(
+  graph: SceneGraph,
+  node: SceneNode,
+  savedComponentOf: MaterializeInstanceOptions['savedComponentOf']
+): void {
   if (node.type !== 'INSTANCE' || !isInstanceLayerId(node.id)) return
   const source = instanceLayerSource(graph, node)
-  if (source && source.componentId !== node.componentId)
+  if (!source) {
+    return
+  }
+  const saved = savedComponentOf?.(source.id) ?? source.componentId
+  if (saved !== node.componentId) {
     setLayerOverride(graph, node, 'componentId', node.componentId)
+  }
 }
 
 /**

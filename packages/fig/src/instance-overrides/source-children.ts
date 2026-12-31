@@ -111,6 +111,30 @@ export interface SourceChild {
   scope: InstanceOccurrence
 }
 
+/**
+ * The component each nested instance in the built definitions showed when its file was read, which
+ * an edit may have changed since.
+ */
+export function savedComponentLookup(
+  components: ReadonlyMap<string, MaterializedComponentOccurrence>,
+  componentIds: ReadonlyMap<string, string>
+): (layerId: string) => string | undefined {
+  let saved: Map<string, string> | undefined
+  const read = (): Map<string, string> => {
+    const shown = new Map<string, string>()
+    for (const { materialized } of components.values()) {
+      for (const [{ mainComponentId }, layer] of materialized.nodes) {
+        const component = mainComponentId === null ? undefined : componentIds.get(mainComponentId)
+        if (component) {
+          shown.set(layer.id, component)
+        }
+      }
+    }
+    return shown
+  }
+  return (layerId) => (saved ??= read()).get(layerId)
+}
+
 /** Match children within one component occurrence, never across instance boundaries. */
 export function mapInstanceSourceChildren(
   instance: InstanceOccurrence,

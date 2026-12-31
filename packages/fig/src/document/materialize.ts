@@ -19,6 +19,7 @@ import {
   reconcileOccurrenceStructure,
   mapMaterializedComponentNodes,
   mapInstanceSourceChildren,
+  savedComponentLookup,
   type MaterializedComponentOccurrence
 } from '../instance-overrides/source-children'
 import { nodeChangeToLayer } from '../node-change'
@@ -393,6 +394,7 @@ function assembleReader(
    * component would copy its sizes over the sizes Figma derived for instances placed earlier.
    */
   const resync = new Set<string>()
+  const savedComponentOf = edited ? savedComponentLookup(components, componentIds) : undefined
   /**
    * Slot content keeps the records it came from: the first layer built for one keeps it, and
    * copies get their own. An instance keeps the slot assignments none of its layers shows.
@@ -449,7 +451,8 @@ function assembleReader(
       parentGrid: grids.get(item.parentSourceId),
       sourceChildren: mapInstanceSourceChildren(item.occurrence, components),
       existingNodes,
-      recordId
+      recordId,
+      savedComponentOf
     })
     rememberRecords(built.nodes)
     for (const node of missing) {
@@ -493,7 +496,8 @@ function assembleReader(
           motion,
           parentGrid: grids.get(occurrence.sourceId),
           sourceChildren: mapInstanceSourceChildren(child, components),
-          recordId
+          recordId,
+          savedComponentOf
         })
         rememberRecords(materialized.nodes)
         keepSlotContentRecords(child, materialized.nodes)
