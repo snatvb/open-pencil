@@ -8,6 +8,7 @@ import type { NodeChange } from '@open-pencil/kiwi/fig/codec'
 import { SceneGraph } from '@open-pencil/scene-graph'
 import { instanceLayerId, setLayerOverride } from '@open-pencil/scene-graph/instances'
 import { guid } from '@open-pencil/test-support/fig/guid'
+import { pageRecords, childOf } from '@open-pencil/test-support/fig/page'
 
 function boundFrame(savedWidth: number, boundWidth: number) {
   const graph = new SceneGraph()
@@ -293,12 +294,8 @@ test('a bound width that resizes a layer still places a nested instance whose si
     3, 10, 11, 4, 20, 5, 6, 7, 8
   ]
   const at = (x: number) => ({ m00: 1, m01: 0, m02: x, m10: 0, m11: 1, m12: 0 })
-  const under = (parent: number, position: string) => ({
-    parentIndex: { guid: guid(parent), position }
-  })
   const changes = [
-    { guid: guid(1), type: 'DOCUMENT' },
-    { guid: guid(2), type: 'CANVAS', ...under(1, '!') },
+    ...pageRecords({ document: 1, page: 2 }),
     {
       guid: guid(sizes),
       type: 'VARIABLE_SET',
@@ -322,14 +319,14 @@ test('a bound width that resizes a layer still places a nested instance whose si
         }))
       }
     },
-    { guid: guid(leaf), type: 'SYMBOL', size: { x: 10, y: 10 }, ...under(2, 'a') },
-    { guid: guid(card), type: 'SYMBOL', size: { x: 100, y: 10 }, ...under(2, 'b') },
+    { guid: guid(leaf), type: 'SYMBOL', size: { x: 10, y: 10 }, ...childOf(2, 'a') },
+    { guid: guid(card), type: 'SYMBOL', size: { x: 100, y: 10 }, ...childOf(2, 'b') },
     {
       guid: guid(box),
       type: 'FRAME',
       size: { x: 40, y: 10 },
       transform: at(0),
-      ...under(card, 'a'),
+      ...childOf(card, 'a'),
       variableConsumptionMap: {
         entries: [
           {
@@ -345,7 +342,7 @@ test('a bound width that resizes a layer still places a nested instance whose si
       size: { x: 10, y: 10 },
       transform: at(30),
       horizontalConstraint: 'MAX',
-      ...under(box, 'a'),
+      ...childOf(box, 'a'),
       symbolData: { symbolID: guid(leaf), symbolOverrides: [] }
     },
     {
@@ -353,7 +350,7 @@ test('a bound width that resizes a layer still places a nested instance whose si
       type: 'INSTANCE',
       size: { x: 100, y: 10 },
       transform: at(0),
-      ...under(2, 'c'),
+      ...childOf(2, 'c'),
       symbolData: { symbolID: guid(card), symbolOverrides: [] },
       variableModeBySetMap: {
         entries: [{ variableSetID: { guid: guid(sizes) }, variableModeID: guid(wide) }]

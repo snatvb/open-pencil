@@ -8,6 +8,7 @@ import {
   figImageEntries,
   importCanvasGuides,
   type FigNodeChangeExportRuntime,
+  type GridTrackIds,
   type IsPropertyRenamed,
   type PropertyCopyGuids,
   makeCanvasNodeChange,
@@ -207,6 +208,8 @@ export interface FigExportSetup {
   modeIdToGuid: Map<string, GUID>
   propertyIdToGuid: Map<string, GUID>
   propertyCopyGuids: PropertyCopyGuids
+  /** The IDs grids' tracks are written with, shared by every record that names them. */
+  gridTrackIds: GridTrackIds
   fontDigestMap: Map<string, Uint8Array>
   componentPropertyDefinitionsById: ReturnType<typeof buildComponentPropIndex>
   pluginDataOverrides: ReadonlyMap<string, PluginDataEntry[]>
@@ -373,6 +376,7 @@ export async function prepareFigExport(
     modeIdToGuid,
     propertyIdToGuid,
     propertyCopyGuids: new Map(),
+    gridTrackIds: new Map(),
     fontDigestMap,
     componentPropertyDefinitionsById: buildComponentPropIndex(graph),
     pluginDataOverrides,
@@ -393,6 +397,7 @@ export function figExportRecordOptions(setup: FigExportSetup) {
     modeIdToGuid: setup.modeIdToGuid,
     propertyIdToGuid: setup.propertyIdToGuid,
     propertyCopyGuids: setup.propertyCopyGuids,
+    gridTrackIds: setup.gridTrackIds,
     pluginDataOverrides: setup.pluginDataOverrides,
     recordOwners: setup.recordOwners,
     isPropertyRenamed: setup.isPropertyRenamed,

@@ -27,11 +27,6 @@ const SLIDE_TRANSITION = 'packages/fig/src/node-change/slides/transition.ts'
 const SLIDE_ACTIONS = ['packages/fig/src/node-change/slides/animations.ts', SLIDE_TRANSITION]
 
 const EXPORT_SETTINGS = ['packages/fig/src/node-change/export/settings.ts']
-const GRID_GAP_BINDINGS = [
-  'packages/fig/src/instance-overrides/fields.ts',
-  'packages/fig/src/instance-overrides/occurrence/swapped.ts',
-  'packages/fig/src/node-change/variable/bindings.ts'
-]
 
 const NAMED_FOR_ANOTHER_USE: Readonly<Record<string, readonly string[]>> = {
   colorProfile: EXPORT_SETTINGS,
@@ -48,8 +43,6 @@ const NAMED_FOR_ANOTHER_USE: Readonly<Record<string, readonly string[]>> = {
     SLIDE_TRANSITION,
     'packages/fig/src/node-change/variable/easing.ts'
   ],
-  gridColumnGap: GRID_GAP_BINDINGS,
-  gridRowGap: GRID_GAP_BINDINGS,
   handleMirroring: ['packages/fig/src/node-change/vector/network.ts'],
   interactionDuration: INTERACTIONS,
   interactionMaintained: [WRITES_INTERACTIONS],

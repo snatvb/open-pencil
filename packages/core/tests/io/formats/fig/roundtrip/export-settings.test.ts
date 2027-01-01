@@ -7,6 +7,7 @@ import { symbolOverridesOf } from '@open-pencil/fig/instance-overrides'
 import { initCodec, type NodeChange } from '@open-pencil/kiwi/fig/codec'
 import { SceneGraph, type ExportSetting } from '@open-pencil/scene-graph'
 import { MAX_EXPORT_SCALE } from '@open-pencil/scene-graph/export-scale'
+import { reopenFig } from '@open-pencil/test-support/fig/fixtures'
 
 function decodeExport(bytes: Uint8Array) {
   return parseFigBuffer(new Uint8Array(bytes).buffer)
@@ -69,7 +70,7 @@ describe('fig roundtrip export settings', () => {
       ]
     })
 
-    const reimported = await parseFigFile((await exportFigFile(graph)).buffer as ArrayBuffer)
+    const reimported = await reopenFig(graph)
     const reimportedRect = [...reimported.getAllNodes()].find((node) => node.name === rect.name)
 
     expect(reimportedRect?.exportSettings).toEqual(rect.exportSettings)
@@ -221,7 +222,7 @@ describe('fig roundtrip export settings', () => {
     expect(effectiveFigmaRawNodeFields(node).exportSettings).toBeUndefined()
     expect(node.source.fig.rawNodeFields.exportSettings).toBeDefined()
 
-    const reimported = await parseFigFile((await exportFigFile(graph)).buffer as ArrayBuffer)
+    const reimported = await reopenFig(graph)
     const reNode = [...reimported.getAllNodes()].find((n) => n.name === 'Export settings frame')
     expect(reNode?.exportSettings).toEqual([])
   })

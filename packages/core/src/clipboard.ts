@@ -12,6 +12,7 @@ import {
   relinkConnectorEnds,
   releaseUnwrittenTargets,
   type FigNodeChangeExportRuntime,
+  type GridTrackIds,
   type PropertyCopyGuids,
   sceneNodeToKiwi,
   makeDocumentNodeChange,
@@ -190,6 +191,7 @@ async function writeFigmaClipboardHTML(
 
   const nodeIdToGuid = new Map<string, GUID>()
   // One for every layer written, so an instance names the copy its variant's record defines.
+  const gridTrackIds: GridTrackIds = new Map()
   const propertyCopyGuids: PropertyCopyGuids = new Map()
   const assignedGuidValues = new Set<string>()
   const blobs = new FigBlobTable()
@@ -234,6 +236,7 @@ async function writeFigmaClipboardHTML(
         keyframeRecords,
         wholeInteractionClaims: true,
         propertyCopyGuids,
+        gridTrackIds,
         propertyIdToGuid,
         pluginDataOverrides,
         runtime
@@ -330,6 +333,7 @@ async function writeFigmaClipboardHTML(
         keyframeRecords,
         wholeInteractionClaims: true,
         propertyCopyGuids,
+        gridTrackIds,
         propertyIdToGuid,
         pluginDataOverrides,
         runtime

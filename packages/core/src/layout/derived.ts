@@ -30,6 +30,8 @@ const restructured = new WeakMap<SceneGraph, Set<string>>()
 const sizesBeforeResize = new WeakMap<SceneGraph, Map<string, Size>>()
 /** Frames that last laid out without their saved geometry, for the frames around them. */
 const reflowed = new WeakMap<SceneGraph, Set<string>>()
+/** How many times a frame joined or left the sets above. */
+const markChanges = new WeakMap<SceneGraph, number>()
 
 function graphState<T>(states: WeakMap<SceneGraph, T>, graph: SceneGraph, create: () => T): T {
   let state = states.get(graph)
@@ -38,6 +40,22 @@ function graphState<T>(states: WeakMap<SceneGraph, T>, graph: SceneGraph, create
     states.set(graph, state)
   }
   return state
+}
+
+function countMarkChange(graph: SceneGraph): void {
+  markChanges.set(graph, savedLayoutMarkChanges(graph) + 1)
+}
+
+function setMark(graph: SceneGraph, marks: Set<string>, id: string, marked: boolean): void {
+  if (marks.has(id) === marked) return
+  if (marked) marks.add(id)
+  else marks.delete(id)
+  countMarkChange(graph)
+}
+
+/** Grows whenever `keepsSavedLayout` may answer anew because of a frame laid out since. */
+export function savedLayoutMarkChanges(graph: SceneGraph): number {
+  return markChanges.get(graph) ?? 0
 }
 
 function inFlow(node: SceneNode | undefined): node is SceneNode {
@@ -121,13 +139,19 @@ function flowEdited(graph: SceneGraph, frame: SceneNode, reflowedFrames: Set<str
  * happen, so the frame stops keeping saved geometry even if layout never ran on it before.
  */
 export function markFlowChanged(graph: SceneGraph, parentId: string): void {
-  graphState(restructured, graph, () => new Set<string>()).add(parentId)
+  setMark(
+    graph,
+    graphState(restructured, graph, () => new Set<string>()),
+    parentId,
+    true
+  )
 }
 
 export function markResizedByLayout(graph: SceneGraph, frameId: string, before: Size): void {
   const sizes = graphState(sizesBeforeResize, graph, () => new Map<string, Size>())
   if (!sizes.has(frameId)) {
     sizes.set(frameId, before)
+    countMarkChange(graph)
   }
 }
 
@@ -159,14 +183,13 @@ export function keepsSavedLayout(graph: SceneGraph, frame: SceneNode): boolean {
   if (stale.has(frame.id)) return false
   // Layout runs inner frames first, so a changed flow deep inside is already marked.
   if (flowRestructured(graph, frame, stale)) {
-    stale.add(frame.id)
+    setMark(graph, stale, frame.id, true)
     return false
   }
   // A flow inside edited by now resizes this one, but a cancelled preview gives it back.
   const last = graphState(reflowed, graph, () => new Set<string>())
   const keeps = !flowEdited(graph, frame, last)
-  if (keeps) last.delete(frame.id)
-  else last.add(frame.id)
+  setMark(graph, last, frame.id, !keeps)
   return keeps && !resizedByLayout(graph, frame)
 }
 

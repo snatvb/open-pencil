@@ -1,7 +1,7 @@
 import { isEqual } from 'es-toolkit/predicate'
 
 import { resizedChildRect } from '../constraints'
-import { copyDerivedGlyphs, markCopySource } from '../copy'
+import { copyDerivedGlyphs } from '../copy'
 import { TEXT_SHAPING_FIELDS } from '../fields/text'
 import type { SceneGraph } from '../graph'
 import { layoutSizing } from '../layout/sizing'
@@ -29,11 +29,10 @@ function savedTextBox(
   if (!shapedAlike || SAVED_TEXT_BOX_FIELDS.some(protectedField)) {
     return undefined
   }
-  const glyphs = layer.derivedTextGlyphs
   return {
     ...resizedChildRect(copy, layer, copy.horizontalConstraint, copy.verticalConstraint),
     derivedLayout: layer.derivedLayout ? { ...layer.derivedLayout } : null,
-    derivedTextGlyphs: glyphs ? markCopySource(glyphs, copyDerivedGlyphs(glyphs) ?? []) : null
+    derivedTextGlyphs: copyDerivedGlyphs(layer.derivedTextGlyphs)
   }
 }
 

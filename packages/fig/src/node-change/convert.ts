@@ -24,6 +24,7 @@ import { extractExportSettings } from './export/settings'
 import { convertFontFeatures } from './font/features'
 import { convertFontVariations } from './font/variations'
 import { GENERATED_FRAMES_WRITTEN_AS_FRAMES } from './generated/frames'
+import { gridCellProps, gridLayoutProps, savedGrid, type SavedGrid } from './grid/read'
 import { shrinksPastPaddingAt } from './layout-version'
 import { motionTimelineOf } from './motion'
 import { convertEffects, convertFills, convertStrokeAlign, convertStrokes } from './paint'
@@ -194,7 +195,7 @@ function mapStackMode(mode?: string): LayoutMode {
   }
 }
 
-export function mapStackSizing(sizing?: string): AxisSizingMode {
+function mapStackSizing(sizing?: string): AxisSizingMode {
   switch (sizing) {
     case 'RESIZE_TO_FIT':
     case 'RESIZE_TO_FIT_WITH_IMPLICIT_SIZE':
@@ -204,7 +205,7 @@ export function mapStackSizing(sizing?: string): AxisSizingMode {
   }
 }
 
-export function mapStackJustify(justify?: string): LayoutAlign {
+function mapStackJustify(justify?: string): LayoutAlign {
   switch (justify) {
     case 'CENTER':
       return 'CENTER'
@@ -218,7 +219,7 @@ export function mapStackJustify(justify?: string): LayoutAlign {
   }
 }
 
-export function mapStackCounterAlign(align?: string): LayoutCounterAlign {
+function mapStackCounterAlign(align?: string): LayoutCounterAlign {
   switch (align) {
     case 'CENTER':
       return 'CENTER'
@@ -265,7 +266,7 @@ export function mapConstraint(c?: string): ConstraintType {
   }
 }
 
-export function mapArcData(data?: Partial<ArcData>): ArcData | null {
+function mapArcData(data?: Partial<ArcData>): ArcData | null {
   if (!data) return null
   return {
     startingAngle: data.startingAngle ?? 0,
@@ -615,9 +616,9 @@ export function convertStackSizing(
   nc: NodeChange
 ): Pick<SceneNode, 'layoutMode' | 'primaryAxisSizing' | 'counterAxisSizing'> {
   const layoutMode = mapStackMode(nc.stackMode)
+  // A grid that leaves it out hugs too (desktop 126, live).
   const primaryAxisSizing =
-    nc.stackPrimarySizing === undefined &&
-    (layoutMode === 'HORIZONTAL' || layoutMode === 'VERTICAL')
+    nc.stackPrimarySizing === undefined && (layoutMode !== 'NONE' || nc.stackMode === 'GRID')
       ? 'HUG'
       : mapStackSizing(nc.stackPrimarySizing)
   return { layoutMode, primaryAxisSizing, counterAxisSizing: mapStackSizing(nc.stackCounterSizing) }
@@ -839,13 +840,18 @@ export function nodeChangeToProps(
   return Object.assign(props, { nodeType })
 }
 
-/** Graph creation takes the type separately, so it need not copy every field to remove it. */
+/**
+ * Graph creation takes the type separately, so it need not copy every field to remove it. A layer's
+ * cell names tracks of `parentGrid`, the grid its parent's record saves; `grid` is the layer's own.
+ */
 export function nodeChangeToLayer(
   record: NodeChange,
   blobs: Uint8Array[],
-  metadata: 'source' | 'occurrence' = 'source'
+  metadata: 'source' | 'occurrence' = 'source',
+  parentGrid?: SavedGrid
 ) {
   const nc = withFiniteNumbers(record)
+  const grid = savedGrid(nc)
   const nodeType = resolveNodeType(nc)
 
   const vectorAndStrokeProps = convertVectorAndStrokeProps(nc, blobs)
@@ -890,6 +896,8 @@ export function nodeChangeToLayer(
     horizontalConstraint: mapConstraint(nc.horizontalConstraint),
     verticalConstraint: mapConstraint(nc.verticalConstraint),
     ...convertLayoutProps(nc),
+    ...gridLayoutProps(nc, grid),
+    ...gridCellProps(nc, parentGrid),
     ...vectorAndStrokeProps,
     minWidth: minimumSizeDimension(nc.minSize, 'x'),
     maxWidth: maximumSizeDimension(nc.maxSize, 'x'),
@@ -945,7 +953,7 @@ export function nodeChangeToLayer(
       height: pluginBox.height
     }
   }
-  return { nodeType, props }
+  return { nodeType, props, grid }
 }
 
 const COMPONENT_PROP_TYPE_MAP: Record<string, ComponentPropertyType> = {
@@ -1258,35 +1266,6 @@ function extractSourceMetadata(nc: NodeChange, blobs: Uint8Array[]): SceneNode['
   }
 }
 
-export function sortChildren(
-  children: string[],
-  parentNc: NodeChange,
-  nodeMap: Map<string, NodeChange>
-): void {
-  // Always sort by parentIndex.position first (canonical tree order)
-  const stackMode = parentNc.stackMode as string | undefined
-  const isHorizontal = stackMode === 'HORIZONTAL'
-  const isVertical = stackMode === 'VERTICAL'
-
-  children.sort((a, b) => {
-    const aPos = nodeMap.get(a)?.parentIndex?.position ?? ''
-    const bPos = nodeMap.get(b)?.parentIndex?.position ?? ''
-    // Primary sort: parentIndex.position (exact tree order)
-    if (aPos < bPos) return -1
-    if (aPos > bPos) return 1
-
-    // Tiebreaker for auto-layout: sort by transform position
-    if (isHorizontal || isVertical) {
-      const axis = isHorizontal ? 'm02' : 'm12'
-      const aT = nodeMap.get(a)?.transform?.[axis] ?? 0
-      const bT = nodeMap.get(b)?.transform?.[axis] ?? 0
-      if (aT !== bT) return aT - bT
-    }
-
-    return 0
-  })
-}
-
 export const FIGMA_RAW_NODE_FIELD_KEYS = [
   'styleIdForFill',
   'styleIdForStrokeFill',
@@ -1337,12 +1316,18 @@ export const FIGMA_RAW_NODE_FIELD_KEYS = [
   'maxSize',
   'gridRows',
   'gridColumns',
+  'gridRowGap',
+  'gridColumnGap',
   'gridRowAnchor',
   'gridColumnAnchor',
+  'gridRowSpan',
+  'gridColumnSpan',
   'gridColumnsSizing',
   'gridRowsSizing',
   'gridChildVerticalAlign',
   'gridChildHorizontalAlign',
+  'gridAutoTracks',
+  'gridReflowEnabled',
   'textAutoResize',
   'textAlignHorizontal',
   'textAlignVertical',
