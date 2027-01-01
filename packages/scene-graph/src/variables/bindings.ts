@@ -70,9 +70,11 @@ export {
   withEffectBindingsShifted,
   type PaintBindingList
 } from './fields'
+export type { BoundSides } from '../bound-placement'
 import { appendAll } from '@open-pencil/std/arrays'
 export {
   BOUND_SIZE_TOLERANCE,
+  boundSides,
   boundSizeValue,
   isSizeField,
   keepingBoundStrokeWeight,

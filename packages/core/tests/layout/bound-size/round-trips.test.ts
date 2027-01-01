@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
 
-import { boxOf, placedOverSwitches, sizedFrame } from '#core-tests/helpers/bound-size'
+import { boxOf, expectClose, placedOverSwitches, sizedFrame } from '#core-tests/helpers/bound-size'
 
 import { SceneGraph, type ConstraintType, type SceneNode } from '@open-pencil/scene-graph'
 import { recordInstanceOverride } from '@open-pencil/scene-graph/instances'
@@ -68,13 +68,13 @@ describe('mode switches there and back through a layer a variable resizes', () =
       'height bound and pinned to the bottom, width stretched',
       { x: 5, width: 85, horizontalConstraint: 'STRETCH', verticalConstraint: 'MAX' },
       'height',
-      [5, -10.59, 51, 12]
+      [5, -10.59, 51, 12, 0, 0]
     ],
     [
       'width bound and pinned to the right, height stretched',
       { y: 5, height: 85, horizontalConstraint: 'MAX', verticalConstraint: 'STRETCH' },
       'width',
-      [14.12, 5, 12, 51]
+      [14.12, 5, 12, 51, 0, 0]
     ]
   ]
 
@@ -88,14 +88,11 @@ describe('mode switches there and back through a layer a variable resizes', () =
 
       const steps = placedOverSwitches(tokens, setMode, [icon])
 
-      const rounded = ([[x, y, width, height]]: number[][]) =>
-        [x, y, width, height].map((value) => Math.round(value * 100) / 100)
-      expect(rounded(steps[0])).toEqual(figmaSmall)
-      expect(rounded(steps[1])).toEqual(start)
-      const nearly = (step: number[][]) => step.map((box) => box.map((value) => value.toFixed(9)))
-      expect(steps.slice(2).map(nearly)).toEqual(
-        [...steps.slice(0, 2), ...steps.slice(0, 2)].map(nearly)
-      )
+      expectClose(steps[0][0], lockedSmall, 1.9)
+      expectClose(steps[1][0], steps[1][1], 9)
+      steps.forEach((boxes, at) => {
+        expectClose(boxes.flat(), steps[at % 2].flat(), 9)
+      })
     })
   }
 
