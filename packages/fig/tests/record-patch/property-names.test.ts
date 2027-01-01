@@ -44,6 +44,18 @@ describe('renaming the properties archive records name', () => {
     expect(result[4]).toBe(right)
   })
 
+  test('renames a property in the record the reader takes of two with one GUID', () => {
+    const naming = (id: number) => ({ componentPropRefs: [{ defID: guid(id) }] })
+    const [misplaced, current] = [record(3, 1, naming(10)), record(3, 2, naming(10))]
+    const result = patchFigRecords([...ARCHIVE, misplaced, current], {
+      records: [],
+      propertyRenames: [{ guid: guid(3), references: new Map([['1:10', guid(20)]]) }],
+      removed: [],
+      replaceVariables: false
+    })
+    expect(result.slice(3)).toEqual([record(3, 2, naming(20))])
+  })
+
   test('renames what an instance assigns apart from what it refers to', () => {
     const bindings = (reference: number, assignment: number) => ({
       componentPropRefs: [{ defID: guid(reference), componentPropNodeField: 'VISIBLE' }],
@@ -59,17 +71,5 @@ describe('renaming the properties archive records name', () => {
       replaceVariables: false
     })
     expect(result[3]).toEqual(record(3, 2, bindings(10, 20)))
-  })
-
-  test('renames a property in the record the reader takes of two with one GUID', () => {
-    const naming = (id: number) => ({ componentPropRefs: [{ defID: guid(id) }] })
-    const [misplaced, current] = [record(3, 1, naming(10)), record(3, 2, naming(10))]
-    const result = patchFigRecords([...ARCHIVE, misplaced, current], {
-      records: [],
-      propertyRenames: [{ guid: guid(3), references: new Map([['1:10', guid(20)]]) }],
-      removed: [],
-      replaceVariables: false
-    })
-    expect(result.slice(3)).toEqual([record(3, 2, naming(20))])
   })
 })

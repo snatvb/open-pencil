@@ -137,7 +137,7 @@ test('variants deleted from a set that goes too define their properties apart', 
 
 function moveToFirstPage(graph: SceneGraph) {
   const editor = openTestEditor({ graph })
-  editor.reorderChildWithUndo(named(graph, 'State=Shut').id, graph.getPages()[0].id, 0)
+  editor.reorderChildWithUndo(layerNamed(graph, 'State=Shut').id, graph.getPages()[0].id, 0)
   return editor
 }
 
@@ -149,7 +149,7 @@ test.each(OPENED)(
     const first = await exportFigFile(graph)
     const edited = await open(first)
     const editor = openTestEditor({ graph: edited })
-    editor.updateNodeWithUndo(named(edited, 'State=Shut').id, { opacity: 0.5 })
+    editor.updateNodeWithUndo(layerNamed(edited, 'State=Shut').id, { opacity: 0.5 })
     const second = await exportFigFile(edited)
     for (const bytes of [first, second]) {
       const reopened = await open(bytes)
@@ -254,7 +254,7 @@ test('a moved variant’s own reference names the GUID it defines', async () => 
 test('a variant that left a set whose variants define the property has a GUID of its own', async () => {
   const graph = latchDocument()
   openTestEditor({ graph }).reorderChildWithUndo(
-    named(graph, 'State=Open').id,
+    layerNamed(graph, 'State=Open').id,
     graph.getPages()[0].id,
     0
   )

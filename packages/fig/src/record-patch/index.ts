@@ -37,7 +37,7 @@ export {
 export { patchFigRecords, type FigRecordPatch } from './merge'
 export type { FigCitedRecords } from './cited'
 export type { FigRenumberedIds } from './entry'
-export { type FigPropertyRename, withRenamedProperties } from './property-names'
+export { type FigPropertyRename, renamedPropertyFields } from './property-names'
 export type { FigOverrideReset } from './reset'
 export { assertOpenableRecords } from './openable'
 export {

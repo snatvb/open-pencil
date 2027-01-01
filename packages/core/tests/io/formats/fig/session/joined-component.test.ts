@@ -91,7 +91,7 @@ const ontoPage = (name: string) => move(name, (graph) => graph.getPages()[0].id)
 
 const combine: Step = (graph) => {
   const editor = openTestEditor({ graph })
-  editor.select(['Lamp', 'Shade'].map((name) => named(graph, name).id))
+  editor.select(['Lamp', 'Shade'].map((name) => layerNamed(graph, name).id))
   editor.createComponentSetFromComponents()
 }
 
@@ -201,9 +201,9 @@ test.each(['patched', 'whole'])(
 test('a component that joins a set and is undone writes the records it had', async () => {
   const graph = await open(await exportFigFile(lampDocument()), 'all')
   fade('Shade')(graph)
-  const before = recordsOf(await exportFigFile(graph))
+  const before = await savedFigRecords(graph)
   const editor = openTestEditor({ graph })
-  editor.reorderChildWithUndo(named(graph, 'Lamp').id, named(graph, 'Latch').id, 0)
+  editor.reorderChildWithUndo(layerNamed(graph, 'Lamp').id, layerNamed(graph, 'Latch').id, 0)
   editor.undo.undo()
   expect(await savedFigRecords(graph)).toEqual(before)
 })

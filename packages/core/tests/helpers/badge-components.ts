@@ -1,7 +1,6 @@
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { expectDefined } from '@open-pencil/test-support/assert'
-
-import { named } from './fig/variant-properties'
+import { layerNamed } from '@open-pencil/test-support/traversal'
 
 interface Look {
   label: string
@@ -26,7 +25,7 @@ export function addBadge(
   names = { label: 'Label', dot: 'Dot', icon: 'Icon' }
 ): SceneNode {
   const page = graph.getPages()[0].id
-  const icon = named(graph, look.icon)
+  const icon = layerNamed(graph, look.icon)
   const id = (property: string) => `${name}:${property}`
   const badge = graph.createNode('COMPONENT', page, {
     name,

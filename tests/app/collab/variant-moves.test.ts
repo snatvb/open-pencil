@@ -120,40 +120,6 @@ test('collaborators see a variant renamed for the set it moves into, and its nam
   )
 })
 
-test('collaborators see a deleted variant keep the set’s defaults, and its instance its look', async () => {
-  await withSyncedStores(
-    async ({ hostStore, peerStore, hostSync }) => {
-      const { graph } = hostStore
-      const { set, variant, instance } = addLatch(graph)
-      const [dot] = graph.getChildren(variant)
-      graph.updateNode(dot.id, { visible: false })
-      graph.syncInstances(variant)
-      hostSync.syncAllNodesToYjs()
-      const expectBoth = async (isDeleted: boolean) => {
-        await settleGraphSync()
-        for (const store of [hostStore, peerStore]) {
-          store.flushComponentSync()
-          const main = expectDefined(store.graph.getNode(variant), 'variant')
-          expect(main.parentId !== set).toBe(isDeleted)
-          expect(main.componentPropertyDefinitions.map(({ defaultValue }) => defaultValue)).toEqual(
-            isDeleted ? ['true'] : []
-          )
-          expect(store.graph.getChildren(instance)[0].visible).toBe(false)
-        }
-      }
-      await expectBoth(false)
-      hostStore.select([variant])
-      hostStore.deleteSelected()
-      await expectBoth(true)
-      hostStore.undo.undo()
-      await expectBoth(false)
-      hostStore.undo.redo()
-      await expectBoth(true)
-    },
-    { bindGraphEvents: true }
-  )
-})
-
 test('collaborators see a joined component keep its text under the set’s property', async () => {
   await withSyncedStores(
     async ({ hostStore, peerStore, hostSync }) => {

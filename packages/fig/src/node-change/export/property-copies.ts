@@ -5,7 +5,7 @@ import {
   savedPropertyCopies,
   variantSet
 } from '#fig/document/component/links'
-import { uniqBy } from 'es-toolkit/array'
+import { partition, uniqBy } from 'es-toolkit/array'
 import { isEmptyObject } from 'es-toolkit/predicate'
 
 import type { GUID } from '@open-pencil/kiwi/fig'
@@ -76,14 +76,45 @@ function copiedProperty(
   )
 }
 
+function isInArchive(context: SceneNodeToKiwiContext, component: SceneNode): boolean {
+  const guid = context.nodeIdToGuid?.get(component.id)
+  return !!guid && context.recordOwners?.get(guidToString(guid)) === component.id
+}
+
+const formerIdHoldersByExport = new WeakMap<PropertyCopyGuids, Map<string, string>>()
+
+function formerIdHolders(context: SceneNodeToKiwiContext): Map<string, string> {
+  const known = formerIdHoldersByExport.get(context.propertyCopyGuids)
+  if (known) {
+    return known
+  }
+  const components = [...context.graph.getAllNodes()].filter(({ type }) => type === 'COMPONENT')
+  const [archived, added] = partition(components, (component) => isInArchive(context, component))
+  const holders = new Map<string, string>()
+  for (const component of [...archived, ...added]) {
+    for (const id of formerPropertyIds(component).keys()) {
+      if (!holders.has(id)) {
+        holders.set(id, component.id)
+      }
+    }
+  }
+  formerIdHoldersByExport.set(context.propertyCopyGuids, holders)
+  return holders
+}
+
 function reusableCopyGuid(
   context: SceneNodeToKiwiContext,
   component: SceneNode,
   propertyId: string
 ): GUID | undefined {
+  const former = formerPropertyIds(component)
   for (const [id, property] of keptPropertyCopies(component)) {
     const guid = parseGuidOrNull(id, { wholeParts: true })
-    if (guid && property === propertyId && !context.componentPropertyDefinitionsById.has(id)) {
+    const isTaken =
+      former.has(id) &&
+      (context.componentPropertyDefinitionsById.has(id) ||
+        formerIdHolders(context).get(id) !== component.id)
+    if (guid && property === propertyId && !isTaken) {
       return guid
     }
   }
@@ -160,11 +191,9 @@ function keepsArchivedNames(
   propertyId: string
 ): boolean {
   const writesLoneRecords = context.writeChildren === false
-  const guid = context.nodeIdToGuid?.get(component.id)
-  const isArchived = !!guid && context.recordOwners?.get(guidToString(guid)) === component.id
   const hasFileId = parseGuidOrNull(propertyId, { wholeParts: true }) !== null
   const isRenamed = context.isPropertyRenamed?.(component.id, propertyId) ?? false
-  return writesLoneRecords && isArchived && hasFileId && !isRenamed
+  return writesLoneRecords && isInArchive(context, component) && hasFileId && !isRenamed
 }
 
 function definesInFile(set: SceneNode, propertyId: string): boolean {

@@ -109,3 +109,16 @@ test.each(CASES)(
     await expectEachPropertyOnce(await exportFigFile(graph))
   }
 )
+
+test.each(LOADED)(
+  'a variant pasted into its own set repeats no property id when its properties were on the variants (%s)',
+  async (loaded) => {
+    const graph = await open(await fileFrom016(), loaded)
+    const editor = openTestEditor({ graph })
+    editor.select([dim(graph).id])
+    const { snapshot } = await editor.prepareCopy()
+    editor.select([layerNamed(graph, 'Lamp').id])
+    await editor.pasteSnapshot(expectDefined(snapshot, 'snapshot'))
+    await expectEachPropertyOnce(await exportFigFile(graph))
+  }
+)

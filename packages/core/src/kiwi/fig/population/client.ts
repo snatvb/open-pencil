@@ -327,6 +327,7 @@ export function createPopulationWorkerClient(
     // state where they met, and the instances it built from components edited since.
     edits.send(rebase.diverged)
     graph.runOutsideEdits(() => {
+      request.population.renameLoadedProperties()
       for (const id of rebase.staleInstances) graph.syncInstance(id)
     })
     request.end()

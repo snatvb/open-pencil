@@ -192,6 +192,7 @@ async function writeFigmaClipboardHTML(
   // One for every layer written, so an instance names the copy its variant's record defines.
   const gridTrackIds: GridTrackIds = new Map()
   const propertyCopyGuids: PropertyCopyGuids = new Map()
+  const gridTrackIds: GridTrackIds = new Map()
   const assignedGuidValues = new Set<string>()
   const blobs = new FigBlobTable()
   const variableIds = new Map<string, GUID>()

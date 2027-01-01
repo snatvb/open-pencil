@@ -2,9 +2,10 @@ import { uniq } from 'es-toolkit/array'
 
 import type { FigPropertyRename } from '@open-pencil/fig'
 import { type IsPropertyRenamed, writtenCopyNames } from '@open-pencil/fig/node-change'
+import type { GUID } from '@open-pencil/kiwi/fig'
 import { stringToGuid } from '@open-pencil/kiwi/fig/guid'
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
-import { ownLayers } from '@open-pencil/scene-graph/components'
+import { componentLayers } from '@open-pencil/scene-graph/components'
 
 import type { FigExportSetup } from '#core/io/formats/fig/export/setup'
 import { archiveBaseline, type ArchiveBaseline } from '#core/kiwi/fig/session/archive/changes'
@@ -59,21 +60,34 @@ export function archivePropertyRenames(graph: SceneGraph): IsPropertyRenamed {
   }
 }
 
+function writtenCopies(
+  { propertyCopyGuids, isPropertyRenamed }: FigExportSetup,
+  component: SceneNode
+): Map<string, GUID> {
+  const keepsItsOwn = (propertyId: string) =>
+    definesProperty(component, propertyId) && !isPropertyRenamed?.(component.id, propertyId)
+  return new Map(
+    [...(propertyCopyGuids.get(component.id) ?? [])].filter(([id]) => !keepsItsOwn(id))
+  )
+}
+
 /** An older OpenPencil named the set's GUID on instances in a variant, beside the variant's copy. */
 export function propertyRenames(
-  { graph, propertyCopyGuids }: Pick<FigExportSetup, 'graph' | 'propertyCopyGuids'>,
+  setup: FigExportSetup,
   guidByLayer: ReadonlyMap<string, string>
 ): FigPropertyRename[] {
+  const { graph } = setup
   const referenceNames = new Map<string, FigPropertyRename['references']>()
   const assignmentNames = new Map<string, FigPropertyRename['assignments']>()
   for (const id of archiveBaseline(graph)?.before.keys() ?? []) {
-    const component = graph.getNode(id)
-    const copyGuids = propertyCopyGuids.get(id)
-    if (!component || !copyGuids) {
+    const node = graph.getNode(id)
+    const component = node?.type === 'COMPONENT_SET' ? undefined : node
+    const copies = component ? writtenCopies(setup, component) : undefined
+    if (!component || !copies?.size) {
       continue
     }
-    const names = writtenCopyNames(component, copyGuids)
-    for (const layer of [component, ...ownLayers(graph, id)]) {
+    const names = writtenCopyNames(component, copies)
+    for (const layer of [component, ...componentLayers(graph, id)]) {
       referenceNames.set(layer.id, names)
     }
     for (const instance of graph.getInstances(id)) {

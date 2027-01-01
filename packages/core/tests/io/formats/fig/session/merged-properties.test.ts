@@ -3,13 +3,13 @@ import { afterEach, beforeAll, describe, expect, test } from 'bun:test'
 import { encodeArchive } from '#core-tests/helpers/fig/archive'
 import { definitionsOf, guidOf } from '#core-tests/helpers/fig/component-sets'
 import { brokenPropertyLinks } from '#core-tests/helpers/fig/property-links'
+import { savedFigRecords } from '#core-tests/helpers/fig/saved-records'
 import {
   asInstance,
   assignedGuids,
   copiesOf,
   lampDocument,
   lampSwitched,
-  named,
   recordNamed,
   recordsOf,
   referencedGuids,
@@ -22,6 +22,8 @@ import { parseFigBuffer } from '@open-pencil/fig'
 import { initCodec, type NodeChange } from '@open-pencil/kiwi/fig/codec'
 import type { SceneGraph } from '@open-pencil/scene-graph'
 import { expectDefined } from '@open-pencil/test-support/assert'
+import { openTestEditor } from '@open-pencil/test-support/editor'
+import { layerNamed } from '@open-pencil/test-support/traversal'
 
 import { releaseFigArchive } from '#core/kiwi/fig/session/archive/access'
 import { openTestEditor } from '@open-pencil/test-support/editor'
@@ -61,7 +63,7 @@ function streetDocument(): SceneGraph {
     componentPropertyValues: { Kind: 'Plain' }
   })
   const card = graph.createNode('COMPONENT', page, { name: 'Card', y: 1200 })
-  graph.createInstance(named(graph, 'Mode=Dim').id, card.id, { name: 'Lamp in card' })
+  graph.createInstance(layerNamed(graph, 'Mode=Dim').id, card.id, { name: 'Lamp in card' })
   const street = graph.createInstance(card.id, graph.getPages()[1].id, { name: 'Street' })
   const nested = asInstance(graph, street?.childIds[0] ?? '')
   nested.setProperties({ 'Glow#lamp:glow': false, 'Caption#lamp:caption': 'Street' })
@@ -69,8 +71,10 @@ function streetDocument(): SceneGraph {
 }
 
 function layerCalled(graph: SceneGraph, name: string) {
-  const { parentId } = named(graph, 'Dim glow')
-  return name === 'Dim' ? expectDefined(graph.getNode(parentId ?? ''), name) : named(graph, name)
+  const { parentId } = layerNamed(graph, 'Dim glow')
+  return name === 'Dim'
+    ? expectDefined(graph.getNode(parentId ?? ''), name)
+    : layerNamed(graph, name)
 }
 
 const moveTo =
@@ -78,7 +82,7 @@ const moveTo =
   (graph) => {
     openTestEditor({ graph }).reorderChildWithUndo(
       layerCalled(graph, name).id,
-      named(graph, parent).id,
+      layerNamed(graph, parent).id,
       0
     )
   }
@@ -87,7 +91,9 @@ const appendTo =
   (name: string, parent: string): Step =>
   (graph) => {
     const api = new FigmaAPI(graph)
-    api.wrapNode(named(graph, parent).id).appendChild(api.wrapNode(layerCalled(graph, name).id))
+    api
+      .wrapNode(layerNamed(graph, parent).id)
+      .appendChild(api.wrapNode(layerCalled(graph, name).id))
   }
 
 const ontoPage =
@@ -102,7 +108,7 @@ const ontoPage =
 
 const combine: Step = (graph) => {
   const editor = openTestEditor({ graph })
-  editor.select(['Mode=Bright', 'Mode=Dim'].map((name) => named(graph, name).id))
+  editor.select(['Mode=Bright', 'Mode=Dim'].map((name) => layerNamed(graph, name).id))
   editor.createComponentSetFromComponents()
 }
 
@@ -159,7 +165,7 @@ const propertyNames = (graph: SceneGraph) =>
     .toSorted()
 
 function nestedLamp(graph: SceneGraph) {
-  const [id] = named(graph, 'Street').childIds
+  const [id] = layerNamed(graph, 'Street').childIds
   const [glow, caption] = graph.getChildren(id)
   const shown = () => [glow.visible, caption.text]
   const before = shown()
@@ -196,7 +202,9 @@ for (const save of ['patched', 'whole'] as const) {
           graph = await open(bytes, pages)
         }
         expect(propertyNames(graph)).toEqual(names)
-        openTestEditor({ graph }).updateNodeWithUndo(named(graph, 'Dim glow').id, { opacity: 0.5 })
+        openTestEditor({ graph }).updateNodeWithUndo(layerNamed(graph, 'Dim glow').id, {
+          opacity: 0.5
+        })
         const saved = await exportFigFile(graph)
         expect(brokenLinks(saved)).toEqual([])
         expectWorking(await open(saved))
@@ -220,14 +228,14 @@ describe('a variant that was saved outside its set and returns', () => {
     const graph = await open(before, 'first-page')
     const editor = openTestEditor({ graph })
     const move = () =>
-      editor.reorderChildWithUndo(named(graph, 'Mode=Dim').id, named(graph, 'Lamp').id, 0)
+      editor.reorderChildWithUndo(layerNamed(graph, 'Mode=Dim').id, layerNamed(graph, 'Lamp').id, 0)
     return { graph, editor, before: recordsOf(before), move }
   }
 
   test('keeps the ids its layers and instances name, now linked to the set’s, as in Figma', async () => {
     const { graph, before, move } = await returned()
     move()
-    const after = recordsOf(await exportFigFile(graph))
+    const after = await savedFigRecords(graph)
     const idsOf = (records: NodeChange[]) =>
       copiesOf(recordNamed(records, 'Mode=Dim'))
         .map(({ id }) => guidOf(id))
@@ -260,12 +268,12 @@ async function lampSavedOutside() {
 }
 
 const twin: Step = (graph) => {
-  const dim = named(graph, 'Mode=Dim')
+  const dim = layerNamed(graph, 'Mode=Dim')
   graph.cloneTree(dim.id, dim.parentId ?? '', { name: 'Mode=Twin' })
 }
 
 const giveLampStars: Step = (graph) => {
-  const { id, componentPropertyDefinitions } = named(graph, 'Lamp')
+  const { id, componentPropertyDefinitions } = layerNamed(graph, 'Lamp')
   graph.updateNode(id, {
     componentPropertyDefinitions: [
       ...componentPropertyDefinitions,
@@ -296,14 +304,14 @@ for (const save of ['patched', 'whole'] as const) {
 test('a property added after a variant returns takes none of the ids it had outside', async () => {
   const source = lampDocument()
   openTestEditor({ graph: source }).reparentNodes(
-    [named(source, 'Mode=Dim').id],
+    [layerNamed(source, 'Mode=Dim').id],
     source.getPages()[0].id
   )
   const graph = await open(await exportFigFile(source))
   returnDim(graph)
   giveLampStars(graph)
   releaseFigArchive(graph)
-  expect(brokenPropertyLinks(recordsOf(await exportFigFile(graph)))).toEqual([])
+  expect(brokenPropertyLinks(await savedFigRecords(graph))).toEqual([])
 })
 
 test('an instance keeps a value nothing reads when its component returns under new ids', async () => {
@@ -316,6 +324,6 @@ test('an instance keeps a value nothing reads when its component returns under n
   const graph = await open(encodeArchive(parsed))
   twin(graph)
   returnDim(graph)
-  const records = recordsOf(await exportFigFile(graph))
+  const records = await savedFigRecords(graph)
   expect(assignedGuids(recordNamed(records, 'Desk'))).toContain('77:7')
 })

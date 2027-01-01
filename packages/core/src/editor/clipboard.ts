@@ -2,6 +2,12 @@ import { compact, isEmptyObject, isEqual, omit, omitBy, uniq } from 'es-toolkit'
 
 import { parseFigmaClipboard } from '@open-pencil/fig/clipboard'
 import { CommittedGraphEventError, type SceneGraph, type SceneNode } from '@open-pencil/scene-graph'
+import {
+  followFormerPropertyIds,
+  formerPropertyIds,
+  leavingSetChanges,
+  moveVariantPropertiesToSet
+} from '@open-pencil/scene-graph/components'
 import { attachedConnectors } from '@open-pencil/scene-graph/connectors'
 import { getNodeLocalMatrix } from '@open-pencil/scene-graph/coordinate'
 import {
@@ -86,6 +92,25 @@ function fillNestedInstances(graph: SceneGraph, instance: SceneNode): void {
   }
 }
 
+function bringSetProperties(graph: SceneGraph, pastedTrees: readonly PastedTree[]): void {
+  for (const { root, pastedIds } of pastedTrees) {
+    const setProperties = leavingSetChanges(graph, root)
+    const pastedId = pastedIds.get(root.id)
+    if (pastedId && !isEmptyObject(setProperties)) {
+      graph.updateNode(pastedId, setProperties)
+    }
+  }
+}
+
+function followRenamesSinceCopy(graph: SceneGraph, copied: readonly ClipboardNodeTree[]): void {
+  for (const component of copied.flatMap(clipboardLayers)) {
+    const live = component.type === 'COMPONENT' ? graph.getNode(component.id) : undefined
+    if (live) {
+      followFormerPropertyIds(graph, live, formerPropertyIds(component))
+    }
+  }
+}
+
 export function createClipboardActions(ctx: EditorContext) {
   /** Records layers already created as a paste of its own, selecting them. */
   function pushCreatedNodesUndo(created: string[], prevSelection: Set<string>, label = 'Paste') {
@@ -114,6 +139,11 @@ export function createClipboardActions(ctx: EditorContext) {
         options,
         sameDocument ? snapshot.shownCopies : null
       )
+      if (sameDocument) {
+        recordEdit(ctx, { label: 'Paste', selection: 'keep' }, () =>
+          followRenamesSinceCopy(ctx.graph, [...snapshot.componentDependencies, ...snapshot.nodes])
+        )
+      }
     })
     await fontActions.loadFontsForNodes(created)
   }
@@ -164,6 +194,7 @@ export function createClipboardActions(ctx: EditorContext) {
           }
           const created = operation.plan.rootIds
           if (created.length === 0) return null
+          moveVariantPropertiesToSet(ctx.graph, pasteTarget)
           if (pasteTarget !== requestedTarget) {
             stackAboveRequested(ctx.graph, created, requestedTarget)
           }
@@ -361,6 +392,9 @@ export function createClipboardActions(ctx: EditorContext) {
           created.push(pastedId)
         }
       }
+      if (sameDocument) {
+        bringSetProperties(ctx.graph, selectedTrees)
+      }
       // A copy's id is known once its instance is pasted, so a layer pasted before it that names
       // it, such as an instance of a component copied inside another instance, names it now.
       for (const [source, id, tree, scope] of pastedLayers) {
@@ -391,6 +425,7 @@ export function createClipboardActions(ctx: EditorContext) {
         keepPastedBoundPaints(ctx.graph, pastedIds, applied)
       }
       if (created.length === 0) return created
+      moveVariantPropertiesToSet(ctx.graph, pasteTarget)
       if (mainSafeTarget !== requestedBefore) {
         stackAboveRequested(ctx.graph, created, requestedTarget)
       }

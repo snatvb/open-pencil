@@ -20,7 +20,6 @@ import { layerNamed } from '@open-pencil/test-support/traversal'
 import { openTestEditor } from '@open-pencil/test-support/editor'
 import { captureClipboardSnapshot } from '#core/editor/clipboard/snapshot'
 
-
 function openLatch() {
   const graph = latchDocument()
   const page = graph.getPages()[0].id
@@ -36,7 +35,7 @@ function openLatch() {
   }).id
   const api = new FigmaAPI(graph)
   const editor = openTestEditor({ graph })
-  const uses = [named(graph, 'Here').id, named(graph, 'Use').id, cardUse.childIds[0]]
+  const uses = [layerNamed(graph, 'Here').id, layerNamed(graph, 'Use').id, cardUse.childIds[0]]
   return { graph, editor, api, page, set, shut, flow, uses }
 }
 

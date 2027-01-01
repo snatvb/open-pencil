@@ -72,6 +72,26 @@ test('dragging variants out of their set gives each its property, and undo takes
   expect(layers(editor.graph)).toEqual(after)
 })
 
+test('dragging a variant out shows the set’s default in it and its instance, and undo its own content', () => {
+  const { editor, page, drag, latch } = openLatch()
+  const { graph } = editor
+  const [, shut] = latch.variants
+  const [dot] = graph.getChildren(shut)
+  graph.updateNode(dot.id, { visible: false })
+  const instance = expectDefined(graph.createInstance(shut, page, { y: 400 }), 'instance')
+  const shown = () => {
+    editor.flushComponentSync()
+    return [dot, ...graph.getChildren(instance.id)].map(({ visible }) => visible)
+  }
+  expect(shown()).toEqual([false, false])
+  drag([shut], [170, 30], [170, 700])
+  expect(shown()).toEqual([true, true])
+  editor.undoAction()
+  expect(shown()).toEqual([false, false])
+  editor.redoAction()
+  expect(shown()).toEqual([true, true])
+})
+
 test('dragging variants of two sets into one of them links them to that set’s property', () => {
   const { editor, drag, latch, other, parentOf, definedBy } = openLatch()
   const before = layers(editor.graph)

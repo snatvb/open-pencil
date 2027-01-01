@@ -1,12 +1,21 @@
-import { describe, expect, test } from 'bun:test'
+import { beforeAll, describe, expect, test } from 'bun:test'
 
 import { addBadge, addIcons, FANCY, PLAIN } from '#core-tests/helpers/badge-components'
-import { asInstance, named } from '#core-tests/helpers/fig/variant-properties'
+import { asInstance } from '#core-tests/helpers/fig/variant-properties'
 
+import type { Editor } from '@open-pencil/core'
+import { initCodec } from '@open-pencil/kiwi/fig/codec'
 import { SceneGraph } from '@open-pencil/scene-graph'
 import { openTestEditor } from '@open-pencil/test-support/editor'
 import { expectDefined } from '@open-pencil/test-support/assert'
+import { openTestEditor } from '@open-pencil/test-support/editor'
+import { layerNamed } from '@open-pencil/test-support/traversal'
 
+beforeAll(initCodec)
+
+type Copied = Awaited<ReturnType<Editor['prepareCopy']>>
+
+const layersOf = (graph: SceneGraph) => structuredClone(new Map(graph.nodes))
 
 const EDITED = 'Sun shape edited'
 
@@ -19,7 +28,7 @@ function badgeDocument(fancyNames?: { label: string; dot: string; icon: string }
     addBadge(graph, 'Plain', PLAIN),
     addBadge(graph, 'Fancy', FANCY, fancyNames)
   ]
-  const [shape] = graph.getChildren(named(graph, 'Fancy icon').id)
+  const [shape] = graph.getChildren(layerNamed(graph, 'Fancy icon').id)
   editor.updateNodeWithUndo(shape.id, { opacity: 0.5, name: EDITED })
   for (const { id, name, componentPropertyDefinitions } of [plain, fancy]) {
     const label = componentPropertyDefinitions.at(0)
@@ -31,7 +40,7 @@ function badgeDocument(fancyNames?: { label: string; dot: string; icon: string }
     asInstance(graph, own.id).setProperties({ [`${label?.name}#${label?.id}`]: 'Mine' })
   }
   const look = (name: string) => {
-    const [label, dot, icon] = graph.getChildren(named(graph, name).id)
+    const [label, dot, icon] = graph.getChildren(layerNamed(graph, name).id)
     const [glyph] = graph.getChildren(icon.id)
     return [label.text, dot.visible, glyph.name, glyph.opacity]
   }
@@ -47,7 +56,7 @@ function badgeDocument(fancyNames?: { label: string; dot: string; icon: string }
       .componentPropertyDefinitions.filter(({ type }) => type !== 'VARIANT')
       .map(({ name, defaultValue }) => [name, graph.getNode(defaultValue)?.name ?? defaultValue])
   const combine = (...order: string[]) => {
-    editor.select(order.map((name) => named(graph, name).id))
+    editor.select(order.map((name) => layerNamed(graph, name).id))
     editor.createComponentSetFromComponents()
     editor.flushComponentSync()
   }
@@ -100,14 +109,13 @@ describe('components with the same properties and other content', () => {
 
   test('undo and redo of the combine restore every layer', () => {
     const { graph, editor, combine } = badgeDocument()
-    const layers = () => structuredClone(new Map(graph.nodes))
-    const before = layers()
+    const before = layersOf(graph)
     combine('Plain', 'Fancy')
-    const combined = layers()
+    const combined = layersOf(graph)
     editor.undoAction()
-    expect(layers()).toEqual(before)
+    expect(layersOf(graph)).toEqual(before)
     editor.redoAction()
-    expect(layers()).toEqual(combined)
+    expect(layersOf(graph)).toEqual(combined)
   })
 
   test('a component that joins a set keeps its content, and the set its defaults', () => {
@@ -160,7 +168,7 @@ describe('components with the same properties and other content', () => {
     combine('Plain', 'Fancy')
     const [label, dot, icon] = setOf().componentPropertyDefinitions.map(({ id }) => id)
     for (const name of ['Plain default', 'Fancy default', 'Plain own', 'Fancy own']) {
-      const instance = asInstance(graph, named(graph, name).id)
+      const instance = asInstance(graph, layerNamed(graph, name).id)
       for (const [on, moon] of [
         [true, 'Moon'],
         [false, 'Sun']
@@ -168,32 +176,152 @@ describe('components with the same properties and other content', () => {
         instance.setProperties({
           [`Label#${label}`]: 'New',
           [`Dot#${dot}`]: on,
-          [`Icon#${icon}`]: named(graph, moon).id
+          [`Icon#${icon}`]: layerNamed(graph, moon).id
         })
         expect(look(name).slice(0, 3)).toEqual(['New', on, `${moon} shape`])
       }
     }
   })
 
-  test('one that leaves the set keeps its content as its own defaults', () => {
-    const { page, editor, fancy, graph, combine, looks, shared } = badgeDocument()
+  test('one that leaves the set takes its defaults, and keeps an edit made outside when it returns, as in Figma', () => {
+    const { graph, page, editor, fancy, combine, look, looks, shared } = badgeDocument()
     combine('Plain', 'Fancy')
     const set = fancy.parentId ?? ''
-    editor.reorderChildWithUndo(fancy.id, page, 0)
-    editor.flushComponentSync()
-    expect(looks()).toEqual(LOOKS)
-    expect(
-      fancy.componentPropertyDefinitions.map(({ name, defaultValue }) => [
-        name,
-        graph.getNode(defaultValue)?.name ?? defaultValue
-      ])
-    ).toEqual(FANCY_DEFAULTS)
-    editor.reorderChildWithUndo(fancy.id, set, 1)
-    editor.flushComponentSync()
+    const left = { ...LOOKS, Fancy: PLAIN_LOOK, 'Fancy default': PLAIN_LOOK }
+    const move = (parentId: string, index: number) => {
+      editor.reorderChildWithUndo(fancy.id, parentId, index)
+      editor.flushComponentSync()
+    }
+    move(page, 0)
+    expect(looks()).toEqual({ ...left, 'Fancy own': ['Mine', ...PLAIN_LOOK.slice(1)] })
+    const [label] = graph.getChildren(fancy.id)
+    editor.updateNodeWithUndo(label.id, { text: 'Edited' })
+    move(set, 1)
     expect(shared()).toEqual(PLAIN_DEFAULTS)
-    expect(looks()).toEqual(LOOKS)
+    expect(['Fancy', 'Fancy default', 'Fancy own'].map((name) => look(name)[0])).toEqual([
+      'Edited',
+      'Edited',
+      'Mine'
+    ])
+    move(page, 0)
+    expect(look('Fancy default')).toEqual(PLAIN_LOOK)
   })
+
+  test.each([
+    [
+      'from this app',
+      (editor: Editor, { snapshot }: Copied) =>
+        editor.pasteSnapshot(expectDefined(snapshot, 'snapshot'))
+    ],
+    ['as Figma copies it', (editor: Editor, { html }: Copied) => editor.pasteFromHTML(html)]
+  ])(
+    'a component pasted into the set %s shares its properties and keeps its content',
+    async (_from, paste) => {
+      const { graph, page, editor, combine, look, shared, setOf } = badgeDocument()
+      const extra = addBadge(graph, 'Extra', FANCY)
+      editor.select([extra.id])
+      const copied = await editor.prepareCopy()
+      combine('Plain', 'Fancy')
+      editor.select([setOf().id])
+      const before = layersOf(graph)
+      await paste(editor, copied)
+      const after = layersOf(graph)
+      const [pasted] = [...editor.state.selectedIds]
+      expect(graph.getNode(pasted)).toMatchObject({
+        type: 'COMPONENT',
+        parentId: setOf().id,
+        componentPropertyDefinitions: []
+      })
+      expect(shared()).toEqual(PLAIN_DEFAULTS)
+      editor.undoAction()
+      expect(layersOf(graph)).toEqual(before)
+      editor.redoAction()
+      expect(layersOf(graph)).toEqual(after)
+      graph.createInstance(pasted, page, { name: 'Pasted use' })
+      expect(look('Pasted use')).toEqual(['Fancy', true, 'Sun shape', 1])
+      const label = setOf().componentPropertyDefinitions[0].id
+      asInstance(graph, layerNamed(graph, 'Pasted use').id).setProperties({
+        [`Label#${label}`]: 'New'
+      })
+      expect(look('Pasted use')[0]).toBe('New')
+    }
+  )
+
+  test.each(['copied', 'cut'])(
+    'a variant %s from one set and pasted into another brings the properties it lacks',
+    async (taken) => {
+      const { graph, page, editor, fancy, combine, look } = badgeDocument()
+      combine('Plain', 'Fancy')
+      const other = graph.createNode('COMPONENT_SET', page, {
+        name: 'Others',
+        componentPropertyDefinitions: [
+          { id: 'other:label', name: 'Label', type: 'TEXT', defaultValue: 'Other' }
+        ]
+      })
+      editor.select([fancy.id])
+      const { snapshot } = await editor.prepareCopy()
+      if (taken === 'cut') {
+        editor.deleteSelected()
+      }
+      editor.flushComponentSync()
+      editor.select([other.id])
+      const before = layersOf(graph)
+      await editor.pasteSnapshot(expectDefined(snapshot, 'snapshot'))
+      const [pasted] = [...editor.state.selectedIds]
+      expect(graph.getNode(pasted)).toMatchObject({
+        parentId: other.id,
+        componentPropertyDefinitions: []
+      })
+      const definitions = other.componentPropertyDefinitions
+      expect(definitions.map(({ name, defaultValue }) => [name, defaultValue])).toEqual([
+        ['Label', 'Other'],
+        ['Dot', 'false'],
+        ['Icon', layerNamed(graph, 'Moon').id]
+      ])
+      graph.createInstance(pasted, page, { name: 'Pasted use' })
+      expect(look('Pasted use')).toEqual(FANCY_LOOK)
+      const [label, dot, icon] = definitions.map(({ id, name }) => `${name}#${id}`)
+      const instance = asInstance(graph, layerNamed(graph, 'Pasted use').id)
+      instance.setProperties({ [label]: 'New', [dot]: false, [icon]: layerNamed(graph, 'Moon').id })
+      expect(look('Pasted use').slice(0, 3)).toEqual(['New', false, 'Moon shape'])
+      graph.deleteNode(instance.id)
+      editor.undoAction()
+      expect(layersOf(graph)).toEqual(before)
+    }
+  )
 })
+
+test.each([
+  ['combined', ['Fancy own']],
+  ['combined', ['Fancy', 'Fancy own']],
+  ['taken apart again by undo', ['Fancy own']],
+  ['taken apart again by undo', ['Fancy', 'Fancy own']]
+])(
+  'an instance copied before its component is %s pastes with its value (%j)',
+  async (what, copied) => {
+    const { graph, editor, combine } = badgeDocument()
+    if (what !== 'combined') {
+      combine('Plain', 'Fancy')
+    }
+    editor.select(copied.map((name) => layerNamed(graph, name).id))
+    const { snapshot } = await editor.prepareCopy()
+    if (what === 'combined') {
+      combine('Plain', 'Fancy')
+    } else {
+      editor.undoAction()
+    }
+    const before = layersOf(graph)
+    await editor.pasteSnapshot(expectDefined(snapshot, 'snapshot'))
+    const pasted = expectDefined(
+      [...editor.state.selectedIds].find((id) => graph.getNode(id)?.name === 'Fancy own'),
+      'pasted'
+    )
+    const [label] = Object.values(asInstance(graph, pasted).componentProperties)
+    expect(label.value).toBe('Mine')
+    editor.undoAction()
+    expect(layersOf(graph)).toEqual(before)
+  }
+)
 
 describe('components with nearly the same properties', () => {
   test('names that differ in case are two properties', () => {
@@ -213,7 +341,9 @@ describe('components with nearly the same properties', () => {
     expect(shared()).toEqual([...PLAIN_DEFAULTS, ['Dot2', 'Fancy'], ['Shown', 'true']])
     expect(looks()).toEqual(LOOKS)
     const { id } = setOf().componentPropertyDefinitions[3]
-    asInstance(graph, named(graph, 'Fancy default').id).setProperties({ [`Dot2#${id}`]: 'Two' })
+    asInstance(graph, layerNamed(graph, 'Fancy default').id).setProperties({
+      [`Dot2#${id}`]: 'Two'
+    })
     expect(look('Fancy default')).toEqual(['Two', ...FANCY_LOOK.slice(1)])
   })
 
@@ -227,10 +357,8 @@ describe('components with nearly the same properties', () => {
     combine('Plain', 'Fancy', 'Extra')
     expect(shared()).toEqual([...PLAIN_DEFAULTS, ['Dot2', 'Fancy'], ['Shown', 'true']])
     editor.undoAction()
-    expect(named(graph, 'Extra').componentPropertyDefinitions.map(({ name }) => name)).toEqual([
-      'Dot',
-      'Shown',
-      'Icon'
-    ])
+    expect(layerNamed(graph, 'Extra').componentPropertyDefinitions.map(({ name }) => name)).toEqual(
+      ['Dot', 'Shown', 'Icon']
+    )
   })
 })

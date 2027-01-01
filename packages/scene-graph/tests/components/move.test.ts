@@ -313,6 +313,30 @@ test('the second of two properties of one name in a component gets a name of its
   expect(names).toEqual(['Dot', 'Dot2', 'State'])
 })
 
+test('layers an instance keeps in its own slot follow the set’s property', () => {
+  const { graph, page, setWith } = document()
+  const { set } = setWith(definition('set:label', 'Label', 'TEXT', 'Set'), state)
+  const card = graph.createNode('COMPONENT', page, {
+    componentPropertyDefinitions: [
+      definition('card:label', 'Label', 'TEXT', 'Card'),
+      definition('card:body', 'Body', 'SLOT', '')
+    ]
+  })
+  const slot = graph.createNode('FRAME', card.id, {
+    componentPropertyReferences: [{ propertyId: 'card:body', field: 'SLOT_CONTENT' }]
+  })
+  graph.createNode('TEXT', slot.id, {
+    componentPropertyReferences: [{ propertyId: 'card:label', field: 'TEXT' }]
+  })
+  const placed = expectDefined(
+    graph.createInstance(card.id, page, { componentPropertyAssignments: { 'card:body': '' } }),
+    'instance'
+  )
+  moveLayers(graph, [card.id], set)
+  const [text] = graph.getChildren(graph.getChildren(placed.id)[0].id)
+  expect(text.componentPropertyReferences).toEqual([{ propertyId: 'set:label', field: 'TEXT' }])
+})
+
 test('a joining component’s behaviour binds the property the set has', () => {
   const { graph, setWith, light } = lightDocument()
   const { set } = setWith(definition('set:label', 'Label', 'TEXT', 'Set'), state)
@@ -327,45 +351,165 @@ test('a joining component’s behaviour binds the property the set has', () => {
   })
 })
 
-test('a numbered name skips one the joining component has', () => {
+type Own = [name: string, type: 'BOOLEAN' | 'TEXT'][]
+
+function joinEmptySet(components: Own[], at: 'once' | 'one by one') {
   const { graph, page, setWith } = document()
-  const { set } = setWith(boolean('dot', 'Dot'), state)
-  const joining = graph.createNode('COMPONENT', page, {
-    componentPropertyDefinitions: [
-      definition('text', 'Dot', 'TEXT', ''),
-      definition('second', 'Dot2', 'TEXT', '')
-    ]
+  const { set } = setWith(state)
+  const ids = components.map((own, index) => {
+    const component = graph.createNode('COMPONENT', page, {
+      componentPropertyDefinitions: own.map(([name, type], place) =>
+        definition(`${index}:${place}`, name, type, '')
+      )
+    })
+    for (const { id } of component.componentPropertyDefinitions) {
+      graph.createNode('FRAME', component.id, {
+        componentPropertyReferences: [{ propertyId: id, field: 'VISIBLE' }]
+      })
+    }
+    return component.id
   })
-  moveLayers(graph, [joining.id], set)
-  expect(graph.getNode(set)?.componentPropertyDefinitions.map(({ name }) => name)).toEqual([
-    'Dot',
-    'Dot3',
-    'Dot2',
-    'State'
+  const moves = at === 'once' ? [ids] : ids.map((id) => [id])
+  moves.forEach((moved) => moveLayers(graph, moved, set))
+  const properties = expectDefined(graph.getNode(set), 'set').componentPropertyDefinitions
+  const nameOf = new Map(properties.map(({ id, name }) => [id, name]))
+  return {
+    names: properties.flatMap(({ name, type }) => (type === 'VARIANT' ? [] : [name])),
+    last: graph
+      .getChildren(ids.at(-1) ?? '')
+      .map((layer) => nameOf.get(layer.componentPropertyReferences[0].propertyId))
+  }
+}
+
+test.each<[string, Own, Own, string[]]>([
+  [
+    'Row and Row1',
+    [
+      ['Row', 'BOOLEAN'],
+      ['Row1', 'TEXT']
+    ],
+    [['Row', 'TEXT']],
+    ['Row2']
+  ],
+  [
+    'Row and Row2',
+    [
+      ['Row', 'BOOLEAN'],
+      ['Row2', 'TEXT']
+    ],
+    [['Row', 'TEXT']],
+    ['Row3']
+  ],
+  [
+    'Row and Row7',
+    [
+      ['Row', 'BOOLEAN'],
+      ['Row7', 'TEXT']
+    ],
+    [['Row', 'TEXT']],
+    ['Row8']
+  ],
+  [
+    'Row and “Row 7”',
+    [
+      ['Row', 'BOOLEAN'],
+      ['Row 7', 'TEXT']
+    ],
+    [['Row', 'TEXT']],
+    ['Row2']
+  ],
+  [
+    'Row and row9',
+    [
+      ['Row', 'BOOLEAN'],
+      ['row9', 'TEXT']
+    ],
+    [['Row', 'TEXT']],
+    ['Row2']
+  ],
+  ['Row2', [['Row2', 'BOOLEAN']], [['Row2', 'TEXT']], ['Row3']],
+  ['7', [['7', 'BOOLEAN']], [['7', 'TEXT']], ['8']],
+  [
+    'Row',
+    [['Row', 'BOOLEAN']],
+    [
+      ['Row5', 'TEXT'],
+      ['Row', 'TEXT']
+    ],
+    ['Row5', 'Row6']
+  ],
+  [
+    'Row and Row2 of the other types',
+    [
+      ['Row', 'BOOLEAN'],
+      ['Row2', 'TEXT']
+    ],
+    [
+      ['Row', 'TEXT'],
+      ['Row2', 'BOOLEAN']
+    ],
+    ['Row3', 'Row4']
+  ],
+  [
+    'Row and the same Row2',
+    [
+      ['Row', 'BOOLEAN'],
+      ['Row2', 'TEXT']
+    ],
+    [
+      ['Row', 'TEXT'],
+      ['Row2', 'TEXT']
+    ],
+    ['Row3', 'Row2']
+  ]
+])(
+  'a name taken by another type is numbered past the highest, as in Figma: %s',
+  (_set, first, own, last) => {
+    expect(joinEmptySet([first, own], 'once').last).toEqual(last)
+    expect(joinEmptySet([first, own], 'one by one').last).toEqual(last)
+  }
+)
+
+test.each([
+  ['at once share the numbered property', 'once', ['Row', 'Row2'], 'Row2'],
+  ['one by one get a number each', 'one by one', ['Row', 'Row2', 'Row3'], 'Row3']
+] as const)(
+  'components of the same second type that join %s, as in Figma',
+  (_how, at, names, last) => {
+    const row = (type: 'BOOLEAN' | 'TEXT'): Own => [['Row', type]]
+    expect(joinEmptySet([row('BOOLEAN'), row('TEXT'), row('TEXT')], at)).toEqual({
+      names: [...names],
+      last: [last]
+    })
+  }
+)
+
+test('two properties of one component never become one of the set', () => {
+  const own: Own = [
+    ['Row', 'BOOLEAN'],
+    ['Row2', 'BOOLEAN']
+  ]
+  expect(joinEmptySet([[['Row', 'TEXT']], own], 'once').last).toEqual(['Row3', 'Row2'])
+  expect(joinEmptySet([[['Row', 'TEXT']], [['Row', 'BOOLEAN']], own], 'once').last).toEqual([
+    'Row2',
+    'Row3'
   ])
+  const twice: Own = [
+    ['Row', 'BOOLEAN'],
+    ['Row', 'BOOLEAN']
+  ]
+  expect(joinEmptySet([[['Row', 'TEXT']], twice], 'once').last).toEqual(['Row2', 'Row3'])
 })
 
-test('a component joining later shares the numbered property of its type', () => {
-  const { graph, page, setWith, definedBy } = document()
-  const { set } = setWith(boolean('dot', 'Dot'), state)
-  const texts = ['first', 'second'].map((id) => {
-    const joining = graph.createNode('COMPONENT', page, {
-      componentPropertyDefinitions: [definition(id, 'Dot', 'TEXT', id)]
-    })
-    graph.createNode('TEXT', joining.id, {
-      text: id,
-      componentPropertyReferences: [{ propertyId: id, field: 'TEXT' }]
-    })
-    moveLayers(graph, [joining.id], set)
-    return graph.getChildren(joining.id)[0]
+test('a boolean named like a variant property keeps its name, as in Figma', () => {
+  const { graph, page, setWith } = document()
+  const { set } = setWith(state)
+  const joining = graph.createNode('COMPONENT', page, {
+    componentPropertyDefinitions: [boolean('own', 'State')]
   })
+  moveLayers(graph, [joining.id], set)
   const names = graph.getNode(set)?.componentPropertyDefinitions.map(({ name }) => name)
-  expect(names).toEqual(['Dot', 'Dot2', 'State'])
-  const numbered = definedBy(set)?.[1]
-  expect(texts.every((text) => text.componentPropertyReferences[0].propertyId === numbered)).toBe(
-    true
-  )
-  expect(texts.map(({ text }) => text)).toEqual(['first', 'second'])
+  expect(names).toEqual(['State', 'State'])
 })
 
 test.each([

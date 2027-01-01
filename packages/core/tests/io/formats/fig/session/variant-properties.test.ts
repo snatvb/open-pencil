@@ -66,7 +66,7 @@ function deleteDim(graph: SceneGraph) {
 
 function moveDim(graph: SceneGraph, parentId: string) {
   const editor = openTestEditor({ graph })
-  editor.reorderChildWithUndo(named(graph, 'Mode=Dim').id, parentId, 0)
+  editor.reorderChildWithUndo(layerNamed(graph, 'Mode=Dim').id, parentId, 0)
   return editor
 }
 
@@ -442,7 +442,7 @@ test.each(['all', 'first-page'] as const)(
     moveDim(graph, post.id)
     const saved = await exportFigFile(graph)
     const reopened = await open(saved)
-    const captions = named(reopened, 'Post').componentPropertyDefinitions.filter(
+    const captions = layerNamed(reopened, 'Post').componentPropertyDefinitions.filter(
       ({ name }) => name === 'Caption'
     )
     expect(captions).toMatchObject([{ defaultValue: 'Post' }])

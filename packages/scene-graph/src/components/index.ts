@@ -1,8 +1,11 @@
+export * from './defaults'
+export { installTextFitter } from './text-fitter'
 export * from './join'
 export * from './move'
 export * from './owner'
 export * from './properties'
-export { formerPropertyIds } from './rename'
+export { followFormerPropertyIds, formerPropertyIds, trackPropertyRenames } from './rename'
+export * from './swap-value'
 export * from './variants'
 export {
   exposableInstances,

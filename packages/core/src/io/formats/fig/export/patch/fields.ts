@@ -233,9 +233,10 @@ export async function narrowToChangedFields(
       records.push(record)
       continue
     }
-    const renamed = id ? renames.get(id) : undefined
+    const rename = id ? renames.get(id) : undefined
     const before = withoutOlderExportData(saved)
-    const changed = changedFields(renamed ? withRenamedProperties(before, renamed) : before, record)
+    const renamed = rename ? renamedPropertyFields(before, rename) : {}
+    const changed = changedFields(before, record, renamed)
     if (changed) fields.push(changed)
     // A variable the patch leaves out is dropped when variables are replaced, so it stays listed.
     else if (record.type && VARIABLE_TYPES.has(record.type))

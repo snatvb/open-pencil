@@ -1,3 +1,4 @@
+import { noop } from 'es-toolkit/function'
 import * as v from 'valibot'
 
 import { readBehaviour, renameBehaviourProperties, withBehaviour } from '../behaviours/model'
@@ -11,7 +12,7 @@ import {
   setInstanceOverride
 } from '../instances/overrides'
 import type { SceneNode } from '../types'
-import { ownLayers } from './owner'
+import { componentLayers } from './defaults'
 
 type PropertyIdRenames = ReadonlyMap<string, string>
 
@@ -96,19 +97,19 @@ function renameAssignmentOverrides(
   graph.updateNode(owner.id, { instanceOverrides: owner.instanceOverrides })
 }
 
-export function renameComponentProperties(
+function renamePropertyUses(
   graph: SceneGraph,
   component: SceneNode,
   renames: PropertyIdRenames
 ): void {
-  for (const layer of [component, ...ownLayers(graph, component.id)]) {
+  for (const layer of [component, ...componentLayers(graph, component.id)]) {
     renameReferences(graph, layer, renames)
   }
   for (const instance of graph.getInstances(component.id)) {
     renameAssignments(graph, instance, renames)
     renameAssignmentOverrides(graph, instance, renames)
     graph.applyComponentDerivedDuring(() => {
-      for (const layer of ownLayers(graph, instance.id)) {
+      for (const layer of componentLayers(graph, instance.id)) {
         renameReferences(graph, layer, renames)
       }
     })
@@ -118,5 +119,53 @@ export function renameComponentProperties(
     const renamed = renameBehaviourProperties(behaviour, (id) => renames.get(id) ?? id)
     graph.updateNode(component.id, { pluginData: withBehaviour(component, renamed) })
   }
+}
+
+export function renameComponentProperties(
+  graph: SceneGraph,
+  component: SceneNode,
+  renames: PropertyIdRenames
+): void {
+  renamePropertyUses(graph, component, renames)
   keepFormerIds(graph, component, renames)
+}
+
+export function followFormerPropertyIds(
+  graph: SceneGraph,
+  component: SceneNode,
+  previous: PropertyIdRenames
+): PropertyIdRenames {
+  const current = formerPropertyIds(component)
+  const renames = new Map(
+    [...previous.keys(), ...current.keys()]
+      .map((id) => [previous.get(id) ?? id, current.get(id) ?? id] as const)
+      .filter(([from, to]) => from !== to)
+  )
+  if (renames.size > 0) {
+    renamePropertyUses(graph, component, renames)
+  }
+  return renames
+}
+
+export function trackPropertyRenames(graph: SceneGraph) {
+  const idsAtStart = new Map<string, Map<string, string>>()
+  const stop = graph.observeNodeChanges({
+    before: (node) => {
+      if (node.type === 'COMPONENT' && !idsAtStart.has(node.id)) {
+        idsAtStart.set(node.id, formerPropertyIds(node))
+      }
+    },
+    created: noop
+  })
+  return {
+    stop,
+    renameUses: (): void => {
+      for (const [id, previousIds] of idsAtStart) {
+        const component = graph.getNode(id)
+        if (component) {
+          followFormerPropertyIds(graph, component, previousIds)
+        }
+      }
+    }
+  }
 }

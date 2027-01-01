@@ -1,6 +1,8 @@
 // The room's changes reaching this peer's graph and images.
 import type * as Y from 'yjs'
 
+import { trackPropertyRenames } from '@open-pencil/scene-graph/components'
+
 import type { CollabEditor } from './editor'
 import { observeEditedLayers } from './file-pages'
 import { migrateRoomInstanceLayers } from './instance-layers'
@@ -37,6 +39,7 @@ export function registerYjsObservers({
     if (getSuppressYjsEvents()) return
     setSuppressGraphSync(true)
     let legacy = false
+    const propertyRenames = trackPropertyRenames(editor.graph)
     try {
       // A collaborator's change is never an edit in progress here, such as an agent's, and it
       // carries what its edit derived, such as the layers instances gained from a component.
@@ -45,7 +48,13 @@ export function registerYjsObservers({
     } catch (error) {
       logCollabSyncError('Failed to apply remote graph changes', error)
     } finally {
+      propertyRenames.stop()
       setSuppressGraphSync(false)
+    }
+    try {
+      editor.graph.runOutsideEdits(propertyRenames.renameUses)
+    } catch (error) {
+      logCollabSyncError('Failed to rename properties of instances the room lacks', error)
     }
     if (!legacy) return
     // Converting them is this peer's edit, which reaches the room.

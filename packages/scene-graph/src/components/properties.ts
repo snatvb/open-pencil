@@ -10,7 +10,6 @@ import type {
   ComponentPropertyReferenceField,
   SceneNode
 } from '../types'
-import { isVariantProperty, withAddedProperties } from './definitions'
 import { resolveComponentPropertyValue } from './swap-value'
 
 export interface ComponentPropertyTarget {
