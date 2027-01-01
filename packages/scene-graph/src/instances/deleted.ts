@@ -6,17 +6,32 @@ import type { SceneNode } from '../types'
 
 /**
  * The main components and sets inside layers about to be deleted that an instance outside them
- * still uses, and so stay as Figma keeps them. A set counts whole. `goingIds` names the layers
- * that go where not everything inside the roots does.
+ * still uses, on a page not loaded yet too, and so stay as Figma keeps them. A set counts whole.
+ * `goingIds` names the layers that go where not everything inside the roots does.
  */
 export function usedMainComponents(
   graph: SceneGraph,
   rootIds: readonly string[],
   goingIds?: ReadonlySet<string>
 ): SceneNode[] {
+  return componentsUsedOutside(
+    graph,
+    rootIds,
+    (id) => graph.isNeededByUnloadedLayers(id),
+    goingIds
+  )
+}
+
+function componentsUsedOutside(
+  graph: SceneGraph,
+  rootIds: readonly string[],
+  isUsedElsewhere: (componentId: string) => boolean = () => false,
+  goingIds?: ReadonlySet<string>
+): SceneNode[] {
   const subtree = (id: string): string[] => subtreeIds(graph, id)
   const deleted = new Set(goingIds ?? rootIds.flatMap(subtree))
   const usedOutside = (component: SceneNode): boolean =>
+    isUsedElsewhere(component.id) ||
     [...(graph.instanceIndex.get(component.id) ?? [])].some(
       (id) => graph.getNode(id) !== undefined && !deleted.has(id)
     )
@@ -75,7 +90,7 @@ export function unusedKeptComponents(
   )
   // A component used by a layer nested in it is written whole, instances of others among it.
   for (;;) {
-    const used = usedMainComponents(graph, [...unused]).flatMap(
+    const used = componentsUsedOutside(graph, [...unused]).flatMap(
       (node) => graph.closest(node.id, (each) => unused.has(each.id))?.id ?? []
     )
     if (used.length === 0) return unused

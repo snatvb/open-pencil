@@ -15,6 +15,7 @@ import {
 
 import { readFigArchiveParts, streamFigArchive, type FigImageEntry } from '../archive'
 import { figWriteSchema } from '../archive/kiwi-schema'
+import type { ComponentNeeds } from '../document/component/needs'
 import { createResourceResolver, duplicateResourceIds } from '../document/resource-reference'
 import {
   collectionModeIds,
@@ -59,6 +60,8 @@ export interface FigUnreadVariable {
 export interface FigArchiveRecordInfo {
   /** Record identities on every page, including pages not materialized in the graph. */
   recordIds: string[]
+  /** What loading the pages not loaded yet still builds, which a delete asks. */
+  componentNeeds: ComponentNeeds
   blobCount: number
   /** Above every local ID the archive uses with session 0 or 1, the sessions new GUIDs take. */
   nextLocalId: number
@@ -113,10 +116,12 @@ export function figArchiveRecordInfo(archive: {
   slotContent: readonly NodeChange[]
   blobs: readonly Uint8Array[]
   imageHashes: readonly string[]
+  componentNeeds: ComponentNeeds
 }): FigArchiveRecordInfo {
   const recordIds = archive.records.flatMap((record) => guidKey(record.guid) ?? [])
   return {
     recordIds,
+    componentNeeds: archive.componentNeeds,
     repeatsRecords: new Set(recordIds).size < recordIds.length,
     blobCount: archive.blobs.length,
     nextLocalId: highestLocalId(archive.records) + 1,
