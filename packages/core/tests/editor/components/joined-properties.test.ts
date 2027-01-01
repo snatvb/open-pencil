@@ -1,13 +1,12 @@
-import { afterEach, describe, expect, test } from 'bun:test'
+import { describe, expect, test } from 'bun:test'
 
 import { addBadge, addIcons, FANCY, PLAIN } from '#core-tests/helpers/badge-components'
 import { asInstance, named } from '#core-tests/helpers/fig/variant-properties'
-import { disposeEditors, openEditor } from '#core-tests/helpers/open-editor'
 
 import { SceneGraph } from '@open-pencil/scene-graph'
+import { openTestEditor } from '@open-pencil/test-support/editor'
 import { expectDefined } from '@open-pencil/test-support/assert'
 
-afterEach(disposeEditors)
 
 const EDITED = 'Sun shape edited'
 
@@ -15,7 +14,7 @@ function badgeDocument(fancyNames?: { label: string; dot: string; icon: string }
   const graph = new SceneGraph()
   const page = graph.getPages()[0].id
   addIcons(graph)
-  const editor = openEditor({ graph })
+  const editor = openTestEditor({ graph })
   const [plain, fancy] = [
     addBadge(graph, 'Plain', PLAIN),
     addBadge(graph, 'Fancy', FANCY, fancyNames)

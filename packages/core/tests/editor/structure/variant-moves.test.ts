@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from 'bun:test'
+import { describe, expect, test } from 'bun:test'
 
 import { named } from '#core-tests/helpers/fig/variant-properties'
 import {
@@ -9,7 +9,6 @@ import {
   placeWithoutDot,
   WORKING_DOT
 } from '#core-tests/helpers/latch-set'
-import { disposeEditors, openEditor } from '#core-tests/helpers/open-editor'
 import { runTool } from '#core-tests/helpers/tools'
 
 import type { Editor } from '@open-pencil/core'
@@ -17,9 +16,9 @@ import { FigmaAPI } from '@open-pencil/core/figma-api'
 import type { SceneGraph } from '@open-pencil/scene-graph'
 import { expectDefined } from '@open-pencil/test-support/assert'
 
+import { openTestEditor } from '@open-pencil/test-support/editor'
 import { captureClipboardSnapshot } from '#core/editor/clipboard/snapshot'
 
-afterEach(disposeEditors)
 
 function openLatch() {
   const graph = latchDocument()
@@ -35,7 +34,7 @@ function openLatch() {
     layoutMode: 'HORIZONTAL'
   }).id
   const api = new FigmaAPI(graph)
-  const editor = openEditor({ graph })
+  const editor = openTestEditor({ graph })
   const uses = [named(graph, 'Here').id, named(graph, 'Use').id, cardUse.childIds[0]]
   return { graph, editor, api, page, set, shut, flow, uses }
 }

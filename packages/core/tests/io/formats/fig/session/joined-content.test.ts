@@ -10,7 +10,6 @@ import {
   recordNamed,
   recordsOf
 } from '#core-tests/helpers/fig/variant-properties'
-import { disposeEditors, openEditor } from '#core-tests/helpers/open-editor'
 import { intersection } from 'es-toolkit/array'
 
 import { exportFigFile, parseFigFile } from '@open-pencil/core/io/formats/fig'
@@ -20,6 +19,7 @@ import { SceneGraph } from '@open-pencil/scene-graph'
 import { expectDefined } from '@open-pencil/test-support/assert'
 
 import { releaseFigArchive } from '#core/kiwi/fig/session/archive/access'
+import { openTestEditor } from '@open-pencil/test-support/editor'
 import { releaseReaderRecovery } from '#core/kiwi/fig/session/document-state'
 
 const opened = new Set<SceneGraph>()
@@ -27,7 +27,6 @@ const opened = new Set<SceneGraph>()
 beforeAll(initCodec)
 
 afterEach(() => {
-  disposeEditors()
   opened.forEach(releaseReaderRecovery)
   opened.clear()
 })
@@ -45,13 +44,13 @@ function badges(): SceneGraph {
   addBadge(graph, 'Kind=Plain', PLAIN)
   const fancy = addBadge(graph, 'Kind=Fancy', FANCY)
   const [shape] = graph.getChildren(named(graph, 'Kind=Fancy icon').id)
-  openEditor({ graph }).updateNodeWithUndo(shape.id, { opacity: 0.5 })
+  openTestEditor({ graph }).updateNodeWithUndo(shape.id, { opacity: 0.5 })
   graph.createInstance(fancy.id, page, { name: 'Fancy use', y: 300 })
   return graph
 }
 
 function combine(graph: SceneGraph) {
-  const editor = openEditor({ graph })
+  const editor = openTestEditor({ graph })
   editor.select(['Kind=Plain', 'Kind=Fancy'].map((name) => named(graph, name).id))
   editor.createComponentSetFromComponents()
   editor.flushComponentSync()
@@ -127,7 +126,7 @@ test.each(['patched', 'whole'])(
     ])
     const main = named(graph, 'Kind=Fancy')
     const defaults = () => main.componentPropertyDefinitions.map(({ defaultValue }) => defaultValue)
-    const editor = openEditor({ graph })
+    const editor = openTestEditor({ graph })
     editor.select([main.id])
     editor.deleteSelected()
     for (const [replay, expected] of [

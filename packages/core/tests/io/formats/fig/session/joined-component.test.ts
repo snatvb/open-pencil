@@ -12,7 +12,6 @@ import {
   recordsOf
 } from '#core-tests/helpers/fig/variant-properties'
 import { dotSwitchedOn, latchDocument } from '#core-tests/helpers/latch-set'
-import { disposeEditors, openEditor } from '#core-tests/helpers/open-editor'
 
 import { exportFigFile, parseFigFile } from '@open-pencil/core/io/formats/fig'
 import { parseFigBuffer } from '@open-pencil/fig'
@@ -23,6 +22,7 @@ import { buildVariantName } from '@open-pencil/scene-graph/variant-name'
 import { expectDefined } from '@open-pencil/test-support/assert'
 
 import { releaseFigArchive } from '#core/kiwi/fig/session/archive/access'
+import { openTestEditor } from '@open-pencil/test-support/editor'
 import { releaseReaderRecovery } from '#core/kiwi/fig/session/document-state'
 
 const LAMP_GLOW = 'lamp:glow'
@@ -35,7 +35,6 @@ const opened = new Set<SceneGraph>()
 beforeAll(initCodec)
 
 afterEach(() => {
-  disposeEditors()
   opened.forEach(releaseReaderRecovery)
   opened.clear()
 })
@@ -81,7 +80,7 @@ function layerCalled(graph: SceneGraph, name: string) {
 
 function move(name: string, parent: (graph: SceneGraph) => string): Step {
   return (graph) => {
-    openEditor({ graph }).reorderChildWithUndo(layerCalled(graph, name).id, parent(graph), 0)
+    openTestEditor({ graph }).reorderChildWithUndo(layerCalled(graph, name).id, parent(graph), 0)
   }
 }
 
@@ -89,7 +88,7 @@ const intoSet = (name: string) => move(name, (graph) => named(graph, 'Latch').id
 const ontoPage = (name: string) => move(name, (graph) => graph.getPages()[0].id)
 
 const combine: Step = (graph) => {
-  const editor = openEditor({ graph })
+  const editor = openTestEditor({ graph })
   editor.select(['Lamp', 'Shade'].map((name) => named(graph, name).id))
   editor.createComponentSetFromComponents()
 }
@@ -201,7 +200,7 @@ test('a component that joins a set and is undone writes the records it had', asy
   const graph = await open(await exportFigFile(lampDocument()), 'all')
   fade('Shade')(graph)
   const before = recordsOf(await exportFigFile(graph))
-  const editor = openEditor({ graph })
+  const editor = openTestEditor({ graph })
   editor.reorderChildWithUndo(named(graph, 'Lamp').id, named(graph, 'Latch').id, 0)
   editor.undo.undo()
   expect(recordsOf(await exportFigFile(graph))).toEqual(before)

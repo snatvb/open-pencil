@@ -15,7 +15,6 @@ import {
   referencedGuids,
   workingLamp
 } from '#core-tests/helpers/fig/variant-properties'
-import { disposeEditors, openEditor } from '#core-tests/helpers/open-editor'
 
 import { FigmaAPI } from '@open-pencil/core/figma-api'
 import { exportFigFile, parseFigFile } from '@open-pencil/core/io/formats/fig'
@@ -25,6 +24,7 @@ import type { SceneGraph } from '@open-pencil/scene-graph'
 import { expectDefined } from '@open-pencil/test-support/assert'
 
 import { releaseFigArchive } from '#core/kiwi/fig/session/archive/access'
+import { openTestEditor } from '@open-pencil/test-support/editor'
 import { releaseReaderRecovery } from '#core/kiwi/fig/session/document-state'
 
 type Step = (graph: SceneGraph) => void
@@ -34,7 +34,6 @@ const opened = new Set<SceneGraph>()
 beforeAll(initCodec)
 
 afterEach(() => {
-  disposeEditors()
   opened.forEach(releaseReaderRecovery)
   opened.clear()
 })
@@ -77,7 +76,7 @@ function layerCalled(graph: SceneGraph, name: string) {
 const moveTo =
   (name: string, parent: string): Step =>
   (graph) => {
-    openEditor({ graph }).reorderChildWithUndo(
+    openTestEditor({ graph }).reorderChildWithUndo(
       layerCalled(graph, name).id,
       named(graph, parent).id,
       0
@@ -94,7 +93,7 @@ const appendTo =
 const ontoPage =
   (name: string): Step =>
   (graph) => {
-    openEditor({ graph }).reorderChildWithUndo(
+    openTestEditor({ graph }).reorderChildWithUndo(
       layerCalled(graph, name).id,
       graph.getPages()[0].id,
       0
@@ -102,7 +101,7 @@ const ontoPage =
   }
 
 const combine: Step = (graph) => {
-  const editor = openEditor({ graph })
+  const editor = openTestEditor({ graph })
   editor.select(['Mode=Bright', 'Mode=Dim'].map((name) => named(graph, name).id))
   editor.createComponentSetFromComponents()
 }
@@ -197,7 +196,7 @@ for (const save of ['patched', 'whole'] as const) {
           graph = await open(bytes, pages)
         }
         expect(propertyNames(graph)).toEqual(names)
-        openEditor({ graph }).updateNodeWithUndo(named(graph, 'Dim glow').id, { opacity: 0.5 })
+        openTestEditor({ graph }).updateNodeWithUndo(named(graph, 'Dim glow').id, { opacity: 0.5 })
         const saved = await exportFigFile(graph)
         expect(brokenLinks(saved)).toEqual([])
         expectWorking(await open(saved))
@@ -219,7 +218,7 @@ describe('a variant that was saved outside its set and returns', () => {
     ontoPage('Dim')(outside)
     const before = await exportFigFile(outside)
     const graph = await open(before, 'first-page')
-    const editor = openEditor({ graph })
+    const editor = openTestEditor({ graph })
     const move = () =>
       editor.reorderChildWithUndo(named(graph, 'Mode=Dim').id, named(graph, 'Lamp').id, 0)
     return { graph, editor, before: recordsOf(before), move }
@@ -296,7 +295,7 @@ for (const save of ['patched', 'whole'] as const) {
 
 test('a property added after a variant returns takes none of the ids it had outside', async () => {
   const source = lampDocument()
-  openEditor({ graph: source }).reparentNodes(
+  openTestEditor({ graph: source }).reparentNodes(
     [named(source, 'Mode=Dim').id],
     source.getPages()[0].id
   )

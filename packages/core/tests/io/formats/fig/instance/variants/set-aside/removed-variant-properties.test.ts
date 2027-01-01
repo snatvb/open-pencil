@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, expect, test } from 'bun:test'
+import { beforeAll, expect, test } from 'bun:test'
 
 import {
   lampDocument,
@@ -9,17 +9,16 @@ import {
   recordsOf,
   workingLamp
 } from '#core-tests/helpers/fig/variant-properties'
-import { disposeEditors, openEditor } from '#core-tests/helpers/open-editor'
 
 import { exportFigFile, parseFigFile } from '@open-pencil/core/io/formats/fig'
 import { initCodec } from '@open-pencil/kiwi/fig/codec'
 import type { SceneGraph } from '@open-pencil/scene-graph'
 import { expectDefined } from '@open-pencil/test-support/assert'
 
+import { openTestEditor } from '@open-pencil/test-support/editor'
 import { releaseFigArchive } from '#core/kiwi/fig/session/archive/access'
 
 beforeAll(initCodec)
-afterEach(disposeEditors)
 
 const reopened = (bytes: Uint8Array) => parseFigFile(bytes.slice().buffer, { populate: 'all' })
 
@@ -36,7 +35,7 @@ function lampsPickedByVariable(): SceneGraph {
 }
 
 function deleteDim(graph: SceneGraph): void {
-  const editor = openEditor({ graph })
+  const editor = openTestEditor({ graph })
   editor.select([named(graph, 'Mode=Dim').id])
   editor.deleteSelected()
 }

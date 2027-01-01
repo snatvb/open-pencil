@@ -2,6 +2,7 @@ import { afterEach, beforeAll, expect, test } from 'bun:test'
 
 import { encodeArchive } from '#core-tests/helpers/fig/archive'
 import { boundGuid, definitionsOf, guidOf } from '#core-tests/helpers/fig/component-sets'
+import { savedFigRecords } from '#core-tests/helpers/fig/saved-records'
 import {
   asInstance,
   assignedGuids,
@@ -10,13 +11,11 @@ import {
   lampDocument,
   lampNames,
   lampSwitched,
-  named,
   recordNamed,
   recordsOf,
   referencedGuids,
   workingLamp
 } from '#core-tests/helpers/fig/variant-properties'
-import { disposeEditors, openEditor } from '#core-tests/helpers/open-editor'
 
 import { exportFigFile, parseFigFile } from '@open-pencil/core/io/formats/fig'
 import { parseFigBuffer } from '@open-pencil/fig'
@@ -25,6 +24,8 @@ import { initCodec, type NodeChange } from '@open-pencil/kiwi/fig/codec'
 import type { SceneGraph } from '@open-pencil/scene-graph'
 import { moveVariantPropertiesToSet } from '@open-pencil/scene-graph/components'
 import { expectDefined } from '@open-pencil/test-support/assert'
+import { openTestEditor } from '@open-pencil/test-support/editor'
+import { layerNamed } from '@open-pencil/test-support/traversal'
 
 import { releaseFigArchive } from '#core/kiwi/fig/session/archive/access'
 import { releaseReaderRecovery } from '#core/kiwi/fig/session/document-state'
@@ -39,7 +40,6 @@ const opened = new Set<SceneGraph>()
 beforeAll(initCodec)
 
 afterEach(() => {
-  disposeEditors()
   opened.forEach(releaseReaderRecovery)
   opened.clear()
 })
@@ -59,13 +59,13 @@ function save(graph: SceneGraph, written: Written) {
 }
 
 function deleteDim(graph: SceneGraph) {
-  const editor = openEditor({ graph })
-  editor.select([named(graph, 'Mode=Dim').id])
+  const editor = openTestEditor({ graph })
+  editor.select([layerNamed(graph, 'Mode=Dim').id])
   editor.deleteSelected()
 }
 
 function moveDim(graph: SceneGraph, parentId: string) {
-  const editor = openEditor({ graph })
+  const editor = openTestEditor({ graph })
   editor.reorderChildWithUndo(named(graph, 'Mode=Dim').id, parentId, 0)
   return editor
 }
@@ -253,10 +253,10 @@ test('a whole save names a deleted variant’s properties on its instances as Fi
 function lampWithFramedBulbs() {
   const graph = lampDocument()
   for (const mode of ['Bright', 'Dim']) {
-    const frame = graph.createNode('FRAME', named(graph, `Mode=${mode}`).id, {
+    const frame = graph.createNode('FRAME', layerNamed(graph, `Mode=${mode}`).id, {
       name: `${mode} socket`
     })
-    graph.reparentNode(named(graph, `${mode} bulb`).id, frame.id)
+    graph.reparentNode(layerNamed(graph, `${mode} bulb`).id, frame.id)
   }
   return graph
 }
@@ -271,7 +271,7 @@ test.each(['all', 'first-page'] as const)(
     deleteDim(graph)
     const reopened = await open(await exportFigFile(graph))
     for (const name of ['Desk', 'Hall']) {
-      const lamp = named(reopened, name)
+      const lamp = layerNamed(reopened, name)
       const socket = expectDefined(reopened.getChildren(lamp.id).at(-1), 'socket')
       const bulbMain = () => {
         const [bulb] = reopened.getChildren(socket.id)
@@ -280,7 +280,7 @@ test.each(['all', 'first-page'] as const)(
       expect(bulbMain()).toBe('Long')
       const instance = asInstance(reopened, lamp.id)
       const key = Object.keys(instance.componentProperties).find((id) => id.startsWith('Bulb#'))
-      instance.setProperties({ [expectDefined(key, 'Bulb')]: named(reopened, 'Round').id })
+      instance.setProperties({ [expectDefined(key, 'Bulb')]: layerNamed(reopened, 'Round').id })
       expect(bulbMain()).toBe('Round')
     }
   }
@@ -308,7 +308,9 @@ test.each(['all', 'first-page'] as const)(
     }
     const dimCopies = copiesOf(recordNamed(records, 'Mode=Dim')).map(({ id }) => guidOf(id))
     const graph = await open(encodeArchive(parsed), as)
-    graph.cloneTree(named(graph, 'Mode=Bright').id, named(graph, 'Lamp').id, { name: 'Mode=Warm' })
+    graph.cloneTree(layerNamed(graph, 'Mode=Bright').id, layerNamed(graph, 'Lamp').id, {
+      name: 'Mode=Warm'
+    })
     deleteDim(graph)
     const bytes = await exportFigFile(graph)
     await expectWorkingLamps(bytes)
@@ -343,10 +345,10 @@ test('every variant gets a copy of the property a component brings into an opene
   const source = lampDocument()
   addSwitchable(source, 'night:stars')
   const graph = await open(await exportFigFile(source))
-  const set = named(graph, 'Lamp')
-  graph.reparentNode(named(graph, 'Mode=Night').id, set.id)
+  const set = layerNamed(graph, 'Lamp')
+  graph.reparentNode(layerNamed(graph, 'Mode=Night').id, set.id)
   moveVariantPropertiesToSet(graph, set.id)
-  const records = recordsOf(await exportFigFile(graph))
+  const records = await savedFigRecords(graph)
   const stars = expectDefined(
     definitionsOf(recordNamed(records, 'Lamp')).find(({ name }) => name === 'Stars'),
     'Stars'
@@ -364,9 +366,9 @@ test.each(['all', 'first-page'] as const)(
     const graph = await open(bytes, as)
     addSwitchable(graph, 'prop:new')
     for (const name of ['Dim bulb', 'Dim glow', 'Desk']) {
-      graph.updateNode(named(graph, name).id, { opacity: 0.5 })
+      graph.updateNode(layerNamed(graph, name).id, { opacity: 0.5 })
     }
-    graph.updateNode(named(graph, 'Lamp').id, { opacity: 0.5 })
+    graph.updateNode(layerNamed(graph, 'Lamp').id, { opacity: 0.5 })
     const saved = await exportFigFile(graph)
     const [before, after] = [bytes, saved].map(recordsOf)
     expect(copiesOf(recordNamed(after, 'Mode=Dim'))).toEqual([])
@@ -398,10 +400,10 @@ test('a layer edited in a variant that defines its property itself keeps naming 
   })
   const graph = await open(bytes)
   for (const name of ['Dim bulb', 'Desk']) {
-    graph.updateNode(named(graph, name).id, { opacity: 0.5 })
+    graph.updateNode(layerNamed(graph, name).id, { opacity: 0.5 })
   }
   addSwitchable(graph, 'prop:new')
-  const records = recordsOf(await exportFigFile(graph))
+  const records = await savedFigRecords(graph)
   expect(lampNames(records)).toMatchObject({ bulb: LAMP_NAMES.bulb, desk: LAMP_NAMES.desk })
 })
 
