@@ -102,6 +102,9 @@ export function keepUsedMainComponents(
     const propertyChanges = deletedVariantChanges(graph, node)
     graph.reparentNode(node.id, internal.id)
     graph.updateNode(node.id, { deletedFrom, ...propertyChanges })
+    if (propertyChanges.componentPropertyDefinitions) {
+      showPropertyDefaults(graph, node.id)
+    }
   }
   return new Set(kept.flatMap((node) => subtreeIds(graph, node.id)))
 }

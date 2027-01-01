@@ -197,7 +197,7 @@ describe('collab component instances', () => {
     )
   })
 
-  test('a variant a peer deletes keeps its own text and its instance the default for everyone', async () => {
+  test('a variant a peer deletes shows the default for everyone, and its own text again on undo', async () => {
     await withSyncedStores(
       async (stores) => {
         const { graph } = stores.hostStore
@@ -205,11 +205,11 @@ describe('collab component instances', () => {
         const variant = expectDefined(label.parentId, 'variant')
         stores.hostSync.syncAllNodesToYjs()
         await settleAll()
-        const expectShown = (opacity: number) => {
+        const expectShown = (own: string, opacity: number) => {
           for (const shown of [graph, stores.peerStore.graph]) {
             const copy = expectDefined(shown.getChildren(instance.id)[0], 'copy')
             expect([copy.text, copy.opacity]).toEqual(['Default', opacity])
-            expect(getNodeOrThrow(shown, label.id).text).toBe('Own')
+            expect(getNodeOrThrow(shown, label.id).text).toBe(own)
           }
         }
 
@@ -223,12 +223,12 @@ describe('collab component instances', () => {
         }
         stores.hostStore.updateNodeWithUndo(label.id, { opacity: 0.5 })
         await settleAll()
-        expectShown(0.5)
+        expectShown('Default', 0.5)
 
         stores.peerStore.undoAction()
         await settleAll()
         expect(getNodeOrThrow(graph, variant).deletedFrom).toEqual([])
-        expectShown(0.5)
+        expectShown('Own', 0.5)
       },
       { bindGraphEvents: true }
     )

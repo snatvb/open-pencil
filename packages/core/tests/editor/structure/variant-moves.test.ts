@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test'
 
-import { named } from '#core-tests/helpers/fig/variant-properties'
 import {
   addLatchSet,
   dotSwitchedOn,
@@ -15,6 +14,8 @@ import type { Editor } from '@open-pencil/core'
 import { FigmaAPI } from '@open-pencil/core/figma-api'
 import type { SceneGraph } from '@open-pencil/scene-graph'
 import { expectDefined } from '@open-pencil/test-support/assert'
+import { openTestEditor } from '@open-pencil/test-support/editor'
+import { layerNamed } from '@open-pencil/test-support/traversal'
 
 import { openTestEditor } from '@open-pencil/test-support/editor'
 import { captureClipboardSnapshot } from '#core/editor/clipboard/snapshot'
@@ -23,8 +24,8 @@ import { captureClipboardSnapshot } from '#core/editor/clipboard/snapshot'
 function openLatch() {
   const graph = latchDocument()
   const page = graph.getPages()[0].id
-  const set = named(graph, 'Latch').id
-  const shut = named(graph, 'State=Shut').id
+  const set = layerNamed(graph, 'Latch').id
+  const shut = layerNamed(graph, 'State=Shut').id
   const card = graph.createNode('COMPONENT', page, { name: 'Card', y: 500 }).id
   placeWithoutDot(graph, shut, card, 'Nested')
   const cardUse = expectDefined(graph.createInstance(card, page, { y: 600 }), 'card instance')

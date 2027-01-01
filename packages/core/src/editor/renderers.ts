@@ -1,9 +1,11 @@
 import type { CanvasKit } from '@open-pencil/canvaskit'
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
+import { installTextFitter } from '@open-pencil/scene-graph/components'
 import { installBooleanMeasurer } from '@open-pencil/scene-graph/group-bounds'
 
 import { measureBooleanResult } from '#core/canvas/boolean'
 import type { SkiaRenderer } from '#core/canvas/renderer/skia'
+import { componentPropertyTextChanges } from '#core/editor/components/authoring/values'
 import {
   installTextBaselineMeasurer,
   installTextMeasurer,
@@ -123,6 +125,7 @@ function installMeasurersWhileACanvasCanMeasure() {
           ? renderer.measureTextBaseline(node)
           : undefined
       }),
+      installTextFitter(componentPropertyTextChanges),
       // Group fits anywhere, the instance sync and document loads included, size booleans to
       // their results, as the canvas draws them.
       installBooleanMeasurer((graph, node) => {

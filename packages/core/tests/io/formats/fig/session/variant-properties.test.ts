@@ -86,9 +86,9 @@ const PLACES: Record<string, (graph: SceneGraph) => unknown> = {
   },
   'moved out and back': (graph) => {
     moveDimToPage(graph)
-    moveDim(graph, named(graph, 'Lamp').id)
+    moveDim(graph, layerNamed(graph, 'Lamp').id)
   },
-  'moved into another set': (graph) => moveDim(graph, named(graph, 'Torch').id)
+  'moved into another set': (graph) => moveDim(graph, layerNamed(graph, 'Torch').id)
 }
 const LEAVINGS = { deleted: deleteDim, moved: moveDimToPage }
 type Leaving = keyof typeof LEAVINGS
@@ -167,7 +167,9 @@ for (const [place, putDim] of Object.entries(PLACES)) {
           as === 'new' ? lampAndTorch() : await open(await exportFigFile(lampAndTorch()), as)
         putDim(graph)
         for (const opacity of [0.9, 0.8, 0.7]) {
-          graph.updateNode(expectDefined(named(graph, 'Dim glow').parentId, 'Dim'), { opacity })
+          graph.updateNode(expectDefined(layerNamed(graph, 'Dim glow').parentId, 'Dim'), {
+            opacity
+          })
           const bytes = await save(graph, written)
           await expectWorkingLamps(bytes)
           graph = await open(bytes, as)
@@ -422,7 +424,7 @@ test.each(['all', 'first-page'] as const)(
     const graph = await open(await fileFromOlderOpenPencil(), as)
     moveDimToPage(graph)
     const returned = await open(await exportFigFile(graph), as)
-    moveDim(returned, named(returned, 'Lamp').id)
+    moveDim(returned, layerNamed(returned, 'Lamp').id)
     await expectWorkingLamps(await exportFigFile(returned))
   }
 )

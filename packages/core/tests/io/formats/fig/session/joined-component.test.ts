@@ -3,11 +3,11 @@ import { afterEach, beforeAll, expect, test } from 'bun:test'
 import { encodeArchive } from '#core-tests/helpers/fig/archive'
 import { boundGuid, definitionsOf, guidOf, specsOf } from '#core-tests/helpers/fig/component-sets'
 import { brokenPropertyLinks } from '#core-tests/helpers/fig/property-links'
+import { savedFigRecords } from '#core-tests/helpers/fig/saved-records'
 import {
   asInstance,
   assignedGuids,
   copiesOf,
-  named,
   recordNamed,
   recordsOf
 } from '#core-tests/helpers/fig/variant-properties'
@@ -20,6 +20,8 @@ import { initCodec, type NodeChange } from '@open-pencil/kiwi/fig/codec'
 import type { SceneGraph } from '@open-pencil/scene-graph'
 import { buildVariantName } from '@open-pencil/scene-graph/variant-name'
 import { expectDefined } from '@open-pencil/test-support/assert'
+import { openTestEditor } from '@open-pencil/test-support/editor'
+import { layerNamed } from '@open-pencil/test-support/traversal'
 
 import { releaseFigArchive } from '#core/kiwi/fig/session/archive/access'
 import { openTestEditor } from '@open-pencil/test-support/editor'
@@ -74,8 +76,8 @@ function lampDocument(): SceneGraph {
 
 function layerCalled(graph: SceneGraph, name: string) {
   return name === 'Lamp'
-    ? expectDefined(graph.getNode(named(graph, 'Bulb').parentId ?? ''), name)
-    : named(graph, name)
+    ? expectDefined(graph.getNode(layerNamed(graph, 'Bulb').parentId ?? ''), name)
+    : layerNamed(graph, name)
 }
 
 function move(name: string, parent: (graph: SceneGraph) => string): Step {
@@ -84,7 +86,7 @@ function move(name: string, parent: (graph: SceneGraph) => string): Step {
   }
 }
 
-const intoSet = (name: string) => move(name, (graph) => named(graph, 'Latch').id)
+const intoSet = (name: string) => move(name, (graph) => layerNamed(graph, 'Latch').id)
 const ontoPage = (name: string) => move(name, (graph) => graph.getPages()[0].id)
 
 const combine: Step = (graph) => {
@@ -143,7 +145,7 @@ for (const save of ['patched', 'whole'] as const) {
         }
         const reopened = await open(await exportFigFile(graph), 'all')
         for (const name of ['Here', 'Use', 'Lamp here', 'Lamp use']) {
-          expect(dotSwitchedOn(reopened, named(reopened, name).id)).toMatchObject({
+          expect(dotSwitchedOn(reopened, layerNamed(reopened, name).id)).toMatchObject({
             before: false,
             after: true
           })
@@ -157,7 +159,7 @@ test('a joined component links a copy to the set’s property, which its untouch
   const before = await exportFigFile(lampDocument())
   const graph = await open(before, 'first-page')
   intoSet('Lamp')(graph)
-  const records = recordsOf(await exportFigFile(graph))
+  const records = await savedFigRecords(graph)
   const glow = expectDefined(
     definitionsOf(recordNamed(records, 'Latch')).find(({ name }) => name === 'Glow'),
     'Glow on the set'
@@ -177,7 +179,7 @@ test.each(['patched', 'whole'])(
   'a set that lists its variant property first is saved in its order (%s)',
   async (save) => {
     const source = lampDocument()
-    const latch = named(source, 'Latch')
+    const latch = layerNamed(source, 'Latch')
     source.updateNode(latch.id, {
       componentPropertyDefinitions: latch.componentPropertyDefinitions.toReversed()
     })
@@ -188,7 +190,7 @@ test.each(['patched', 'whole'])(
         releaseFigArchive(graph)
       }
       graph = await open(await exportFigFile(graph), 'all')
-      return named(graph, 'Latch').componentPropertyDefinitions.map(({ name }) => name)
+      return layerNamed(graph, 'Latch').componentPropertyDefinitions.map(({ name }) => name)
     }
     const outAndBack = inOneSession(ontoPage('State=Shut'), intoSet('State=Shut'))
     expect(await reopened(outAndBack)).toEqual(['State', 'Show dot'])
@@ -203,7 +205,7 @@ test('a component that joins a set and is undone writes the records it had', asy
   const editor = openTestEditor({ graph })
   editor.reorderChildWithUndo(named(graph, 'Lamp').id, named(graph, 'Latch').id, 0)
   editor.undo.undo()
-  expect(recordsOf(await exportFigFile(graph))).toEqual(before)
+  expect(await savedFigRecords(graph)).toEqual(before)
 })
 
 const unreadParameter = {
@@ -234,7 +236,7 @@ test.each(['all', 'first-page'] as const)(
     const graph = await open(encodeArchive(parsed), pages)
     intoSet('Lamp')(graph)
     fade('Bulb')(graph)
-    const records = recordsOf(await exportFigFile(graph))
+    const records = await savedFigRecords(graph)
     const copy = expectDefined(copiesOf(recordNamed(records, 'State=Lamp')).at(-1), 'copy of Glow')
     const bulb = recordNamed(records, 'Bulb')
     expect(boundGuid(bulb, 'VISIBLE')).toBe(guidOf(copy.id))
@@ -247,7 +249,7 @@ test('an override names the copy a joined component has of the property', async 
   const source = lampDocument()
   const [first, screens] = source.getPages()
   const card = source.createNode('COMPONENT', first.id, { name: 'Card' })
-  source.createInstance(named(source, 'Lamp').id, card.id, { name: 'Lamp in card' })
+  source.createInstance(layerNamed(source, 'Lamp').id, card.id, { name: 'Lamp in card' })
   const placed = expectDefined(
     source.createInstance(card.id, screens.id, { name: 'Card use' }),
     'Card use'
@@ -263,7 +265,7 @@ test('an override names the copy a joined component has of the property', async 
   )
   expect(assignedIds).toEqual([guidOf(copiesOf(recordNamed(records, 'State=Lamp')).at(-1)?.id)])
   const reopened = await open(saved, 'all')
-  expect(dotSwitchedOn(reopened, named(reopened, 'Card use').childIds[0])).toMatchObject({
+  expect(dotSwitchedOn(reopened, layerNamed(reopened, 'Card use').childIds[0])).toMatchObject({
     before: false,
     after: true
   })
@@ -273,7 +275,7 @@ const VARIANTS_LEFT: [string, (graph: SceneGraph) => void, Record<string, string
   ['its own set', intoSet('State=Shut'), { State: 'Shut' }, 'Latch'],
   [
     'another set',
-    move('State=Shut', (graph) => named(graph, 'Torch').id),
+    move('State=Shut', (graph) => layerNamed(graph, 'Torch').id),
     { Beam: 'Shut' },
     'Torch'
   ]
@@ -315,7 +317,7 @@ for (const pages of ['all', 'first-page'] as const) {
       moveIn(graph)
       const saved = await exportFigFile(graph)
       expect(savedValues(recordsOf(saved), set, buildVariantName(values))).toEqual(values)
-      const reopened = named(await open(saved, 'all'), buildVariantName(values))
+      const reopened = layerNamed(await open(saved, 'all'), buildVariantName(values))
       expect(reopened.componentPropertyValues).toEqual(values)
     }
   )
@@ -323,8 +325,8 @@ for (const pages of ['all', 'first-page'] as const) {
 
 test('a variant moved straight into another set is saved named by that set', async () => {
   const graph = await open(await exportFigFile(addTorch(latchDocument())), 'first-page')
-  move('State=Shut', (opened) => named(opened, 'Torch').id)(graph)
-  const records = recordsOf(await exportFigFile(graph))
+  move('State=Shut', (opened) => layerNamed(opened, 'Torch').id)(graph)
+  const records = await savedFigRecords(graph)
   const values = { Beam: 'Latch', 'Property 2': 'Shut' }
   expect(savedValues(records, 'Torch', buildVariantName(values))).toEqual(values)
 })

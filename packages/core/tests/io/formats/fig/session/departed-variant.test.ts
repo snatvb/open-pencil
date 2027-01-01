@@ -81,8 +81,8 @@ test.each(OPENED)(
     const second = await exportFigFile(edited)
     for (const bytes of [first, second]) {
       const reopened = await open(bytes)
-      expect(dotSwitchedOn(reopened, named(reopened, 'Here').id)).toEqual(WORKING_DOT)
-      expect(dotSwitchedOn(reopened, named(reopened, 'Use').id)).toEqual(WORKING_DOT)
+      expect(dotSwitchedOn(reopened, layerNamed(reopened, 'Here').id)).toEqual(WORKING_DOT)
+      expect(dotSwitchedOn(reopened, layerNamed(reopened, 'Use').id)).toEqual(WORKING_DOT)
     }
     expect(dotGuids(recordsOf(second))).toEqual(dotGuids(recordsOf(first)))
   }
@@ -153,10 +153,13 @@ test.each(OPENED)(
     const second = await exportFigFile(edited)
     for (const bytes of [first, second]) {
       const reopened = await open(bytes)
-      const moved = named(reopened, 'State=Shut')
+      const moved = layerNamed(reopened, 'State=Shut')
       expect(moved.parentId).toBe(reopened.getPages()[0].id)
       expect(moved.componentPropertyDefinitions.map(({ name }) => name)).toEqual(['Show dot'])
-      for (const { id, componentId } of [named(reopened, 'Here'), named(reopened, 'Use')]) {
+      for (const { id, componentId } of [
+        layerNamed(reopened, 'Here'),
+        layerNamed(reopened, 'Use')
+      ]) {
         expect(componentId).toBe(moved.id)
         expect(dotSwitchedOn(reopened, id)).toEqual(WORKING_DOT)
       }
@@ -215,7 +218,7 @@ test.each(OPENED)(
   async (as) => {
     const graph = await latchOpened(as)
     moveToFirstPage(graph)
-    const records = recordsOf(await exportFigFile(graph))
+    const records = await savedFigRecords(graph)
     const { defined, bound, assigned } = dotGuids(records)
     expect(defined).toEqual([expectDefined(bound, 'bound property')])
     expect(assigned).toEqual([bound, bound])
@@ -230,7 +233,7 @@ test('a variant moved out and undone writes the records it had', async () => {
   const bytes = await exportFigFile(latchDocument())
   const graph = await open(bytes)
   const saved = async () =>
-    recordsOf(await exportFigFile(graph)).filter(({ name }) => name?.startsWith('State='))
+    (await savedFigRecords(graph)).filter(({ name }) => name?.startsWith('State='))
   const before = await saved()
   moveToFirstPage(graph).undo.undo()
   expect(await saved()).toEqual(before)
@@ -238,11 +241,11 @@ test('a variant moved out and undone writes the records it had', async () => {
 
 test('a moved variant’s own reference names the GUID it defines', async () => {
   const graph = latchDocument()
-  graph.updateNode(named(graph, 'State=Shut').id, {
+  graph.updateNode(layerNamed(graph, 'State=Shut').id, {
     componentPropertyReferences: [{ propertyId: LATCH_DOT, field: 'VISIBLE' }]
   })
   moveToFirstPage(graph)
-  const records = recordsOf(await exportFigFile(graph))
+  const records = await savedFigRecords(graph)
   expect(dotGuids(records).defined).toEqual([
     boundGuid(recordNamed(records, 'State=Shut'), 'VISIBLE')
   ])
@@ -255,11 +258,11 @@ test('a variant that left a set whose variants define the property has a GUID of
     graph.getPages()[0].id,
     0
   )
-  const set = named(graph, 'Latch')
+  const set = layerNamed(graph, 'Latch')
   const [dot, state] = set.componentPropertyDefinitions
   graph.updateNode(set.id, { componentPropertyDefinitions: [state] })
-  graph.updateNode(named(graph, 'State=Shut').id, { componentPropertyDefinitions: [dot] })
-  const records = recordsOf(await exportFigFile(graph))
+  graph.updateNode(layerNamed(graph, 'State=Shut').id, { componentPropertyDefinitions: [dot] })
+  const records = await savedFigRecords(graph)
   const ofSet = definitionsOf(recordNamed(records, 'Latch')).map(({ id }) => guidOf(id))
   const { defined, bound } = dotGuids(records, 'Open')
   expect(defined).toEqual([expectDefined(bound, 'bound property')])
@@ -276,7 +279,7 @@ test('components that were never variants keep a property ID they share, as Figm
       componentPropertyDefinitions: [dot]
     })
   }
-  const records = recordsOf(await exportFigFile(graph))
+  const records = await savedFigRecords(graph)
   const [first, second] = ['First', 'Second'].map((name) =>
     definitionsOf(recordNamed(records, name)).map(({ id }) => guidOf(id))
   )
@@ -292,5 +295,5 @@ test('a page loaded after the move finds the moved variant’s property', async 
   opened.add(graph)
   moveToFirstPage(graph)
   expect(recoverReaderPage(graph, graph.getPages()[1].id)).toBe(true)
-  expect(dotSwitchedOn(graph, named(graph, 'Use').id)).toEqual(WORKING_DOT)
+  expect(dotSwitchedOn(graph, layerNamed(graph, 'Use').id)).toEqual(WORKING_DOT)
 })

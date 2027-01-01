@@ -1,8 +1,10 @@
 import type { SceneGraph } from '@open-pencil/scene-graph'
+import { installTextFitter } from '@open-pencil/scene-graph/components'
 import { installBooleanMeasurer } from '@open-pencil/scene-graph/group-bounds'
 
 import { measureBooleanResult, type SkiaRenderer } from '#core/canvas'
 import { installTextMeasurer, layOutPreparedText } from '#core/layout'
+import { textAutoResizeChanges } from '#core/layout/text/auto-resize'
 import { textMeasuredGraph } from '#core/layout/text/measurement'
 import type { DocumentFontStatus } from '#core/text/font/status'
 import { installTextInkMeasurer } from '#core/text/ink'
@@ -56,6 +58,10 @@ export async function measureTextHeadlessly(): Promise<SkiaRenderer> {
       }),
       // Bounds take a text by its ink, as the app's do, for exports and absoluteRenderBounds.
       installTextInkMeasurer((node) => renderer.measureTextInk(node)),
+      installTextFitter((graph, layer, text) => ({
+        text,
+        ...textAutoResizeChanges(graph, layer, { text })
+      })),
       // Group fits size booleans to their results, as the app's do.
       installBooleanMeasurer((graph, node) => measureBooleanResult(renderer, graph, node))
     ]

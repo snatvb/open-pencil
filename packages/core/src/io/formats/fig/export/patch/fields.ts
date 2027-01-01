@@ -7,7 +7,7 @@ import {
   type FigEntryListPatch,
   type FigPropertyRename,
   type FigRecordFieldPatch,
-  withRenamedProperties
+  renamedPropertyFields
 } from '@open-pencil/fig'
 import { derivedSymbolDataOf, symbolDataOf } from '@open-pencil/fig/instance-overrides'
 import type { FigBlobTable, FigNodeChangeExportRuntime } from '@open-pencil/fig/node-change'
@@ -38,7 +38,7 @@ const VARIABLE_TYPES = new Set(['VARIABLE', 'VARIABLE_SET'])
 function archivedGraph(source: SceneGraph, baseline: ArchiveBaseline): SceneGraph {
   const graph = cloneSceneGraphForFigExport(source)
   for (const id of baseline.created) graph.nodes.delete(id)
-  for (const [id, node] of baseline.before) graph.nodes.set(id, structuredClone(node))
+  for (const [id, node] of baseline.before) graph.nodes.set(id, node)
   graph.reindexInstances()
   graph.variables = new Map(
     [...baseline.variables].map(([id, variable]) => [id, structuredClone(variable)])
@@ -169,14 +169,18 @@ const withoutOlderExportData = ({ record, wasReadWithExportData }: SavedRecord):
  * instance's overrides and derived values are compared entry by entry, so an edit to one layer
  * leaves the entries of the others as the archive saved them.
  */
-function changedFields(saved: NodeChange, record: NodeChange): FigRecordFieldPatch | null {
+function changedFields(
+  saved: NodeChange,
+  record: NodeChange,
+  renamed: Partial<NodeChange>
+): FigRecordFieldPatch | null {
   if (!record.guid) return null
   const set: Partial<NodeChange> = {}
   const unset: string[] = []
   const patch: FigRecordFieldPatch = { guid: record.guid, set, unset }
   for (const field of uniq([...Object.keys(saved), ...Object.keys(record)])) {
     if (!(field in record)) unset.push(field)
-    else if (isEqual(saved[field], record[field])) continue
+    else if (isEqual(renamed[field] ?? saved[field], record[field])) continue
     else if (!patchEntryList(field, saved, record, patch))
       Object.assign(set, { [field]: record[field] })
   }

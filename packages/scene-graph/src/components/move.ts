@@ -23,6 +23,7 @@ export function moveLayers(
   const taken = new Map<string, Partial<SceneNode>>()
   const joining: JoiningComponent[] = []
   const joinsSet = graph.getNode(newParentId)?.type === 'COMPONENT_SET'
+  const keepsPropertiesOnVariants = joinsSet && definesPropertiesOnVariants(graph, newParentId)
   for (const id of nodeIds) {
     const node = graph.getNode(id)
     const previousParentId = node?.parentId

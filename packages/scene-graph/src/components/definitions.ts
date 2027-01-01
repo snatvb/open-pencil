@@ -1,6 +1,18 @@
+import type { SceneGraph } from '../graph'
 import type { ComponentPropertyDefinition } from '../types'
 
 export const isVariantProperty = ({ type }: ComponentPropertyDefinition) => type === 'VARIANT'
+
+/** Up to 0.16 OpenPencil kept a set's boolean, text, and swap properties on its variants. */
+export function definesPropertiesOnVariants(graph: SceneGraph, setId: string): boolean {
+  return graph
+    .getChildren(setId)
+    .some(
+      ({ type, componentPropertyDefinitions }) =>
+        type === 'COMPONENT' &&
+        componentPropertyDefinitions.some((definition) => !isVariantProperty(definition))
+    )
+}
 
 /** Figma orders a set's variant properties apart from its other ones and adds each at the end. */
 export function withAddedProperties(

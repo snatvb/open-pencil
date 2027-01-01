@@ -60,7 +60,7 @@ export {
   type FigPropertyRename,
   type FigRecordFieldPatch,
   type FigRecordPatch,
-  withRenamedProperties
+  renamedPropertyFields
 } from './record-patch'
 export { extractFigThumbnailFromReader, type FigThumbnailLimits } from './thumbnail'
 export {

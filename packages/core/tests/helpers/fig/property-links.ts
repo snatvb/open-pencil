@@ -16,7 +16,9 @@ function repeatedDefinitions(records: NodeChange[]): string[] {
 }
 
 function brokenCopies(variant: NodeChange, set: NodeChange): string[] {
-  const copied = copiesOf(variant).map(({ parentPropDefId }) => guidOf(parentPropDefId))
+  const copied = copiesOf(variant).flatMap(({ parentPropDefId }) =>
+    parentPropDefId ? [guidOf(parentPropDefId)] : []
+  )
   const shared = definitionsOf(set).flatMap(({ id, type }) =>
     type === 'VARIANT' ? [] : [guidOf(id)]
   )
