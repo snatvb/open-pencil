@@ -1,2 +1,3 @@
 - Undoing an edit that made a component turns instances a collaborator has placed since into frames with their layers and overrides, and the saved file opens again (#3133).
 - Redoing the deletion of a page keeps the page while it holds layers someone else has added since (#3133).
+- Undoing the deletion of a component or its page works after opening a page that uses it (#3133).

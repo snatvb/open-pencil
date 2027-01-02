@@ -311,15 +311,22 @@ export function keepOthersLayers(
 export function applyDocumentChange(graph: SceneGraph, change: DocumentChange, side: Side): void {
   const restored = side === 'before' ? change.deleted : change.created
   const leaving = side === 'before' ? change.created : change.deleted
+  // A page loaded since the delete brings the file's hidden copy of a main component it uses; the
+  // step's own takes its place.
+  const hiddenCopies = new Set(
+    restored.map(({ id }) => id).filter((id) => graph.getNode(id)?.deletedFrom.length)
+  )
   // A layer the step brings back whose id another layer took meanwhile cannot come back without
   // replacing that one, so nothing changes.
   for (const { id, type } of restored) {
     const live = graph.getNode(id)
     // A page that kept layers of others never went.
-    if (live && !(type === 'CANVAS' && live.type === 'CANVAS')) {
+    const isSamePage = type === 'CANVAS' && live?.type === 'CANVAS'
+    if (live && !isSamePage && !graph.closest(id, (node) => hiddenCopies.has(node.id))) {
       throw new Error(`Layer id collision ${id}: the step cannot be replayed`)
     }
   }
+  for (const id of hiddenCopies) graph.deleteNode(id)
   detachFromLeavingMains(graph, change, side)
   if (change.settings) restoreSettings(graph, change.settings, side)
   restoreRecordChanges(graph.variableCollections, change.collections, side, (id) =>
