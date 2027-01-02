@@ -33,12 +33,12 @@ import { savedVariantIds } from '@open-pencil/scene-graph/variables'
 import { appendAll } from '@open-pencil/std/arrays'
 import { randomInt } from '@open-pencil/std/random'
 
+import { firstUnclaimedLocalId, layerSourceGuids } from '#core/io/formats/fig/export/guids'
 import {
   assignComponentPropertyGuids,
   collectComponentPropertyIds,
   partitionWholePropertyIds
 } from '#core/io/formats/fig/export/property-ids'
-import { firstUnclaimedLocalId, layerSourceGuids } from '#core/io/formats/fig/export/guids'
 import { renamedBehaviourPluginData } from '#core/io/formats/fig/export/setup'
 import {
   appendVariableNodeChanges,
@@ -190,7 +190,6 @@ async function writeFigmaClipboardHTML(
 
   const nodeIdToGuid = new Map<string, GUID>()
   // One for every layer written, so an instance names the copy its variant's record defines.
-  const gridTrackIds: GridTrackIds = new Map()
   const propertyCopyGuids: PropertyCopyGuids = new Map()
   const gridTrackIds: GridTrackIds = new Map()
   const assignedGuidValues = new Set<string>()

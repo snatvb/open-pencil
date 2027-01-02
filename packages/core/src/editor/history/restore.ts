@@ -498,13 +498,6 @@ function selectedAfterReplay(
   return selection[side]
 }
 
-/** Replays a step on a document others may have edited since, where instances can lack their main. */
-export function replayDocumentChange(graph: SceneGraph, change: DocumentChange, side: Side): void {
-  const replayed = withoutLostInstances(graph, change, side)
-  applyDocumentChange(graph, replayed, side)
-  detachFromMissingMains(graph, replayed, side)
-}
-
 /**
  * Undoes or redoes an edit in the editor, whichever page is on screen. The selection on that page
  * follows `selection`.

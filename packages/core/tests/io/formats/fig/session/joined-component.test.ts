@@ -24,7 +24,6 @@ import { openTestEditor } from '@open-pencil/test-support/editor'
 import { layerNamed } from '@open-pencil/test-support/traversal'
 
 import { releaseFigArchive } from '#core/kiwi/fig/session/archive/access'
-import { openTestEditor } from '@open-pencil/test-support/editor'
 import { releaseReaderRecovery } from '#core/kiwi/fig/session/document-state'
 
 const LAMP_GLOW = 'lamp:glow'

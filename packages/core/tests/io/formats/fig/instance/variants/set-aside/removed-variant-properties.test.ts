@@ -5,7 +5,6 @@ import {
   LAMP_NAMES,
   lampNames,
   lampSwitched,
-  named,
   recordsOf,
   workingLamp
 } from '#core-tests/helpers/fig/variant-properties'
@@ -14,8 +13,9 @@ import { exportFigFile, parseFigFile } from '@open-pencil/core/io/formats/fig'
 import { initCodec } from '@open-pencil/kiwi/fig/codec'
 import type { SceneGraph } from '@open-pencil/scene-graph'
 import { expectDefined } from '@open-pencil/test-support/assert'
-
 import { openTestEditor } from '@open-pencil/test-support/editor'
+import { layerNamed } from '@open-pencil/test-support/traversal'
+
 import { releaseFigArchive } from '#core/kiwi/fig/session/archive/access'
 
 beforeAll(initCodec)
@@ -29,14 +29,14 @@ function lampsPickedByVariable(): SceneGraph {
   const variable = graph.createVariable('Mode', 'STRING', collection.id, 'Dim')
   variable.valuesByMode[expectDefined(graph.createMode(collection.id, 'Day'))] = 'Bright'
   for (const name of ['Desk', 'Hall']) {
-    graph.updateNode(named(graph, name).id, { variantBindings: { 'lamp:mode': variable.id } })
+    graph.updateNode(layerNamed(graph, name).id, { variantBindings: { 'lamp:mode': variable.id } })
   }
   return graph
 }
 
 function deleteDim(graph: SceneGraph): void {
   const editor = openTestEditor({ graph })
-  editor.select([named(graph, 'Mode=Dim').id])
+  editor.select([layerNamed(graph, 'Mode=Dim').id])
   editor.deleteSelected()
 }
 
@@ -52,7 +52,7 @@ for (const removed of [false, true]) {
         deleteDim(graph)
       }
       for (const opacity of [0.9, 0.8, 0.7]) {
-        graph.updateNode(named(graph, 'Mode=Dim').id, { opacity })
+        graph.updateNode(layerNamed(graph, 'Mode=Dim').id, { opacity })
         if (whole) {
           releaseFigArchive(graph)
         }

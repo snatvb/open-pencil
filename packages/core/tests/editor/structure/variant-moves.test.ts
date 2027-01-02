@@ -17,7 +17,6 @@ import { expectDefined } from '@open-pencil/test-support/assert'
 import { openTestEditor } from '@open-pencil/test-support/editor'
 import { layerNamed } from '@open-pencil/test-support/traversal'
 
-import { openTestEditor } from '@open-pencil/test-support/editor'
 import { captureClipboardSnapshot } from '#core/editor/clipboard/snapshot'
 
 function openLatch() {

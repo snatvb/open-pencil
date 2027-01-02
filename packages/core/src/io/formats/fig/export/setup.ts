@@ -34,7 +34,13 @@ import { applyDocumentPluginData } from '#core/io/formats/fig/document-metadata'
 import { documentThumbnailSubject, figThumbnailPageId } from '#core/io/formats/fig/thumbnail-page'
 import { settleFontDigestMap } from '#core/kiwi/fig/node-change/font/digests'
 
-import { assignOwnLayerGuids, firstUnclaimedLocalId, layerSourceGuids, layerSourceOwners, ownGuid } from './guids'
+import {
+  assignOwnLayerGuids,
+  firstUnclaimedLocalId,
+  layerSourceGuids,
+  layerSourceOwners,
+  ownGuid
+} from './guids'
 import { claimMissingComponentGuids } from './missing-components'
 import {
   assignComponentPropertyGuids,

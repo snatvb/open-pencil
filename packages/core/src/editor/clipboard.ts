@@ -392,7 +392,7 @@ export function createClipboardActions(ctx: EditorContext) {
           created.push(pastedId)
         }
       }
-      if (sameDocument) {
+      if (ownShownCopies) {
         bringSetProperties(ctx.graph, selectedTrees)
       }
       // A copy's id is known once its instance is pasted, so a layer pasted before it that names

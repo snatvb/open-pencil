@@ -14,12 +14,7 @@ export function usedMainComponents(
   rootIds: readonly string[],
   goingIds?: ReadonlySet<string>
 ): SceneNode[] {
-  return componentsUsedOutside(
-    graph,
-    rootIds,
-    (id) => graph.isNeededByUnloadedLayers(id),
-    goingIds
-  )
+  return componentsUsedOutside(graph, rootIds, (id) => graph.isNeededByUnloadedLayers(id), goingIds)
 }
 
 function componentsUsedOutside(

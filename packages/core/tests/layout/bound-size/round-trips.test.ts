@@ -63,7 +63,7 @@ describe('mode switches there and back through a layer a variable resizes', () =
     })
   }
 
-  const followerCases: [string, Partial<SceneNode>, 'width' | 'height', number[]][] = [
+  const oneSideLockedCases: [string, Partial<SceneNode>, 'width' | 'height', number[]][] = [
     [
       'height bound and pinned to the bottom, width stretched',
       { x: 5, width: 85, horizontalConstraint: 'STRETCH', verticalConstraint: 'MAX' },
@@ -78,15 +78,16 @@ describe('mode switches there and back through a layer a variable resizes', () =
     ]
   ]
 
-  for (const [name, constraints, boundSide, figmaSmall] of followerCases) {
-    test(`sizes the other side of a locked ratio and places it as Figma when ${name}`, () => {
+  for (const [name, constraints, boundSide, lockedSmall] of oneSideLockedCases) {
+    test(`sizes the free side of a layer with a locked ratio from the ratio when ${name}`, () => {
       const { graph, tokens, box, setMode } = sizedFrame([100, 60], [100, 40])
       const side = graph.createVariable('Side', 'FLOAT', tokens.id, 20)
       side.valuesByMode.small = 12
-      const icon = lockedIcon(graph, box.id, constraints, { [boundSide]: side.id }, true)
-      const start = boxOf(icon)
+      const bindings = { [boundSide]: side.id }
+      const locked = lockedIcon(graph, box.id, constraints, bindings, true)
+      const free = lockedIcon(graph, box.id, constraints, bindings, false)
 
-      const steps = placedOverSwitches(tokens, setMode, [icon])
+      const steps = placedOverSwitches(tokens, setMode, [locked, free])
 
       expectClose(steps[0][0], lockedSmall, 1.9)
       expectClose(steps[1][0], steps[1][1], 9)

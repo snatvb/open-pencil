@@ -2,9 +2,9 @@ import { partition } from 'es-toolkit/array'
 
 import {
   findComponentPropertyTargets,
-  reapplyComponentPropertyAssignments,
-  resolveComponentPropertyValue
+  reapplyComponentPropertyAssignments
 } from '../components/properties'
+import { resolveComponentPropertyValue } from '../components/swap-value'
 import {
   instanceVariant,
   variantPropertyDefinition,
