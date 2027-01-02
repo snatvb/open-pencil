@@ -278,7 +278,7 @@ async function writeFigFile(
     archive && archived
       ? await withUnreadOfArchive(nodeChanges, sourceGraph, setup, archive, archived)
       : nodeChanges
-  assertOpenableRecords(nodeChanges)
+  assertOpenableRecords(written)
 
   const msg: Record<string, unknown> = {
     type: 'NODE_CHANGES',
