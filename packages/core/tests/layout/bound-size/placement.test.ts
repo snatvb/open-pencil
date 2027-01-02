@@ -4,7 +4,6 @@ import { boxOf, sizedFrame } from '#core-tests/helpers/bound-size'
 
 import { SceneGraph, type SceneNode } from '@open-pencil/scene-graph'
 import { setLayerOverride } from '@open-pencil/scene-graph/instances'
-import { recordInstanceOverride } from '@open-pencil/scene-graph/instances'
 import { solid } from '@open-pencil/test-support/paints'
 
 import { computeAllLayouts, setTextMeasurer } from '#core/layout'
