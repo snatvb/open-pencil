@@ -26,10 +26,9 @@ function outline(graph: SceneGraph, id: string): string {
   return `${node.name}${main}${inside && `(${inside})`}`
 }
 
-export const visiblePages = (graph: SceneGraph) =>
-  graph.getPages().map((page) => outline(graph, page.id))
+const visiblePages = (graph: SceneGraph) => graph.getPages().map((page) => outline(graph, page.id))
 
-export const hiddenLayers = (graph: SceneGraph) =>
+const hiddenLayers = (graph: SceneGraph) =>
   graph
     .getPages(true)
     .filter((page) => page.internalOnly)
@@ -59,7 +58,7 @@ function looks(graph: SceneGraph): string[] {
   )
 }
 
-export async function reopened(graph: SceneGraph): Promise<SceneGraph> {
+async function reopened(graph: SceneGraph): Promise<SceneGraph> {
   const bytes = await exportFigFile(graph)
   return parseFigFile(bytes.slice().buffer as ArrayBuffer, { populate: 'all' })
 }
@@ -69,8 +68,8 @@ function room(stores: SyncedStores) {
   const pageId = ann.state.currentPageId
   const screensId = ann.graph.addPage('Screens').id
 
-  /** What both people see, which a save must keep; a reader leaves out hidden variants not used. */
-  const seen = async (readBack?: string[]) => {
+  /** What both people see, which a save must keep. */
+  const seen = async () => {
     await settleAll()
     expectSameLayerTree(
       stores,
@@ -80,7 +79,7 @@ function room(stores: SyncedStores) {
     const file = await reopened(ann.graph)
     expect(looks(file)).toEqual(looks(ann.graph))
     expect(visiblePages(file)).toEqual(visiblePages(ann.graph))
-    expect(hiddenLayers(file)).toEqual(readBack ?? hiddenLayers(ann.graph))
+    expect(hiddenLayers(file)).toEqual(hiddenLayers(ann.graph))
     return { pages: visiblePages(ann.graph), hidden: hiddenLayers(ann.graph) }
   }
   const share = async () => {

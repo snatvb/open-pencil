@@ -1,1 +1,2 @@
-- Undoing an edit that made a component keeps instances a collaborator has placed since: they stay linked, or become frames with their layers and overrides when the component turns back into the layers it was made from, and the saved file opens again (#3133).
+- Undoing an edit that made a component turns instances a collaborator has placed since into frames with their layers and overrides, and the saved file opens again (#3133).
+- Redoing the deletion of a page keeps the page while it holds layers someone else has added since (#3133).

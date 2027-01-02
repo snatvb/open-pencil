@@ -5,14 +5,7 @@ import type { SceneGraph } from '@open-pencil/scene-graph'
 import { expectDefined, getNodeOrThrow } from '@open-pencil/test-support/assert'
 
 import type { SyncedStores } from '#tests/helpers/collab/synced-stores'
-import {
-  hiddenLayers,
-  reopened,
-  settleAll,
-  visiblePages,
-  withRoom,
-  type Room
-} from '#tests/helpers/collab/undo-room'
+import { settleAll, withRoom, type Room } from '#tests/helpers/collab/undo-room'
 
 type Store = SyncedStores['hostStore']
 
@@ -77,70 +70,80 @@ const MAKERS: {
   make: (room: Room) => string | Promise<string>
   made: string
   undone: string
-  use: string
-  hidden: string
-  readBack?: string
 }[] = [
-  {
-    name: 'a drawn component',
-    make: drawn,
-    made: 'Page 1(Button(Plate))',
-    undone: 'Page 1',
-    use: 'Use=Button(Plate)',
-    hidden: 'Button(Plate)'
-  },
-  {
-    name: 'a pasted component',
-    make: pasted,
-    made: 'Page 1(Button(Plate))',
-    undone: 'Page 1',
-    use: 'Use=Button(Plate)',
-    hidden: 'Button(Plate)'
-  },
+  { name: 'a drawn component', make: drawn, made: 'Page 1(Button(Plate))', undone: 'Page 1' },
+  { name: 'a pasted component', make: pasted, made: 'Page 1(Button(Plate))', undone: 'Page 1' },
   {
     name: 'a component in a duplicated frame',
     make: duplicatedInFrame,
     made: `Page 1(${PANEL} ${PANEL})`,
-    undone: `Page 1(${PANEL})`,
-    use: 'Use=Button(Plate)',
-    hidden: 'Button(Plate)'
+    undone: `Page 1(${PANEL})`
   },
   {
     name: 'a duplicated variant set',
     make: duplicatedSet,
     made: `Page 1(${CHIP} ${CHIP})`,
-    undone: `Page 1(${CHIP})`,
-    use: 'Use=Size=Large(Plate)',
-    hidden: CHIP,
-    readBack: 'Chip(Size=Large(Plate))'
+    undone: `Page 1(${CHIP})`
   }
 ]
 
-describe('undoing a component someone else already uses keeps it for the instance', () => {
-  test.each(MAKERS)('$name', async ({ make, made, undone, use, hidden, readBack = hidden }) => {
+const DETACHED = 'Screens(Use(Plate))'
+
+describe('undoing a component someone else already uses leaves them a frame', () => {
+  test.each(MAKERS)('$name', async ({ make, made, undone }) => {
     await withRoom(async (opened) => {
       const { ann, graph, screensId, seen, place } = opened
       const mainId = await make(opened)
-      const useId = await place(mainId, screensId)
-      const main = getNodeOrThrow(graph, mainId)
-      const placedAt = [main.parentId, main.x, main.y]
+      const { parentId, x, y } = getNodeOrThrow(graph, mainId)
+      const placedAt = { parentId, x, y }
+      await place(mainId, screensId)
       for (let round = 0; round < 2; round++) {
         ann.undoAction()
-        expect(await seen([readBack])).toEqual({
-          pages: [undone, `Screens(${use})`],
-          hidden: [hidden]
-        })
+        expect(await seen()).toEqual({ pages: [undone, DETACHED], hidden: [] })
         ann.redoAction()
-        expect(await seen()).toEqual({ pages: [made, `Screens(${use})`], hidden: [] })
-        const back = getNodeOrThrow(graph, mainId)
-        expect([back.parentId, back.x, back.y]).toEqual(placedAt)
-        expect(back.deletedFrom).toEqual([])
-        expect(getNodeOrThrow(graph, useId).componentId).toBe(mainId)
+        expect(await seen()).toEqual({ pages: [made, DETACHED], hidden: [] })
+        expect(getNodeOrThrow(graph, mainId)).toMatchObject(placedAt)
       }
     })
   })
 
-  test('a variant back in its set has no properties of its own', async () => {
+  test('with what they changed in their instance', async () => {
+    await withRoom(async (opened) => {
+      const { ann, ben, graph, screensId, seen, place } = opened
+      const useId = await place(drawn(opened), screensId)
+      const plate = expectDefined(ben.graph.getChildren(useId)[0], 'plate')
+      ben.updateNodeWithUndo(plate.id, { opacity: 0.5 })
+      await settleAll()
+      ann.undoAction()
+      expect((await seen()).pages).toEqual(['Page 1', DETACHED])
+      expect(graph.getChildren(useId)).toMatchObject([{ name: 'Plate', opacity: 0.5 }])
+    })
+  })
+
+  test('inside another main component', async () => {
+    await withRoom(async (opened) => {
+      const { ann, graph, pageId, share, seen, place } = opened
+      const card = graph.createNode('COMPONENT', pageId, { name: 'Card', width: 300, height: 300 })
+      await share()
+      await place(drawn(opened), card.id)
+      ann.undoAction()
+      expect((await seen()).pages).toEqual(['Page 1(Card(Use(Plate)))', 'Screens'])
+      ann.redoAction()
+      expect((await seen()).pages[0]).toBe('Page 1(Card(Use(Plate)) Button(Plate))')
+    })
+  })
+
+  test('where the frame holding both went away', async () => {
+    await withRoom(async (opened) => {
+      const { ann, graph, seen, place } = opened
+      const mainId = await duplicatedInFrame(opened)
+      await place(mainId, expectDefined(graph.getNode(mainId)?.parentId, 'copied frame'))
+      ann.undoAction()
+      expect((await seen()).pages).toEqual([`Page 1(${PANEL} Use(Plate))`, 'Screens'])
+    })
+  })
+
+  test('though only its variant is used', async () => {
     await withRoom(async (opened) => {
       const { ann, graph, pageId, screensId, share, seen, place } = opened
       const set = graph.createNode('COMPONENT_SET', pageId, { name: 'Chip', width: 200 }).id
@@ -149,80 +152,13 @@ describe('undoing a component someone else already uses keeps it for the instanc
       const large = ann.recordEdit({ label: 'Add variant' }, () => button(graph, set, 'Size=Large'))
       await place(large, screensId)
       ann.undoAction()
-      expect((await seen()).hidden).toEqual(['Size=Large(Plate)'])
-      graph.updateNode(large, {
-        componentPropertyDefinitions: [
-          { id: 'icon:1', name: 'Icon', type: 'BOOLEAN', defaultValue: 'true' }
-        ]
-      })
+      expect((await seen()).pages).toEqual(['Page 1(Chip(Size=Small(Plate)))', DETACHED])
       ann.redoAction()
-      expect((await seen()).pages[0]).toBe(`Page 1(${CHIP})`)
-      expect(getNodeOrThrow(graph, large).componentPropertyDefinitions).toEqual([])
+      expect((await seen()).pages).toEqual([`Page 1(${CHIP})`, DETACHED])
     })
   })
 
-  test('an instance inside another main component counts', async () => {
-    await withRoom(async (opened) => {
-      const { ann, graph, pageId, share, seen, place } = opened
-      const card = graph.createNode('COMPONENT', pageId, { name: 'Card', width: 300, height: 300 })
-      await share()
-      await place(drawn(opened), card.id)
-      ann.undoAction()
-      expect(await seen()).toEqual({
-        pages: ['Page 1(Card(Use=Button(Plate)))', 'Screens'],
-        hidden: ['Button(Plate)']
-      })
-      ann.redoAction()
-      expect((await seen()).pages[0]).toBe('Page 1(Card(Use=Button(Plate)) Button(Plate))')
-    })
-  })
-
-  test('an instance put into the frame that goes away stays with its main component', async () => {
-    await withRoom(async (opened) => {
-      const { ann, graph, seen, place } = opened
-      const mainId = await duplicatedInFrame(opened)
-      await place(mainId, expectDefined(graph.getNode(mainId)?.parentId, 'copied frame'))
-      ann.undoAction()
-      expect(await seen()).toEqual({
-        pages: [`Page 1(${PANEL} Use=Button(Plate))`, 'Screens'],
-        hidden: ['Button(Plate)']
-      })
-    })
-  })
-
-  test('redo keeps what the other person changed in the component', async () => {
-    await withRoom(async (opened) => {
-      const { ann, ben, graph, screensId, seen, place } = opened
-      const mainId = drawn(opened)
-      await place(mainId, screensId)
-      ben.graph.updateNode(mainId, { name: 'Primary', opacity: 0.5 })
-      await settleAll()
-      expect(getNodeOrThrow(graph, mainId)).toMatchObject({ name: 'Primary', opacity: 0.5 })
-      ann.undoAction()
-      expect((await seen()).hidden).toEqual(['Primary(Plate)'])
-      ann.redoAction()
-      expect((await seen()).pages[0]).toBe('Page 1(Primary(Plate))')
-      expect(getNodeOrThrow(graph, mainId).opacity).toBe(0.5)
-    })
-  })
-
-  test('a change of the component racing the undo leaves it there to bring back', async () => {
-    await withRoom(async (opened) => {
-      const { ann, ben, screensId, seen, place } = opened
-      const mainId = drawn(opened)
-      await place(mainId, screensId)
-      ben.graph.updateNode(mainId, { name: 'Primary' })
-      ann.undoAction()
-      expect((await seen()).hidden).toEqual(['Primary(Plate)'])
-      ann.redoAction()
-      expect(await seen()).toEqual({
-        pages: ['Page 1(Primary(Plate))', 'Screens(Use=Primary(Plate))'],
-        hidden: []
-      })
-    })
-  })
-
-  test('a frame the other person made a component of is kept too', async () => {
+  test('though they made the component of the frame themselves', async () => {
     await withRoom(async ({ ann, ben, graph, pageId, screensId, seen, place }) => {
       const frame = ann.recordEdit({ label: 'Create' }, () =>
         graph.createNode('FRAME', pageId, { name: 'Tile', width: 50, height: 50 })
@@ -232,56 +168,41 @@ describe('undoing a component someone else already uses keeps it for the instanc
       ben.createComponentFromSelection()
       await place(frame.id, screensId)
       ann.undoAction()
-      expect(await seen()).toEqual({ pages: ['Page 1', 'Screens(Use=Tile)'], hidden: ['Tile'] })
-      ann.redoAction()
-      expect(await seen()).toEqual({ pages: ['Page 1(Tile)', 'Screens(Use=Tile)'], hidden: [] })
+      expect((await seen()).pages).toEqual(['Page 1', 'Screens(Use)'])
     })
   })
 })
 
-describe('redoing a delete of a component used since', () => {
-  test('keeps it for the instance', async () => {
-    await withRoom(async ({ ann, graph, pageId, screensId, share, seen, place }) => {
-      const mainId = button(graph, pageId)
-      await share()
-      ann.select([mainId])
-      ann.deleteSelected()
+test('redoing a delete of a component used since leaves a frame', async () => {
+  await withRoom(async ({ ann, graph, pageId, screensId, share, seen, place }) => {
+    const mainId = button(graph, pageId)
+    await share()
+    ann.select([mainId])
+    ann.deleteSelected()
+    ann.undoAction()
+    await place(mainId, screensId)
+    for (let round = 0; round < 2; round++) {
+      ann.redoAction()
+      expect(await seen()).toEqual({ pages: ['Page 1', DETACHED], hidden: [] })
       ann.undoAction()
-      await place(mainId, screensId)
-      for (let round = 0; round < 2; round++) {
-        ann.redoAction()
-        expect(await seen()).toEqual({
-          pages: ['Page 1', 'Screens(Use=Button(Plate))'],
-          hidden: ['Button(Plate)']
-        })
-        ann.undoAction()
-        expect(await seen()).toEqual({
-          pages: ['Page 1(Button(Plate))', 'Screens(Use=Button(Plate))'],
-          hidden: []
-        })
-      }
-    })
+      expect(await seen()).toEqual({ pages: ['Page 1(Button(Plate))', DETACHED], hidden: [] })
+    }
   })
 })
 
 describe('both people undo', () => {
-  test('the instance goes and comes back with its main component hidden', async () => {
+  test('the frame left of the instance stays', async () => {
     await withRoom(async (opened) => {
       const { ann, ben, screensId, seen, place } = opened
       await place(drawn(opened), screensId)
       ann.undoAction()
       await settleAll()
-      ben.undoAction()
-      await settleAll()
-      expect(visiblePages(ann.graph)).toEqual(['Page 1', 'Screens'])
-      expect(hiddenLayers(await reopened(ann.graph))).toEqual([])
-      ben.redoAction()
-      expect(await seen()).toEqual({
-        pages: ['Page 1', 'Screens(Use=Button(Plate))'],
-        hidden: ['Button(Plate)']
-      })
+      for (const act of [ben.undoAction, ben.redoAction]) {
+        act()
+        expect((await seen()).pages).toEqual(['Page 1', DETACHED])
+      }
       ann.redoAction()
-      expect((await seen()).pages).toEqual(['Page 1(Button(Plate))', 'Screens(Use=Button(Plate))'])
+      expect((await seen()).pages).toEqual(['Page 1(Button(Plate))', DETACHED])
     })
   })
 
@@ -324,50 +245,6 @@ describe('both people undo', () => {
         ann.redoAction()
         expect((await seen()).pages).toEqual(['Page 1', 'Screens(Use(Plate))'])
       }
-    })
-  })
-
-  test('a component the other person deleted and brought back stays on redo', async () => {
-    await withRoom(async (opened) => {
-      const { ann, ben, screensId, seen, place } = opened
-      const mainId = drawn(opened)
-      await place(mainId, screensId)
-      ben.select([mainId])
-      ben.deleteSelected()
-      await settleAll()
-      ann.undoAction()
-      await settleAll()
-      ben.undoAction()
-      await settleAll()
-      ann.redoAction()
-      expect(await seen()).toEqual({
-        pages: ['Page 1(Button(Plate))', 'Screens(Use=Button(Plate))'],
-        hidden: []
-      })
-    })
-  })
-
-  test('undoing a delete leaves the page that keeps the other person’s component', async () => {
-    await withRoom(async ({ ann, ben, graph, pageId, screensId, share, seen, place }) => {
-      const mine = button(graph, pageId, 'Mine')
-      await share()
-      await place(mine, screensId, 'First')
-      const other = ben.recordEdit({ label: 'Create' }, () => button(ben.graph, pageId, 'Other'))
-      await settleAll()
-      graph.createInstance(other, screensId, { name: 'Second' })
-      ann.select([mine])
-      ann.deleteSelected()
-      await settleAll()
-      ben.undoAction()
-      expect((await seen()).hidden).toEqual(['Mine(Plate)', 'Other(Plate)'])
-      const uses = 'Screens(First=Mine(Plate) Second=Other(Plate))'
-      ann.undoAction()
-      expect(await seen()).toEqual({
-        pages: ['Page 1(Mine(Plate))', uses],
-        hidden: ['Other(Plate)']
-      })
-      ann.redoAction()
-      expect((await seen()).pages).toEqual(['Page 1', uses])
     })
   })
 })

@@ -1,4 +1,4 @@
-import { mapValues, uniq } from 'es-toolkit'
+import { mapValues } from 'es-toolkit'
 
 import type { SceneGraph, SceneNode } from '@open-pencil/scene-graph'
 import { instanceMainComponent, isInstanceLayerId } from '@open-pencil/scene-graph/instances'
@@ -9,21 +9,15 @@ import type { ChildList, DocumentChange } from './document-change'
 import { isOutdatedCopy } from './outdated-copies'
 import type { Side } from './records'
 
-/**
- * Main components a step takes apart rather than removes whole: ones that turn back into a frame,
- * and ones made around layers that were there before, which go back to their places.
- */
-function mainsTakenApart(graph: SceneGraph, change: DocumentChange, side: Side): string[] {
+/** Main components a step removes, or turns back into a frame. */
+function leavingMains(graph: SceneGraph, change: DocumentChange, side: Side): string[] {
   const leaving = side === 'before' ? change.created : change.deleted
-  const leavingIds = new Set(leaving.map(({ id }) => id))
-  const isLeavingMain = ({ id, type }: SceneNode) => type === 'COMPONENT' && leavingIds.has(id)
-  const around = leaving
-    .filter(({ childIds }) => childIds.some((child) => !leavingIds.has(child)))
-    .flatMap(({ id }) => graph.closest(id, isLeavingMain)?.id ?? [])
-  const converted = change.updated
-    .filter(({ fields }) => fields?.[side].type && fields[side].type !== 'COMPONENT')
-    .flatMap(({ id }) => (graph.getNode(id)?.type === 'COMPONENT' ? [id] : []))
-  return uniq([...around, ...converted])
+  const converted = change.updated.filter(
+    ({ fields }) => fields?.[side].type && fields[side].type !== 'COMPONENT'
+  )
+  return [...leaving, ...converted]
+    .map(({ id }) => id)
+    .filter((id) => graph.getNode(id)?.type === 'COMPONENT')
 }
 
 /**
@@ -47,23 +41,25 @@ function detachAll(graph: SceneGraph, findInstances: () => SceneNode[]): void {
 }
 
 /**
- * Detaches the instances that stay when a step takes their main component apart, as Figma does,
+ * Detaches the instances that stay when a step takes their main component away, as Figma does,
  * while the main still has the contents they keep.
  */
-export function detachFromMainsTakenApart(
+export function detachFromLeavingMains(
   graph: SceneGraph,
   change: DocumentChange,
   side: Side
 ): void {
-  const mainIds = mainsTakenApart(graph, change, side)
+  const mainIds = leavingMains(graph, change, side)
   if (mainIds.length === 0) {
     return
   }
   const leaving = side === 'before' ? change.created : change.deleted
   const relinked = change.updated.filter(({ fields }) => fields && 'componentId' in fields.after)
   const goingIds = new Set([...leaving, ...relinked].map(({ id }) => id))
-  const stays = (user: SceneNode) =>
-    !isOutdatedCopy(graph, user) && !graph.closest(user.id, (node) => goingIds.has(node.id))
+  const stays = (user: SceneNode) => {
+    const placed = graph.closest(user.id, ({ id }) => !isInstanceLayerId(id))
+    return !isOutdatedCopy(graph, user) && placed !== undefined && !goingIds.has(placed.id)
+  }
   detachAll(graph, () => mainIds.flatMap((id) => graph.getInstances(id)).filter(stays))
 }
 
@@ -85,7 +81,7 @@ export function detachFromMissingMains(
 }
 
 /** A child list that does not move the children `ids` names, though others may go beside them. */
-export function leavingInPlace(list: ChildList, ids: ReadonlySet<string>): ChildList {
+function leavingInPlace(list: ChildList, ids: ReadonlySet<string>): ChildList {
   const others = (children: string[]) => children.filter((id) => !ids.has(id))
   return list.placed
     ? { ...list, placed: others(list.placed) }
