@@ -6,6 +6,8 @@ import { createResourceResolver } from '#fig/document/resource-reference'
 import { createSourceIndex } from '#fig/instance-overrides/source-index'
 
 import type { NodeChange, Paint } from '@open-pencil/kiwi/fig/codec'
+import { guidToString } from '@open-pencil/kiwi/fig/guid'
+import { boundBadgeRecords, LARGE_DOT } from '@open-pencil/test-support/fig/bound-variants'
 import { guid } from '@open-pencil/test-support/fig/guid'
 
 const PARTS = 1
@@ -163,6 +165,14 @@ test.each<[string, object]>([
 test('a variant on an unloaded page needs its whole set', () => {
   const uses = document({ type: 'INSTANCE', symbolData: { symbolID: guid(SMALL) } })
   expect(needed(uses, [PARTS, INTERNAL])).toEqual(['1:12', '1:13', '1:14'])
+})
+
+test('a variant only a variable picks on an unloaded page is needed', () => {
+  const records = boundBadgeRecords()
+  const scene = createSceneDocument(records, createSourceIndex(records))
+  const built = componentsIn(records, collectSceneDependencies(scene, undefined).contentIds)
+  expect(built).toContain(guidToString(LARGE_DOT))
+  expect(needed(records, [])).toEqual(expect.arrayContaining(built))
 })
 
 test('the note keeps no style that leads to no component', () => {
